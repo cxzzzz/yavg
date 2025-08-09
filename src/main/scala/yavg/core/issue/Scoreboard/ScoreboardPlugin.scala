@@ -16,28 +16,3 @@ trait ScoreboardService {
   def addDstOperand(dst: DstOperand): Unit
   def addWriteBackIf(wb: WriteBackIf): Unit
 }
-
-class ScoreboardPlugin(gp:GlobalParam) extends FiberPlugin with ScoreboardService with PipelineService{
-
-  val scoreboards = mutable.ArrayBuffer[SingleWarpScoreboardPlugin]()
-  scoreboards.foreach(addService(_))
-  val wbDemuxs = mutable.ArrayBuffer[StreamDemux[WriteBackIfPayload]]()
-  override def getLinks(): Seq[Link] = Seq()
-
-  override def addSrcOperand(src: SrcOperand): Unit = scoreboards.foreach(_.addSrcOperand(src))
-  override def addDstOperand(dst: DstOperand): Unit = scoreboards.foreach(_.addDstOperand(dst))
-  override def addWriteBackIf(wb: WriteBackIf): Unit = {
-    val demux = new StreamDemux(WriteBackIfPayload(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen , dataParal = gp.threadNumPerWarp, warpNum = gp.warpNum), gp.warpNum)
-    wbDemuxs.append(demux)
-    demux.io.input <> wb
-    demux.io.select := wb.wid
-    scoreboards.zipWithIndex.foreach{
-      case (scoreboard, i) =>
-        val wbIf = new SingleWarpWriteBackIf(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen , dataParal = gp.threadNumPerWarp)
-        wbIf.translateFrom(demux.io.outputs(i))(_.assignSomeByName(_))
-        scoreboard.addWriteBackIf(wbIf)
-    }
-  }
-
-
-}

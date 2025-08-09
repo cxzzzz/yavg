@@ -39,6 +39,8 @@ class SingleWarpRegfilePlugin(val registerNum:Int, val dataWidth:Int,  val dataP
   }
 
   override def getLinks(): Seq[Link] = Seq(logic.inPipeLink, logic.readRegLink, logic.outPipeLink)
+  override def getInNodes(): Seq[Node] = Seq(logic.inNode)
+  override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
 
   val logic = during build new Area {
     val register = Mem.fill(registerNum){Vec.fill(dataParal){Bits(dataWidth bits)}}

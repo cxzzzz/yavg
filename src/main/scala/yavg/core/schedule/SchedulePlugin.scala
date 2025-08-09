@@ -30,6 +30,10 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
 
   override def getLinks(): Seq[Link] = Seq(logic.selLink)
 
+  override def getInNodes(): Seq[Node] = Seq()
+
+  override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
+
   val logic = during build new Area {
 
     //configuration

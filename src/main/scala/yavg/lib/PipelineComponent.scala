@@ -13,8 +13,20 @@ abstract class PipelineComponent extends Component {
 
   val host = new PluginHost
 
-  def outputNodes: Seq[Node]
-  def inputNodes: Seq[Node]
+  def outputNodes: Seq[Node] = {
+    val links = host.list[PipelineService].flatMap(_.getLinks())
+    val upNodes = links.flatMap(_.ups).toSet
+    val downNodes = links.flatMap(_.downs).toSet
+    (downNodes -- upNodes).toSeq
+  }
+
+  def inputNodes: Seq[Node] = {
+    val links = host.list[PipelineService].flatMap(_.getLinks())
+    val upNodes = links.flatMap(_.ups).toSet
+    val downNodes = links.flatMap(_.downs).toSet
+    (upNodes -- downNodes).toSeq
+  }
+
   def ios: Seq[()=>Data]
 
   def plugins: Seq[FiberPlugin]

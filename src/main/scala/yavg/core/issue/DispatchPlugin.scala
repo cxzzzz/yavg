@@ -22,6 +22,9 @@ class DispatchPlugin extends FiberPlugin with PipelineService with DispatchServi
   override def getOutNode(executor: PipelineService): Node = executorNodes(executor)
   override def getLinks(): Seq[Link] = Seq(logic.inLink, logic.forkLink) ++ logic.ctrlLinks ++ logic.outLinks
 
+  override def getInNodes(): Seq[Node] = Seq(logic.inNode)
+  override def getOutNodes(): Seq[Node] = logic.outNodes
+
   val logic = during build new Area {
 
     val inNode, forkInNode = new Node

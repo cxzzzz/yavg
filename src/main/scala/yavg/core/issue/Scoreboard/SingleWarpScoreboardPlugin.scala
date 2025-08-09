@@ -38,6 +38,8 @@ class SingleWarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with Singl
   }
 
   override def getLinks(): Seq[Link] = Seq(logic.inPipeLink, logic.checkRawLink, logic.outPipeLink)
+  override def getInNodes(): Seq[Node] = Seq(logic.inNode)
+  override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
 
   val logic = during build new Area{
 

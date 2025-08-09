@@ -46,6 +46,8 @@ class Decode(gp: GlobalParam) extends FiberPlugin with DecoderService with Pipel
   }
 
   override def getLinks(): Seq[Link] = Seq(logic.decodeLink, logic.outLink)
+  override def getInNodes(): Seq[Node] = Seq(logic.inNode)
+  override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
 
   //override def getLinks(): Seq[Link] = logic.connections
   val logic = during build new Area{
