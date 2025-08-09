@@ -9,31 +9,31 @@ import yavg.misc.PipelineService
 
 import scala.collection.mutable
 
-trait SingleWarpRegfileService {
+trait WarpRegfileService {
   def addSrcOperand(src:SrcOperand): Unit
-  def addWriteBackIf(priority:Int):SingleWarpWriteBackIf
+  def addWriteBackIf(priority:Int):WarpWriteBackIf
 }
 
-case class SingleWarpWriteBackIfPayload(addrWidth:Int, dataWidth:Int, dataParal:Int) extends Bundle{
+case class WarpWriteBackIfPayload(addrWidth:Int, dataWidth:Int, dataParal:Int) extends Bundle{
   val addr = UInt(addrWidth bits)
   val mask = Bits(dataParal bits)
   val strb = Bits(dataWidth/8 bits)
   val value = Vec.fill(dataParal){Bits(dataWidth bits)}
 }
-case class SingleWarpWriteBackIf(addrWidth:Int, dataWidth:Int, dataParal:Int) extends Stream(SingleWarpWriteBackIfPayload(addrWidth, dataWidth, dataParal))
+case class WarpWriteBackIf(addrWidth:Int, dataWidth:Int, dataParal:Int) extends Stream(WarpWriteBackIfPayload(addrWidth, dataWidth, dataParal))
 
-class SingleWarpRegfilePlugin(val registerNum:Int, val dataWidth:Int,  val dataParal:Int, val constValueMap:Map[Int, Seq[Int]]) extends FiberPlugin with SingleWarpRegfileService with PipelineService {
+class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:Int, val constValueMap:Map[Int, Seq[Int]]) extends FiberPlugin with WarpRegfileService with PipelineService {
 
   val srcs = mutable.LinkedHashSet[SrcOperand]()
-  val wbPriorities = mutable.LinkedHashMap[SingleWarpWriteBackIf,Int]()
+  val wbPriorities = mutable.LinkedHashMap[WarpWriteBackIf,Int]()
 
   override def addSrcOperand(src: SrcOperand): Unit = {
     assert(src.addrWidth == log2Up(registerNum))
     srcs.add(src)
   }
 
-  override def addWriteBackIf(priority: Int): SingleWarpWriteBackIf  = {
-    val wb = SingleWarpWriteBackIf(addrWidth = log2Up(registerNum), dataWidth = dataWidth, dataParal = dataParal)
+  override def addWriteBackIf(priority: Int): WarpWriteBackIf  = {
+    val wb = WarpWriteBackIf(addrWidth = log2Up(registerNum), dataWidth = dataWidth, dataParal = dataParal)
     wbPriorities(wb) = priority
     wb
   }
@@ -50,7 +50,7 @@ class SingleWarpRegfilePlugin(val registerNum:Int, val dataWidth:Int,  val dataP
       }
     }
 
-    val wbArbiter = StreamArbiterFactory().lowerFirst.build(SingleWarpWriteBackIfPayload(addrWidth=log2Up(registerNum), dataWidth = dataWidth, dataParal = dataParal) , wbPriorities.size)
+    val wbArbiter = StreamArbiterFactory().lowerFirst.build(WarpWriteBackIfPayload(addrWidth=log2Up(registerNum), dataWidth = dataWidth, dataParal = dataParal) , wbPriorities.size)
 
     for(((wb, priority), idx) <- wbPriorities.toSeq.sortBy(_._2).zipWithIndex){
       wbArbiter.io.inputs(idx) <> wb

@@ -5,8 +5,8 @@ import spinal.core.fiber.Fiber
 import spinal.lib.{StreamArbiterFactory, StreamDemux}
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.core.issue.Scoreboard.{ScoreboardService, SingleWarpScoreboardPlugin}
-import yavg.core.issue.regfile.{RegfileService, SingleWarpRegfilePlugin, SingleWarpWriteBackIf, SingleWarpWriteBackIfPayload, WriteBackIf}
+import yavg.core.issue.Scoreboard.{ScoreboardService, WarpScoreboardPlugin}
+import yavg.core.issue.regfile.{RegfileService, WarpRegfilePlugin, WarpWriteBackIf, WarpWriteBackIfPayload, WriteBackIf}
 import yavg.isa.{DstOperand, SrcOperand}
 import yavg.misc.PipelineService
 import yavg.lib.FiberPlugin
@@ -20,8 +20,8 @@ trait IssueService extends RegfileService with ScoreboardService with DispatchSe
 
 class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with IssueService {
 
-  val scoreboards = for (i <- 0 until gp.warpNum) yield { new SingleWarpScoreboardPlugin(gp.gpRegisterNum).setName(s"scoreboard_$i") }
-  val regfiles =  for(i <- 0 until gp.warpNum) yield {new SingleWarpRegfilePlugin(gp.gpRegisterNum, dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp, constValueMap = Map()).setName(s"regfile_$i")}
+  val scoreboards = for (i <- 0 until gp.warpNum) yield { new WarpScoreboardPlugin(gp.gpRegisterNum).setName(s"scoreboard_$i") }
+  val regfiles =  for(i <- 0 until gp.warpNum) yield {new WarpRegfilePlugin(gp.gpRegisterNum, dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp, constValueMap = Map()).setName(s"regfile_$i")}
   val dispatch = new DispatchPlugin()
 
   addService(scoreboards)
@@ -46,7 +46,7 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   val wbIfs = mutable.ArrayBuffer[WriteBackIf]()
   override def addWriteBackIf(priority: Int): WriteBackIf = {
     val wb = new WriteBackIf(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp,warpNum = gp.warpNum)
-    val demux = new StreamDemux(new SingleWarpWriteBackIfPayload(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp), gp.warpNum)
+    val demux = new StreamDemux(new WarpWriteBackIfPayload(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp), gp.warpNum)
     demux.io.select := wb.wid
     demux.io.input.translateFrom(wb)(_.assignAllByName(_))
 

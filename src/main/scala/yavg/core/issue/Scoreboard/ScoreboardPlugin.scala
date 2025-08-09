@@ -5,7 +5,7 @@ import spinal.lib.misc.pipeline._
 import spinal.lib.misc.plugin.FiberPlugin
 import spinal.lib.{Stream, StreamArbiterFactory, StreamDemux}
 import yavg.GlobalParam
-import yavg.core.issue.regfile.{SingleWarpRegfilePlugin, SingleWarpWriteBackIf, WriteBackIf, WriteBackIfPayload}
+import yavg.core.issue.regfile.{WarpRegfilePlugin, WarpWriteBackIf, WriteBackIf, WriteBackIfPayload}
 import yavg.isa.{DstOperand, SrcOperand}
 import yavg.misc.PipelineService
 
