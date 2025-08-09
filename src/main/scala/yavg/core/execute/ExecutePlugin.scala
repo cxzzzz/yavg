@@ -23,7 +23,7 @@ import scala.collection.mutable.ArrayBuffer
 abstract class ExecutePlugin extends FiberPlugin with PipelineService {
 
   val executor = this
-  val SEL = Payload(Bool())
+  val sel = Payload(Bool())
   val uops = mutable.ArrayBuffer[MicroOp]()
 
   val srcOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(SrcOperand, MultiRange)]](default = ArrayBuffer()) 
@@ -125,10 +125,10 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
 
     // add SEL
     // to decode
-    decode.addMicroOpDecodingDefault(SEL, False)
-    uops.foreach(uop => decode.addMicroOpDecoding(uop, SEL, True))
+    decode.addMicroOpDecodingDefault(sel, False)
+    uops.foreach(uop => decode.addMicroOpDecoding(uop, sel, True))
     // to issue
-    issue.addExecutor(executor, node => node(SEL))
+    issue.addExecutor(executor, node => node(sel))
 
     // add operands
     val srcOperandSet = srcOperands.map(_._2).flatten.map(_._1).toSet

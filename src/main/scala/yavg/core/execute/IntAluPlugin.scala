@@ -14,15 +14,15 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     val NONE, ADD,SUB,SLT,XOR,OR,AND = newElement()
   }
 
-  val INT_OP = Payload(OPType())
-  decodeDefault(INT_OP -> OPType.NONE)
+  val intOp = Payload(OPType())
+  decodeDefault(intOp -> OPType.NONE)
 
-  add(Riscv32.ADD()).decode(INT_OP -> OPType.ADD)
-  add(Riscv32.SUB()).decode(INT_OP -> OPType.SUB)
-  add(Riscv32.SLT()).decode(INT_OP -> OPType.SLT)
-  add(Riscv32.XOR()).decode(INT_OP -> OPType.XOR)
-  add(Riscv32.OR()).decode(INT_OP -> OPType.OR)
-  add(Riscv32.AND()).decode(INT_OP -> OPType.AND)
+  add(Riscv32.ADD()).decode(intOp -> OPType.ADD)
+  add(Riscv32.SUB()).decode(intOp -> OPType.SUB)
+  add(Riscv32.SLT()).decode(intOp -> OPType.SLT)
+  add(Riscv32.XOR()).decode(intOp -> OPType.XOR)
+  add(Riscv32.OR()).decode(intOp -> OPType.OR)
+  add(Riscv32.AND()).decode(intOp -> OPType.AND)
 
   def getLinks(): Seq[Link] = Seq(logic.opLink, logic.outLink)
   def getInNodes() = Seq(logic.inNode)
@@ -42,7 +42,7 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
 
     val op = new opNode.Area{
       for(i <- 0 until gp.threadNumPerWarp){
-        switch(this(INT_OP)){
+        switch(this(intOp)){
           is(OPType.ADD){
             this(RD.value, i) := (this(RS1.value, i).asSInt + this(RS2.value, i).asSInt).asBits
           }
@@ -69,10 +69,10 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     val wbLink = new DirectLink(opNode, wbNode)
 
     val wbArea = new wbNode.Area{
-      wbNode.ADDR := RD.addr
-      wbNode.MASK := gp.TMASK
-      wbNode.STRB.setAll()
-      wbNode.VALUE.setAll()
+      wbNode.addr := RD.addr
+      wbNode.mask := gp.threadMask
+      wbNode.strb.setAll()
+      wbNode.value.setAll()
     }
   }
 }

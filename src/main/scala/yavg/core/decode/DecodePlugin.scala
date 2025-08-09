@@ -68,7 +68,7 @@ class Decode(gp: GlobalParam) extends FiberPlugin with DecoderService with Pipel
         }
 
         for ((op, value) <- spec.needs) {
-          when(op === INSTR){
+          when(op === instr){
             key.assignFromBits(value.value)
           }
         }
@@ -77,14 +77,14 @@ class Decode(gp: GlobalParam) extends FiberPlugin with DecoderService with Pipel
 
       for ((key, spec) <- fieldSpecs) {
         if(spec.default.nonEmpty){
-          key.assignFromBits(INSTR.asBits(spec.default.get) )
+          key.assignFromBits(instr.asBits(spec.default.get) )
         } else {
           key.assignDontCare()
         }
 
         for ((op, bitRange) <- spec.needs) {
-          when(op === INSTR) {
-            key.assignFromBits(INSTR.asBits(bitRange))
+          when(op === instr) {
+            key.assignFromBits(instr.asBits(bitRange))
           }
         }
       }
@@ -92,7 +92,7 @@ class Decode(gp: GlobalParam) extends FiberPlugin with DecoderService with Pipel
       val illegal_instr = Bool()
       illegal_instr := True
       for (op:Masked <- decodingSpecs.map(_._2.needs.map(_._1)).flatten.toSet) {
-        when(op === INSTR) {
+        when(op === instr) {
           illegal_instr := False
         }
       }

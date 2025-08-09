@@ -15,9 +15,9 @@ case class GlobalParam(
   val iCacheAddWidth = pcWidth - 2
   val barrierNum: Int = warpNum / 2
 
-  val PC = Payload(UInt(pcWidth bits))
-  val WID = Payload(UInt(log2Up(warpNum) bits))
-  val TMASK = Payload(Bits(threadNumPerWarp bits))
-  val UUID = Payload(UInt(uuidWidth bits))
-  val INSTR = Payload(Bits(instWidth bits))
+  val pc = Payload(UInt(pcWidth bits))
+  val warpId = Payload(UInt(log2Up(warpNum) bits))
+  val threadMask = Payload(Bits(threadNumPerWarp bits))
+  val uuid = Payload(UInt(uuidWidth bits))
+  val instr = Payload(Bits(instWidth bits))
 }

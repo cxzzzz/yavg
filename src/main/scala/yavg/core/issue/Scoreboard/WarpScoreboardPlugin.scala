@@ -63,7 +63,7 @@ class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScorebo
     for(wbNode <- wbNodes){
         when(wbNode.isFiring){
           import wbNode._
-          inUse(wbNode.ADDR) := False
+          inUse(wbNode.addr) := False
         }
     }
   }

@@ -49,7 +49,7 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   override def addWriteBackNode(priority: Int): TypedNode[WriteBackPayload] = {
     val wbNode = new TypedNode(WriteBackPayload(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp))
     val wbDemuxNodes = regfiles.map(_.addWriteBackNode(priority))
-    val demuxLink = new DemuxLink(wbNode, wbDemuxNodes)(wbNode(gp.WID))
+    val demuxLink = new DemuxLink(wbNode, wbDemuxNodes)(wbNode(gp.warpId))
     wbDemuxLinks += demuxLink
     wbNodes.append(wbNode)
     wbNode
@@ -68,7 +68,7 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   val inNode = new Node
 
   val logic = during build new Area{
-    val demuxLink = new DemuxLink(inNode, scoreboards.map(_.getInNode))(inNode(gp.WID))
+    val demuxLink = new DemuxLink(inNode, scoreboards.map(_.getInNode))(inNode(gp.warpId))
     val directLinks = (scoreboards zip regfiles).map{
       case (scoreboard, regfile) =>
         val link = new DirectLink(scoreboard.getOutNode, regfile.getInNode)

@@ -51,26 +51,26 @@ class FetchPlugin(gp:GlobalParam) extends FiberPlugin with FetchService with Pip
       reqPayload.flags := 0
       reqPayload.mask.setAll()
       reqPayload.data := 0
-      reqPayload.addr := node(PC) >> 2
+      reqPayload.addr := node(pc) >> 2
 
       reqPayload.tag := {
         val tag = new ICacheTag()
-        tag.uuid := node(UUID)
-        tag.wid := node(WID)
+        tag.uuid := node(uuid)
+        tag.wid := node(warpId)
         tag.asBits
       }
 
       when(iCacheIf.req.fire){
-        assert(node(PC) % 4 === 0, "PC must be aligned to 4 bytes")
+        assert(node(pc) % 4 === 0, "PC must be aligned to 4 bytes")
       }
       reqPayload
     })
 
-    reorderInAddr := reorderInNode(WID)
+    reorderInAddr := reorderInNode(warpId)
 
     iCacheRspNode.driveFrom(iCacheIf.rsp)((node, rsp)=>{
       val rspTag = rsp.tag.as(ICacheTag())
-      node(INSTR) := rsp.data
+      node(instr) := rsp.data
       reorderOutAddr := rspTag.wid
     })
   }

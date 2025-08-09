@@ -75,11 +75,11 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     }
 
     selNode.driveFrom(selStream){ case (node, nodata) => {
-      node(PC) := warpPcs(selWid)
-      node(WID) := selWid
-      node(TMASK) := activeThreads(selWid)
+      node(pc) := warpPcs(selWid)
+      node(warpId) := selWid
+      node(threadMask) := activeThreads(selWid)
       //TODO: UUID logic???
-      node(UUID) := 0
+      node(uuid) := 0
     }}
 
     //TODO: csr

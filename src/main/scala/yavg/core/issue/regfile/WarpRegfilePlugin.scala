@@ -12,10 +12,10 @@ import yavg.lib.pipeline.TypedNode
 import scala.collection.mutable
 
 case class WriteBackPayload(addrWidth:Int, dataWidth:Int, dataParal:Int) extends Area{
-  val VALUE = Payload(Vec.fill(dataParal){Bits(dataWidth bits)})
-  val ADDR = Payload(UInt(addrWidth bits))
-  val STRB = Payload(Bits(dataWidth/8 bits))
-  val MASK = Payload(Bits(dataParal bits))
+  val value = Payload(Vec.fill(dataParal){Bits(dataWidth bits)})
+  val addr = Payload(UInt(addrWidth bits))
+  val strb = Payload(Bits(dataWidth/8 bits))
+  val mask = Payload(Bits(dataParal bits))
 }
 
 trait WarpRegfileService {
@@ -59,8 +59,8 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
     val wbArbiterLink = new ArbiterLink()(wbPriorities.toSeq.sortBy(_._2).map(_._1), wbNode)
 
     val wbLogic = new wbNode.Area{
-      val wbByteMask = Vec[Bits](wbPayload.MASK.asBools.map(Mux[Bits](_, wbPayload.STRB, 0))).asBits
-      register.write(address = wbPayload.ADDR, data = wbPayload.VALUE, mask = wbByteMask, enable = isFiring)
+      val wbByteMask = Vec[Bits](wbPayload.mask.asBools.map(Mux[Bits](_, wbPayload.strb, 0))).asBits
+      register.write(address = wbPayload.addr, data = wbPayload.value, mask = wbByteMask, enable = isFiring)
     }
 
     val inNode, readRegNode, readRegOutNode , outNode = new Node
