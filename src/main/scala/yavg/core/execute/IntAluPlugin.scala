@@ -3,7 +3,7 @@ package yavg.core.execute
 import spinal.core._
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.core.issue.regfile.WriteBackIf
+import yavg.core.issue.regfile.WriteBackPayload
 import yavg.core.issue.{IssuePlugin, IssueService}
 import yavg.isa.Riscv32
 import yavg.isa.Riscv32.{RD, RS1, RS2}
@@ -31,7 +31,7 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
 
   val pre = during setup new Area{
     val issue = host[IssueService]
-    val writeBackIf = issue.addWriteBackIf(0)
+    val wbNode  = issue.addWriteBackNode(0)
   }
 
   val logic = during build new Area{
@@ -65,15 +65,14 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
       }
     }
 
-    val writeBackIf = pre.writeBackIf
-    val out = new outNode.Area{
-      writeBackIf.translateFrom(this.toStream( node => {
-        val wb = cloneOf(writeBackIf.payload)
-        wb.addr := node(RD.addr)
-        wb.mask := node(gp.TMASK)
-        wb.strb.setAll()
-        wb
-      }))(_ := _)
+    val wbNode = pre.wbNode
+    val wbLink = new DirectLink(opNode, wbNode)
+
+    val wbArea = new wbNode.Area{
+      wbNode.ADDR := RD.addr
+      wbNode.MASK := gp.TMASK
+      wbNode.STRB.setAll()
+      wbNode.VALUE.setAll()
     }
   }
 }

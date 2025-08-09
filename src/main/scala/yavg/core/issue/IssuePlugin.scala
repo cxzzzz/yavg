@@ -5,18 +5,18 @@ import spinal.core.fiber.Fiber
 import spinal.lib.{StreamArbiterFactory, StreamDemux}
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.core.issue.Scoreboard.{ScoreboardService, WarpScoreboardPlugin}
-import yavg.core.issue.regfile.{RegfileService, WarpRegfilePlugin, WarpWriteBackIf, WarpWriteBackIfPayload, WriteBackIf}
+import yavg.core.issue.Scoreboard.{WarpScoreboardPlugin, WarpScoreboardService}
+import yavg.core.issue.regfile.{WarpRegfilePlugin, WarpRegfileService, WriteBackPayload}
 import yavg.isa.{DstOperand, SrcOperand}
 import yavg.misc.PipelineService
 import yavg.lib.FiberPlugin
-import yavg.lib.pipeline.{ArbiterLink, DemuxLink}
+import yavg.lib.pipeline.{ArbiterLink, DemuxLink, TypedNode}
 
 import scala.+:
 import scala.collection.mutable
 import scala.tools.nsc.MainBench.theCompiler.build
 
-trait IssueService extends RegfileService with ScoreboardService with DispatchService
+trait IssueService extends WarpRegfileService with WarpScoreboardService with DispatchService
 
 class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with IssueService {
 
@@ -29,7 +29,7 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   addService(dispatch)
 
 
-  override def getLinks(): Seq[Link] =  (logic.demuxLink +: logic.directLinks) ++ Seq(logic.arbLink) ++ logic.outLinks
+  override def getLinks(): Seq[Link] =  (logic.demuxLink +: logic.directLinks) ++ Seq(logic.arbLink) ++ logic.outLinks ++ wbDemuxLinks.toSeq
   override def getInNodes(): Seq[Node] = Seq(inNode)
   override def getOutNodes(): Seq[Node] = logic.outNodes
 
@@ -43,20 +43,19 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   }
 
 
-  val wbIfs = mutable.ArrayBuffer[WriteBackIf]()
-  override def addWriteBackIf(priority: Int): WriteBackIf = {
-    val wb = new WriteBackIf(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp,warpNum = gp.warpNum)
-    val demux = new StreamDemux(new WarpWriteBackIfPayload(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp), gp.warpNum)
-    demux.io.select := wb.wid
-    demux.io.input.translateFrom(wb)(_.assignAllByName(_))
+  val wbNodes = mutable.ArrayBuffer[TypedNode[WriteBackPayload]]()
+  val wbDemuxLinks = mutable.ArrayBuffer[DemuxLink]()
 
-    val perWarpWbIfs = regfiles.map(_.addWriteBackIf(priority))
-    (demux.io.outputs zip perWarpWbIfs).foreach{case (demuxOutput, perWarpWbIf) => demuxOutput >> perWarpWbIf }
-    wbIfs += wb
-    wb
+  override def addWriteBackNode(priority: Int): TypedNode[WriteBackPayload] = {
+    val wbNode = new TypedNode(WriteBackPayload(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp))
+    val wbDemuxNodes = regfiles.map(_.addWriteBackNode(priority))
+    val demuxLink = new DemuxLink(wbNode, wbDemuxNodes)(wbNode(gp.WID))
+    wbDemuxLinks += demuxLink
+    wbNodes.append(wbNode)
+    wbNode
   }
 
-  override def addWriteBackIf(wb: WriteBackIf): Unit = throw new NoSuchMethodException("addWriteBackIf(wb: WriteBackIf)")
+  override def addWriteBackNode(wbNode: TypedNode[WriteBackPayload]): Unit = throw new NoSuchMethodException()
 
   override def getOutNode(executor: PipelineService): Node = {
     dispatch.getOutNode(executor)
@@ -69,7 +68,7 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   val inNode = new Node
 
   val logic = during build new Area{
-    val demuxLink = new DemuxLink(inNode, scoreboards.flatMap(_.getLinks().head.ups))(inNode(gp.WID))
+    val demuxLink = new DemuxLink(inNode, scoreboards.map(_.getInNode))(inNode(gp.WID))
     val directLinks = (scoreboards zip regfiles).map{
       case (scoreboard, regfile) =>
         val link = new DirectLink(scoreboard.getOutNode, regfile.getInNode)

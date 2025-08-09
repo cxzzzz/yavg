@@ -2,43 +2,48 @@ package yavg.core.issue.regfile
 
 import spinal.core._
 import spinal.lib.{Stream, StreamArbiterFactory}
-import spinal.lib.misc.pipeline.{CtrlLink, DirectLink, Link, Node, StageLink}
+import spinal.lib.misc.pipeline.{CtrlLink, DirectLink, Link, Node, Payload, StageLink}
 import spinal.lib.misc.plugin.FiberPlugin
 import yavg.isa.SrcOperand
+import yavg.lib.pipeline.ArbiterLink
 import yavg.misc.PipelineService
+import yavg.lib.pipeline.TypedNode
 
 import scala.collection.mutable
 
-trait WarpRegfileService {
-  def addSrcOperand(src:SrcOperand): Unit
-  def addWriteBackIf(priority:Int):WarpWriteBackIf
+case class WriteBackPayload(addrWidth:Int, dataWidth:Int, dataParal:Int) extends Area{
+  val VALUE = Payload(Vec.fill(dataParal){Bits(dataWidth bits)})
+  val ADDR = Payload(UInt(addrWidth bits))
+  val STRB = Payload(Bits(dataWidth/8 bits))
+  val MASK = Payload(Bits(dataParal bits))
 }
 
-case class WarpWriteBackIfPayload(addrWidth:Int, dataWidth:Int, dataParal:Int) extends Bundle{
-  val addr = UInt(addrWidth bits)
-  val mask = Bits(dataParal bits)
-  val strb = Bits(dataWidth/8 bits)
-  val value = Vec.fill(dataParal){Bits(dataWidth bits)}
+trait WarpRegfileService {
+  def addSrcOperand(src:SrcOperand): Unit
+  def addWriteBackNode(priority:Int): TypedNode[WriteBackPayload]
 }
-case class WarpWriteBackIf(addrWidth:Int, dataWidth:Int, dataParal:Int) extends Stream(WarpWriteBackIfPayload(addrWidth, dataWidth, dataParal))
 
 class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:Int, val constValueMap:Map[Int, Seq[Int]]) extends FiberPlugin with WarpRegfileService with PipelineService {
 
   val srcs = mutable.LinkedHashSet[SrcOperand]()
-  val wbPriorities = mutable.LinkedHashMap[WarpWriteBackIf,Int]()
+
 
   override def addSrcOperand(src: SrcOperand): Unit = {
     assert(src.addrWidth == log2Up(registerNum))
     srcs.add(src)
   }
 
-  override def addWriteBackIf(priority: Int): WarpWriteBackIf  = {
-    val wb = WarpWriteBackIf(addrWidth = log2Up(registerNum), dataWidth = dataWidth, dataParal = dataParal)
-    wbPriorities(wb) = priority
-    wb
+  val wbPayload = WriteBackPayload(addrWidth = log2Up(registerNum), dataWidth = dataWidth, dataParal = dataParal)
+  val wbPriorities = mutable.LinkedHashMap[Node,Int]()
+
+  override def addWriteBackNode(priority: Int) = {
+    val wbInNode = new TypedNode(wbPayload)
+    wbPriorities(wbInNode) = priority
+    wbInNode
   }
 
-  override def getLinks(): Seq[Link] = Seq(logic.inPipeLink, logic.readRegLink, logic.outPipeLink)
+
+  override def getLinks(): Seq[Link] = Seq(logic.inPipeLink, logic.readRegLink, logic.outPipeLink, logic.wbArbiterLink)
   override def getInNodes(): Seq[Node] = Seq(logic.inNode)
   override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
 
@@ -50,19 +55,20 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
       }
     }
 
-    val wbArbiter = StreamArbiterFactory().lowerFirst.build(WarpWriteBackIfPayload(addrWidth=log2Up(registerNum), dataWidth = dataWidth, dataParal = dataParal) , wbPriorities.size)
+    val wbNode = (new Node)
+    val wbArbiterLink = new ArbiterLink()(wbPriorities.toSeq.sortBy(_._2).map(_._1), wbNode)
 
-    for(((wb, priority), idx) <- wbPriorities.toSeq.sortBy(_._2).zipWithIndex){
-      wbArbiter.io.inputs(idx) <> wb
+    val wbLogic = new wbNode.Area{
+      val wbByteMask = Vec[Bits](wbPayload.MASK.asBools.map(Mux[Bits](_, wbPayload.STRB, 0))).asBits
+      register.write(address = wbPayload.ADDR, data = wbPayload.VALUE, mask = wbByteMask, enable = isFiring)
     }
-    val wb = wbArbiter.io.output.setCompositeName(wbArbiter, postfix="output").freeRun()
-    val wbByteMask = Vec(wb.payload.mask.asBools.map(Mux[Bits](_, wb.payload.strb, 0))).asBits
-    register.write(address = wb.payload.addr, data = wb.payload.value, mask = wbByteMask, enable = wb.fire)
 
     val inNode, readRegNode, readRegOutNode , outNode = new Node
     val inPipeLink = new DirectLink(inNode, readRegNode)
     val readRegLink = new CtrlLink(readRegNode, readRegOutNode)
-    val outPipeLink = new StageLink(readRegOutNode, outNode)
+    val outPipeLink = {
+      new StageLink(readRegOutNode, outNode)
+    }
 
     val readReg = new readRegNode.Area{
       for(src <- srcs) {

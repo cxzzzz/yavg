@@ -13,22 +13,6 @@ import yavg.lib.FiberPlugin
 
 class Issue(gp:GlobalParam) extends PipelineComponent {
 
-  //class IssueHelperPlugin extends FiberPlugin {
-  //  val pre = during setup new Area{
-
-  //    val src = SrcOperand(dataWidth = gp.xlen, addrWidth = log2Up(gp.gpRegisterNum))
-  //    val dst = DstOperand(dataWidth = gp.xlen, addrWidth = log2Up(gp.gpRegisterNum))
-  //    issue.addSrcOperand(src)
-  //    issue.addDstOperand(dst)
-  //    issue.addWriteBackIf(1).setName("wb")
-
-  //    issue.addExecutor(new PipelineService {
-  //      override def getLinks(): Seq[Link] = ???
-  //    }, _ => True)
-  //  }
-  //}
-  //val issuehelper = new IssueHelperPlugin
-
   val issue = new IssuePlugin(gp)
 
   val pre = Fiber setup new Area{
@@ -36,18 +20,20 @@ class Issue(gp:GlobalParam) extends PipelineComponent {
     val dst = DstOperand(dataWidth = gp.xlen, addrWidth = log2Up(gp.gpRegisterNum))
     issue.addSrcOperand(src)
     issue.addDstOperand(dst)
-    issue.addWriteBackIf(1).setName("wb")
+    issue.addWriteBackNode(1).setName("wb")
 
     issue.addExecutor(new PipelineService {
       override def getLinks(): Seq[Link] = ???
       override def getInNodes(): Seq[Node] = ???
       override def getOutNodes(): Seq[Node] = ???
-
     }, _ => True)
   }
 
   override def plugins: Seq[FiberPlugin] = Seq(issue)//, issuehelper)
-  override def ios: Seq[()=>Data] = issue.wbIfs.map(wb => (()=>slave(wb))).toSeq
+
+  override def outputNodes: Seq[Node] = Seq()
+  override def inputNodes: Seq[Node] = issue.getInNodes() ++ issue.wbNodes
+  override def ios: Seq[()=>Data] = Seq()
   build()
 }
 

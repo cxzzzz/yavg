@@ -7,9 +7,9 @@ import spinal.lib.Flow
 import yavg.GlobalParam
 import yavg.core.decode.{DecodeList, DecodeListType, DecoderService, FieldListType}
 import yavg.core.issue.IssueService
-import yavg.core.issue.regfile.WriteBackIf
+import yavg.core.issue.regfile.WriteBackPayload
 import yavg.isa.{DstOperand, Instr, MicroOp, SrcOperand}
-import yavg.lib.MultiRange
+import yavg.lib.{DefaultLinkedHashMap, MultiRange}
 import yavg.misc.PipelineService
 
 import scala.collection.mutable
@@ -26,12 +26,12 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
   val SEL = Payload(Bool())
   val uops = mutable.ArrayBuffer[MicroOp]()
 
-  val srcOperands = new mutable.LinkedHashMap[MicroOp, mutable.ArrayBuffer[(SrcOperand, MultiRange)]]() withDefaultValue ArrayBuffer()
-  val dstOperands = new mutable.LinkedHashMap[MicroOp, mutable.ArrayBuffer[(DstOperand, MultiRange)]]() withDefaultValue ArrayBuffer()
+  val srcOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(SrcOperand, MultiRange)]](default = ArrayBuffer()) 
+  val dstOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(DstOperand, MultiRange)]](default = ArrayBuffer()) 
 
-  val decodings = new mutable.LinkedHashMap[MicroOp , mutable.ArrayBuffer[(Payload[_ <: BaseType], Any)]] withDefaultValue ArrayBuffer()
+  val decodings = new DefaultLinkedHashMap[MicroOp , mutable.ArrayBuffer[(Payload[_ <: BaseType], Any)]](default = ArrayBuffer())
   val decodingDefaults = new mutable.LinkedHashMap[Payload[_ <: BaseType], BaseType]()
-  val fields = new mutable.LinkedHashMap[MicroOp, mutable.ArrayBuffer[(Payload[_ <: BaseType], MultiRange)]]() withDefaultValue ArrayBuffer()
+  val fields = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(Payload[_ <: BaseType], MultiRange)]](default = ArrayBuffer())
   val fieldDefaults = new mutable.LinkedHashMap[Payload[_ <: BaseType], MultiRange]()
 
   def decodeDefault(_decodings: (Payload[_ <: BaseType], BaseType)*): this.type = {

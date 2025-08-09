@@ -3,8 +3,9 @@ package yavg.core.issue.Scoreboard
 import spinal.core._
 import spinal.lib.misc.pipeline._
 import spinal.lib.misc.plugin.FiberPlugin
-import yavg.core.issue.regfile.{WarpWriteBackIf, WriteBackIf}
+import yavg.core.issue.regfile.WriteBackPayload
 import yavg.isa.{DstOperand, SrcOperand}
+import yavg.lib.pipeline.TypedNode
 import yavg.misc.PipelineService
 
 import scala.collection.mutable
@@ -12,7 +13,7 @@ import scala.collection.mutable
 trait WarpScoreboardService {
   def addSrcOperand(src: SrcOperand): Unit
   def addDstOperand(dst: DstOperand): Unit
-  def addWriteBackIf(wb: WarpWriteBackIf): Unit
+  def addWriteBackNode(node:TypedNode[WriteBackPayload]): Unit
 }
 
 class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScoreboardService with PipelineService {
@@ -20,7 +21,7 @@ class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScorebo
   val srcs = mutable.LinkedHashSet[SrcOperand]()
   val dsts = mutable.LinkedHashSet[DstOperand]()
 
-  val writeBackIfs = mutable.ArrayBuffer[WarpWriteBackIf]()
+  val wbNodes = mutable.ArrayBuffer[TypedNode[WriteBackPayload]]()
 
   override def addSrcOperand(src: SrcOperand): Unit = {
     assert(src.addrWidth == log2Up(registerNum))
@@ -32,9 +33,9 @@ class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScorebo
     dsts.add(dst)
   }
 
-  override def addWriteBackIf(wb: WarpWriteBackIf): Unit = {
-    assert (wb.addrWidth == log2Up(registerNum))
-    writeBackIfs.append(wb)
+  override def addWriteBackNode(node: TypedNode[WriteBackPayload]): Unit = {
+    assert (node.payloadArea.addrWidth == log2Up(registerNum))
+    wbNodes.append(node)
   }
 
   override def getLinks(): Seq[Link] = Seq(logic.inPipeLink, logic.checkRawLink, logic.outPipeLink)
@@ -59,9 +60,10 @@ class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScorebo
       checkRawLink.haltWhen(raw)
     }
 
-    for(wb <- writeBackIfs){
-        when(wb.fire){
-          inUse(wb.addr) := False
+    for(wbNode <- wbNodes){
+        when(wbNode.isFiring){
+          import wbNode._
+          inUse(wbNode.ADDR) := False
         }
     }
   }

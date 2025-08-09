@@ -13,19 +13,22 @@ abstract class PipelineComponent extends Component {
 
   val host = new PluginHost
 
-  def outputNodes: Seq[Node] = {
+  def getStartNodes: Seq[Node] = {
+    val links = host.list[PipelineService].flatMap(_.getLinks())
+    val upNodes = links.flatMap(_.ups).toSet
+    val downNodes = links.flatMap(_.downs).toSet
+    (upNodes -- downNodes).toSeq
+  }
+
+  def getEndNodes: Seq[Node] = {
     val links = host.list[PipelineService].flatMap(_.getLinks())
     val upNodes = links.flatMap(_.ups).toSet
     val downNodes = links.flatMap(_.downs).toSet
     (downNodes -- upNodes).toSeq
   }
 
-  def inputNodes: Seq[Node] = {
-    val links = host.list[PipelineService].flatMap(_.getLinks())
-    val upNodes = links.flatMap(_.ups).toSet
-    val downNodes = links.flatMap(_.downs).toSet
-    (upNodes -- downNodes).toSeq
-  }
+  def inputNodes: Seq[Node]
+  def outputNodes: Seq[Node]
 
   def ios: Seq[()=>Data]
 
@@ -39,24 +42,18 @@ abstract class PipelineComponent extends Component {
 
     class FakeBuilder {
 
-      import scala.collection.mutable
-
-      val nodeFromUpPayloads = mutable.LinkedHashMap[Node, mutable.Set[NamedTypeKey]]()
-      val nodeFromDownPayloads = mutable.LinkedHashMap[Node, mutable.Set[NamedTypeKey]]()
+      val nodeFromUpPayloads = new DefaultLinkedHashMap[Node, mutable.Set[NamedTypeKey]](default = mutable.Set[NamedTypeKey]())
+      val nodeFromDownPayloads = new DefaultLinkedHashMap[Node, mutable.Set[NamedTypeKey]](default = mutable.Set[NamedTypeKey]())
 
       def propagateDownAll(link:Link): Unit = {
         for(up <- link.ups; down <- link.downs) {
-          nodeFromUpPayloads.getOrElseUpdate(down, mutable.Set[NamedTypeKey]()).addAll(
-            nodeFromUpPayloads.getOrElseUpdate(up, mutable.Set[NamedTypeKey]())
-          )
+          nodeFromUpPayloads(down).addAll(nodeFromUpPayloads(up))
           nodeFromUpPayloads(down).addAll(up.keyToData.keys)
         }
       }
       def propagateUpAll(link:Link): Unit = {
         for (up <- link.ups; down <- link.downs) {
-          nodeFromDownPayloads.getOrElseUpdate(up, mutable.Set[NamedTypeKey]()).addAll(
-            nodeFromDownPayloads.getOrElseUpdate(down, mutable.Set[NamedTypeKey]())
-          )
+          nodeFromDownPayloads(up).addAll(nodeFromDownPayloads(down))
           nodeFromDownPayloads(up).addAll(down.keyToData.keys)
         }
       }
@@ -141,13 +138,21 @@ abstract class PipelineComponent extends Component {
       }
       nodes.map(node => node.keyToData.foreach(kv => getAllNodePayloadAssignments(node, kv._1)))
 
-      outputNodes.foreach(n => fakeBuilder.nodeFromUpPayloads(n).foreach(n(_).asOutput()))
+      outputNodes.foreach(n => (fakeBuilder.nodeFromUpPayloads(n) ++ n.keyToData.keys).foreach(n(_).asOutput()))
       outputNodes.foreach(n => {n.valid.asOutput() ; n.ready.asInput()})
       inputNodes.foreach(n => (fakeBuilder.nodeFromDownPayloads(n) ++ n.keyToData.keys).filter(!assignedPayloads.contains(_)).foreach(n(_).asInput()))
       inputNodes.foreach(n => {n.valid.asInput(); n.ready.asOutput()})
 
+
       ios.foreach(_())
       Builder(links)
+
+      //inputNodes.foreach(n=>println(s"input payloads: ${n}, ${fakeBuilder.nodeFromDownPayloads(n)}, ${n.keyToData.keys}"))
+      println(s"start nodes:${getStartNodes}")
+      println(s"end nodes:${getEndNodes}")
+
+      println(s"output nodes:${outputNodes}")
+      println(s"input nodes:${inputNodes}")
 
       def removeRedundantNodePayloadAssignments(node:Node, key:NamedTypeKey): Unit = {
         def helper(data:Data): Unit = {
