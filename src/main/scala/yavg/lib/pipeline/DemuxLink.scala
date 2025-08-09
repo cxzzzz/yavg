@@ -5,7 +5,7 @@ import spinal.lib.misc.pipeline._
 import spinal.lib.{StreamDemux, StreamMux}
 import yavg.lib.HardMap
 
-class DemuxLink(val up:Node, val downs:Seq[Node])(val select: UInt) extends Link{
+case class DemuxLink(val up:Node, val downs:Seq[Node])(val select: UInt) extends Link{
   up.down = this
   downs.foreach(_.up = this)
 

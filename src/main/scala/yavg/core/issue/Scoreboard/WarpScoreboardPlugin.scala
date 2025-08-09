@@ -5,7 +5,7 @@ import spinal.lib.misc.pipeline._
 import spinal.lib.misc.plugin.FiberPlugin
 import yavg.core.issue.regfile.WriteBackPayload
 import yavg.isa.{DstOperand, SrcOperand}
-import yavg.lib.pipeline.TypedNode
+import yavg.lib.pipeline.{NodeExt, TypedNode}
 import yavg.misc.PipelineService
 
 import scala.collection.mutable
@@ -38,16 +38,13 @@ class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScorebo
     wbNodes.append(node)
   }
 
-  override def getLinks(): Seq[Link] = Seq(logic.inPipeLink, logic.checkRawLink, logic.outPipeLink)
   override def getInNodes(): Seq[Node] = Seq(logic.inNode)
   override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
 
   val logic = during build new Area{
 
     val inNode, checkRawNode, checkRawOutNode, outNode = new Node()
-    val inPipeLink = new DirectLink(inNode, checkRawNode)
-    val checkRawLink = new CtrlLink(checkRawNode, checkRawOutNode)
-    val outPipeLink = new StageLink(checkRawOutNode, outNode)
+    inNode >> checkRawNode >>C()>> checkRawOutNode >-> outNode
 
     val inUse = Reg(Bits(registerNum bits)) init 0
     val checkRaw = new checkRawNode.Area{
@@ -57,7 +54,7 @@ class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScorebo
         }
       }
       val raw = srcs.map(src => src.valid && inUse(src.addr)).reduce(_ || _)
-      checkRawLink.haltWhen(raw)
+      checkRawNode.down.asInstanceOf[CtrlLink].haltWhen(raw)
     }
 
     for(wbNode <- wbNodes){

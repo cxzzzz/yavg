@@ -24,10 +24,8 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
   add(Riscv32.OR()).decode(intOp -> OPType.OR)
   add(Riscv32.AND()).decode(intOp -> OPType.AND)
 
-  def getLinks(): Seq[Link] = Seq(logic.opLink, logic.outLink)
   def getInNodes() = Seq(logic.inNode)
   def getOutNodes() = Seq[Node]()
-
 
   val pre = during setup new Area{
     val issue = host[IssueService]

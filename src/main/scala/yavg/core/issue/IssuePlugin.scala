@@ -28,9 +28,7 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   addService(regfiles)
   addService(dispatch)
 
-
-  override def getLinks(): Seq[Link] =  (logic.demuxLink +: logic.directLinks) ++ Seq(logic.arbLink) ++ logic.outLinks ++ wbDemuxLinks.toSeq
-  override def getInNodes(): Seq[Node] = Seq(inNode)
+  override def getInNodes(): Seq[Node] = Seq(logic.inNode)
   override def getOutNodes(): Seq[Node] = logic.outNodes
 
   override def addSrcOperand(src: SrcOperand): Unit = {
@@ -49,8 +47,7 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   override def addWriteBackNode(priority: Int): TypedNode[WriteBackPayload] = {
     val wbNode = new TypedNode(WriteBackPayload(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp))
     val wbDemuxNodes = regfiles.map(_.addWriteBackNode(priority))
-    val demuxLink = new DemuxLink(wbNode, wbDemuxNodes)(wbNode(gp.warpId))
-    wbDemuxLinks += demuxLink
+    wbNode >>DM(wbNode(gp.warpId))>> wbDemuxNodes
     wbNodes.append(wbNode)
     wbNode
   }
@@ -65,20 +62,11 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
     dispatch.addExecutor(executor, cond)
   }
 
-  val inNode = new Node
-
   val logic = during build new Area{
-    val demuxLink = new DemuxLink(inNode, scoreboards.map(_.getInNode))(inNode(gp.warpId))
-    val directLinks = (scoreboards zip regfiles).map{
-      case (scoreboard, regfile) =>
-        val link = new DirectLink(scoreboard.getOutNode, regfile.getInNode)
-        link
-    }
-    val arbLink = new ArbiterLink()(regfiles.map(_.getOutNode), dispatch.getInNode)
-
-    val outNodes = Seq.fill(dispatch.getOutNodes.size){new Node}
-    val outLinks = (dispatch.getOutNodes zip outNodes).map{
-      case (from , to) => new DirectLink(from, to)
-    }
+    val inNode = new Node
+    inNode >>DM(inNode(gp.warpId))>> scoreboards.map(_.getInNode)
+    (scoreboards zip regfiles).foreach{ case (scoreboard, regfile) => scoreboard.getOutNode >> regfile.getInNode }
+    regfiles.map(_.getOutNode)  >>A()>> dispatch.getInNode
+    val outNodes = dispatch.getOutNodes
   }
 }

@@ -6,7 +6,7 @@ import spinal.lib.StreamFifo
 import yavg.lib.HardMap
 import yavg.lib.pipeline.{HardMapExt, HardMapObjExt, NodeExt}
 
-class FifoLink(val fifoGen:HardType[_ <: Data] => StreamFifo[Data])(val up:Node, val down:Node) extends Link{
+case class FifoLink(depth:Int,val fifoGen:Option[(Int,HardMap)=>StreamFifo[HardMap]] = None)(val up:Node, val down:Node) extends Link{
   down.up = this
   up.down = this
 
@@ -29,7 +29,7 @@ class FifoLink(val fifoGen:HardType[_ <: Data] => StreamFifo[Data])(val up:Node,
   override def build(): Unit = {
     new Composite(this) {
       val payloads = down.fromUp.payload.intersect(up.fromDown.payload).toSeq
-      val fifo = fifoGen(HardMap(payloads))
+      val fifo = fifoGen.getOrElse((depth:Int,hm:HardMap)=>StreamFifo(hm, depth,latency = 1))(depth,HardMap(payloads))
       fifo.io.push.translateWith(up.toStream((node) => HardMap(payloads).assignFromNode(node)))
       down.driveFrom(fifo.io.pop)((node, data)=> node.assignFromHardMap(data.asInstanceOf[HardMap]))
     }

@@ -6,7 +6,7 @@ import spinal.lib.{StreamArbiter, StreamArbiterFactory}
 import yavg.lib.HardMap
 import yavg.lib.pipeline.{HardMapExt, HardMapObjExt, NodeExt}
 
-class ArbiterLink(val arbiterFactory: Option[StreamArbiterFactory] = None )(val ups:Seq[Node], val down:Node) extends Link{
+case class ArbiterLink(val arbiterFactory: Option[StreamArbiterFactory] = None )(val ups:Seq[Node], val down:Node) extends Link{
   down.up = this
   ups.foreach(_.down = this)
 

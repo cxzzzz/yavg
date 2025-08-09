@@ -42,8 +42,6 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
     wbInNode
   }
 
-
-  override def getLinks(): Seq[Link] = Seq(logic.inPipeLink, logic.readRegLink, logic.outPipeLink, logic.wbArbiterLink)
   override def getInNodes(): Seq[Node] = Seq(logic.inNode)
   override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
 
@@ -56,21 +54,15 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
     }
 
     val wbNode = (new Node)
-    val wbArbiterLink = new ArbiterLink()(wbPriorities.toSeq.sortBy(_._2).map(_._1), wbNode)
-
+    wbPriorities.toSeq.sortBy(_._2).map(_._1) >>A()>> wbNode
     val wbLogic = new wbNode.Area{
       val wbByteMask = Vec[Bits](wbPayload.mask.asBools.map(Mux[Bits](_, wbPayload.strb, 0))).asBits
       register.write(address = wbPayload.addr, data = wbPayload.value, mask = wbByteMask, enable = isFiring)
     }
 
-    val inNode, readRegNode, readRegOutNode , outNode = new Node
-    val inPipeLink = new DirectLink(inNode, readRegNode)
-    val readRegLink = new CtrlLink(readRegNode, readRegOutNode)
-    val outPipeLink = {
-      new StageLink(readRegOutNode, outNode)
-    }
-
-    val readReg = new readRegNode.Area{
+    val inNode, readRegNode, outNode = new Node
+    inNode >> readRegNode >-> outNode
+    val readLogic = new readRegNode.Area{
       for(src <- srcs) {
         for(i <- 0 until dataParal){
           this(src.value, i).assignDontCare()

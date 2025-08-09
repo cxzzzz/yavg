@@ -6,7 +6,7 @@ import spinal.lib.{NoData, Stream, StreamFifo}
 import yavg.lib.HardMap
 import yavg.lib.pipeline.{HardMapExt, HardMapObjExt, NodeExt}
 
-class ReorderLink(val depth:Int)(val up:Node, val down:Node)(val upAddr:UInt, val downAddr:UInt) extends Link {
+case class ReorderLink(val depth:Int)(val up:Node, val down:Node)(val upSelect:UInt, val downSelect:UInt) extends Link {
 
   down.up = this
   up.down = this
@@ -30,24 +30,24 @@ class ReorderLink(val depth:Int)(val up:Node, val down:Node)(val upAddr:UInt, va
       val payloads = down.fromUp.payload.intersect(up.fromDown.payload).toSeq
       val mem = Mem(HardMap(payloads), depth)
 
-      assert(log2Up(depth) == upAddr.getWidth)
-      assert(log2Up(depth) == downAddr.getWidth)
+      assert(log2Up(depth) == upSelect.getWidth)
+      assert(log2Up(depth) == downSelect.getWidth)
 
       val memValid = Reg(Bits(depth bits)) init 0
 
       val upStream = up.toStream(node =>HardMap(payloads).assignFromNode(node))
       when(upStream.fire) {
-        mem.write(upAddr, upStream.payload)
-        assert(memValid(upAddr) === False)
-        memValid(upAddr) := True
+        mem.write(upSelect, upStream.payload)
+        assert(memValid(upSelect) === False)
+        memValid(upSelect) := True
       }
-      upStream.ready := memValid(upAddr)
+      upStream.ready := memValid(upSelect)
 
       val downStream = Stream(HardMap(payloads))
-      downStream.valid := memValid(downAddr)
-      downStream.payload  := mem(downAddr)
+      downStream.valid := memValid(downSelect)
+      downStream.payload  := mem(downSelect)
       when(downStream.fire) {
-        memValid(downAddr) := False
+        memValid(downSelect) := False
       }
       down.driveFrom(downStream)((node, data) => node.assignFromHardMap(data))
     }

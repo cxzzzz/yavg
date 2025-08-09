@@ -6,7 +6,7 @@ import spinal.lib.StreamMux
 import yavg.lib.HardMap
 import yavg.lib.pipeline.{HardMapExt, HardMapObjExt, NodeExt}
 
-class MuxLink(val ups:Seq[Node], val down:Node)(val select: UInt) extends Link{
+case class MuxLink(val ups:Seq[Node], val down:Node)(val select: UInt) extends Link{
   down.up = this
   ups.foreach(_.down = this)
 
