@@ -1,0 +1,127 @@
+package yavg.core.schedule
+
+import spinal.core._
+import spinal.lib._
+import spinal.lib.misc.pipeline.{Builder, CtrlLink, CtrlLinkMirror, DirectLink, Link, Node, Payload, StageLink}
+import spinal.lib.misc.plugin.FiberPlugin
+import yavg.GlobalParam
+import yavg.lib.MaskedExt._
+import yavg.misc.PipelineService
+
+import scala.collection.mutable
+
+class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService with PipelineService{
+
+  import gp._
+
+  val setWarpStatusIfArray = mutable.ArrayBuffer[SetWarpStatusIf]()
+  override def addSetWarpStatusIf(prefix:String) = {
+    val if_ = SetWarpStatusIf(gp).setPartialName(s"${prefix}_setwarp")
+    setWarpStatusIfArray.addOne(if_)
+    if_
+  }
+
+  val getWarpStatusIfArray = mutable.ArrayBuffer[GetWarpStatusIf]()
+  override def addGetWarpStatusIf(prefix:String) = {
+    val if_ = GetWarpStatusIf(gp).setPartialName(s"${prefix}_getwarp")
+    getWarpStatusIfArray.addOne(if_)
+    if_
+  }
+
+  override def getLinks(): Seq[Link] = Seq(logic.selLink)
+
+  val logic = during build new Area {
+
+    //configuration
+    val baseDcrs = BaseDcrs(gp.xlen).asInput()
+
+    val activeWarps = Reg(Bits(gp.warpNum bits)) init 1
+    val stalledWarps = Reg(Bits(gp.warpNum bits)) init 0
+    val activeThreads = Reg(Vec(Bits(gp.threadNumPerWarp bits), gp.warpNum))
+    activeThreads(0) init 1
+    val warpPcs = Reg(Vec(UInt(gp.pcWidth bits), gp.warpNum))
+    warpPcs(0) init baseDcrs.startupAddr
+
+    val selNode, outNode = new Node
+
+    val selLink = StageLink(selNode, outNode)
+
+    for (setWarpStatusIf <- setWarpStatusIfArray) {
+      activeWarps.assignFromMaskedData(setWarpStatusIf.activeWarps)
+      stalledWarps.assignFromMaskedData(setWarpStatusIf.stalledWarps)
+      warpPcs.assignFromMaskedData(setWarpStatusIf.warpPcs)
+      activeThreads.assignFromMaskedData(setWarpStatusIf.activeThreads)
+    }
+
+    assert(setWarpStatusIfArray.map(_.activeWarps.mask).reduce((a, b)=> a | b) === 0)
+    assert(setWarpStatusIfArray.map(_.stalledWarps.mask).reduce((a, b)=> a | b) === 0)
+    assert(setWarpStatusIfArray.map(_.warpPcs.mask).reduce((a, b)=> a | b) === 0)
+    assert(setWarpStatusIfArray.map(_.activeThreads.mask).reduce((a, b)=> a | b) === 0)
+
+    val readyWarps = activeWarps & ~stalledWarps
+    val maskedReadyWarps = OHMasking.first(readyWarps)
+    val selWid = OHToUInt(maskedReadyWarps)
+    val selWidValid = readyWarps =/= 0
+
+    val selStream = new Stream(NoData())
+    selStream.valid := selWidValid
+    when(selStream.fire){
+      stalledWarps(selWid) := False
+      warpPcs(selWid) := warpPcs(selWid) + 4
+    }
+
+    selNode.driveFrom(selStream){ case (node, nodata) => {
+      node(PC) := warpPcs(selWid)
+      node(WID) := selWid
+      node(TMASK) := activeThreads(selWid)
+      //TODO: UUID logic???
+      node(UUID) := 0
+    }}
+
+    //TODO: csr
+
+    /*
+    val active_warp_num = CountOne(active_warps)
+
+    for(warpUnlockIf <- warpUnlockIfArray){
+      when(warpUnlockIf.valid){
+        stalled_warps(warpUnlockIf.payload.wid) := False
+      }
+    }
+
+    // wspawn handling
+    //val wspawn_wid: UInt = RegNext(warp_ctrl.wid, warp_ctrl.wspawn.valid) init 0
+    val wspawn_ctrl = RegNextWhen(warp_ctrl.wspawn, warp_ctrl.wspawn.valid) initZero()
+    when(wspawn_ctrl.valid && active_warp_num === 1){
+      active_warps := active_warps | warp_ctrl.wspawn.payload.wmask
+      for(idx <- 0 until wspawn_ctrl.wmask.getWidth){
+        when(wspawn_ctrl.wmask(idx)){
+          thread_masks(idx) := True
+          warp_pcs(idx) := wspawn_ctrl.pc
+        }
+      }
+      assert(stalled_warps(wspawn_ctrl.wid) === True)
+      stalled_warps(wspawn_ctrl.wid) := 0
+    }
+
+    // tmc handling
+    val tmc_ctrl = warp_ctrl.wspawn
+    when(tmc_ctrl.valid){
+      active_warps(tmc_ctrl.wid) := (tmc_ctrl.wmask != 0)
+      thread_masks(tmc_ctrl.wid) := tmc_ctrl.wmask
+      stalled_warps(tmc_ctrl.wid) := False
+    }
+
+    //split handing
+    val split_ctrl = warp_ctrl.split
+    when(split_ctrl.valid){
+      when(split_ctrl.is_dvg){
+
+      }
+      active_warps(split_ctrl.wid) := (split_ctrl. != 0)
+      thread_masks(split_ctrl.wid) := split_ctrl.wmask
+      stalled_warps(split_ctrl.wid) := False
+    }*/
+  }
+
+}
