@@ -45,7 +45,6 @@ class Decode(gp: GlobalParam) extends FiberPlugin with DecoderService with Pipel
     getFieldSpec(key).setDefault(bitRange)
   }
 
-  override def getLinks(): Seq[Link] = Seq(logic.decodeLink, logic.outLink)
   override def getInNodes(): Seq[Node] = Seq(logic.inNode)
   override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
 
@@ -54,12 +53,10 @@ class Decode(gp: GlobalParam) extends FiberPlugin with DecoderService with Pipel
 
     val inNode, decodeNode, outNode = new Node()
 
-    val decodeLink = new DirectLink(inNode, decodeNode)
-    val outLink = new StageLink(decodeNode, outNode)
+    inNode >> decodeNode >-> outNode
 
     val decode = new decodeNode.Area{
       //stupid Decoder
-
       for ((key, spec) <- decodingSpecs) {
         if(spec.default.nonEmpty) {
           key.assignFromBits(spec.default.get.value)

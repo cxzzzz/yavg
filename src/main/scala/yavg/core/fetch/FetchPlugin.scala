@@ -23,7 +23,6 @@ class FetchPlugin(gp:GlobalParam) extends FiberPlugin with FetchService with Pip
     val uuid = UInt(gp.uuidWidth bits)
   }
 
-  override def getLinks(): Seq[Link] = Seq(logic.inPipeLink, logic.forkLink, logic.reorderLink, logic.joinLink, logic.outPipeLink)
   override def getInNodes(): Seq[Node] = Seq(logic.inNode)
   override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
 
@@ -36,14 +35,13 @@ class FetchPlugin(gp:GlobalParam) extends FiberPlugin with FetchService with Pip
       flagsWidth = 3, tagWidth = ICacheTag().getBitsWidth))
 
     val iCacheReqNode,iCacheRspNode = Node()
-    val inNode, inPipeNode, reorderInNode, reorderOutNode, joinNode ,outNode = Node()
+    val inNode, reorderInNode, reorderOutNode, joinNode ,outNode = Node()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(warpNum) bits)
 
-    val inPipeLink = new StageLink(inNode, inPipeNode)
-    val forkLink = new ForkLink(inPipeNode, Seq(reorderInNode, iCacheReqNode), synchronous =  true)
-    val reorderLink = new ReorderLink(warpNum)(reorderInNode, reorderOutNode)(reorderInAddr, reorderOutAddr)
-    val joinLink = new JoinLink(Seq(reorderOutNode, iCacheRspNode), joinNode)
-    val outPipeLink = new StageLink(joinNode, outNode)
+    inNode >>FK(true)>> Seq(reorderInNode, iCacheReqNode)
+    reorderInNode >>R(warpNum)(reorderInAddr, reorderOutAddr)>> reorderOutNode
+    Seq(reorderOutNode, iCacheRspNode) >>J()>> joinNode
+    joinNode >-> outNode
 
     iCacheIf.req << iCacheReqNode.toStream((node) => {
       val reqPayload = cloneOf(iCacheIf.req.payload)

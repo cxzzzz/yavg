@@ -35,8 +35,7 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
   val logic = during build new Area{
 
     val inNode, opNode, outNode = new Node()
-    val opLink = new DirectLink(inNode, opNode)
-    val outLink = new StageLink(opNode, outNode)
+    inNode >> opNode >-> outNode
 
     val op = new opNode.Area{
       for(i <- 0 until gp.threadNumPerWarp){

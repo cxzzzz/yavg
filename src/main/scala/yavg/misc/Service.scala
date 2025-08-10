@@ -76,28 +76,41 @@ trait PipelineService{
     def setDown(node: Node): this.type = setDowns(Seq(node))
 
     def build: T
+
+    def buildWithName: T = {
+      val link = build
+      if(link.ups.length == 1) {
+        link.setPartialName(link.ups.head, s"down${link.getClass.getSimpleName}")
+      }else if(link.downs.length == 1) {
+        link.setPartialName(link.downs.head, s"up${link.getClass.getSimpleName}")
+      }else {
+        throw new Exception("LinkGenerator.buildWithName: not support")
+      }
+      link
+    }
+
   }
 
   trait DULinkGenerator[T <: Link] extends LinkGenerator[T] {
     def <<(that: Node)(implicit linkCollector: LinkCollector): Node = {
-      linkCollector.add(this.setUp(that).build)
+      linkCollector.add(this.setUp(that).buildWithName)
       that
     }
 
     def <<(that: Seq[Node])(implicit linkCollector: LinkCollector): Seq[Node] = {
-      linkCollector.add(this.setUps(that).build)
+      linkCollector.add(this.setUps(that).buildWithName)
       that
     }
   }
 
   trait UDLinkGenerator[T <: Link] extends LinkGenerator[T] {
     def >>(that: Node)(implicit linkCollector: LinkCollector): Node = {
-      linkCollector.add(this.setDown(that).build)
+      linkCollector.add(this.setDown(that).buildWithName)
       that
     }
 
     def >>(that: Seq[Node])(implicit linkCollector: LinkCollector): Seq[Node] = {
-      linkCollector.add(this.setDowns(that).build)
+      linkCollector.add(this.setDowns(that).buildWithName)
       that
     }
   }
@@ -112,8 +125,8 @@ trait PipelineService{
     def build = StageLink(up, down)
   }
 
-  case class FK() extends BIDirectionLinkGenerator[ForkLink] {
-    def build = ForkLink(up, downs)
+  case class FK(synchronous: Boolean = false) extends BIDirectionLinkGenerator[ForkLink] {
+    def build = ForkLink(up, downs, synchronous = synchronous)
   }
 
   case class J() extends BIDirectionLinkGenerator[JoinLink] {

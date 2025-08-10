@@ -2,10 +2,11 @@ package yavg.core.schedule
 
 import spinal.core._
 import spinal.lib._
-import spinal.lib.misc.pipeline.{Builder, CtrlLink, CtrlLinkMirror, DirectLink, Link, Node, Payload, StageLink}
+import spinal.lib.misc.pipeline.Node
 import spinal.lib.misc.plugin.FiberPlugin
 import yavg.GlobalParam
 import yavg.lib.MaskedExt._
+import yavg.lib.pipeline.TypedNode
 import yavg.misc.PipelineService
 
 import scala.collection.mutable
@@ -14,11 +15,13 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
 
   import gp._
 
-  val setWarpStatusIfArray = mutable.ArrayBuffer[SetWarpStatusIf]()
-  override def addSetWarpStatusIf(prefix:String) = {
-    val if_ = SetWarpStatusIf(gp).setPartialName(s"${prefix}_setwarp")
-    setWarpStatusIfArray.addOne(if_)
-    if_
+  val setWarpStatusPayload = SetWarpStatusPayload(gp)
+
+  val setWarpStatusNodeArray = mutable.ArrayBuffer[TypedNode[SetWarpStatusPayload]]()
+  override def addSetWarpStatusNode(prefix:String) = {
+    val node = new TypedNode(setWarpStatusPayload).setPartialName(s"${prefix}_setwarp")
+    setWarpStatusNodeArray.append(node)
+    node
   }
 
   val getWarpStatusIfArray = mutable.ArrayBuffer[GetWarpStatusIf]()
@@ -28,10 +31,7 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     if_
   }
 
-  override def getLinks(): Seq[Link] = Seq(logic.selLink)
-
   override def getInNodes(): Seq[Node] = Seq()
-
   override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
 
   val logic = during build new Area {
@@ -47,20 +47,22 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     warpPcs(0) init baseDcrs.startupAddr
 
     val selNode, outNode = new Node
+    selNode <-< outNode
 
-    val selLink = StageLink(selNode, outNode)
-
-    for (setWarpStatusIf <- setWarpStatusIfArray) {
-      activeWarps.assignFromMaskedData(setWarpStatusIf.activeWarps)
-      stalledWarps.assignFromMaskedData(setWarpStatusIf.stalledWarps)
-      warpPcs.assignFromMaskedData(setWarpStatusIf.warpPcs)
-      activeThreads.assignFromMaskedData(setWarpStatusIf.activeThreads)
+    for (setWarpStatusNode <- setWarpStatusNodeArray) {
+      when(setWarpStatusNode.isFiring) {
+        import setWarpStatusNode._
+        activeWarps.assignFromMaskedData(setWarpStatusNode.activeWarps)
+        stalledWarps.assignFromMaskedData(setWarpStatusNode.stalledWarps)
+        warpPcs.assignFromMaskedData(setWarpStatusNode.warpPcs)
+        activeThreads.assignFromMaskedData(setWarpStatusNode.activeThreads)
+      }
     }
 
-    assert(setWarpStatusIfArray.map(_.activeWarps.mask).reduce((a, b)=> a | b) === 0)
-    assert(setWarpStatusIfArray.map(_.stalledWarps.mask).reduce((a, b)=> a | b) === 0)
-    assert(setWarpStatusIfArray.map(_.warpPcs.mask).reduce((a, b)=> a | b) === 0)
-    assert(setWarpStatusIfArray.map(_.activeThreads.mask).reduce((a, b)=> a | b) === 0)
+    assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring , node(node.activeWarps).mask,  0)).reduce((a, b)=> a | b) === 0)
+    assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring , node(node.stalledWarps).mask, 0)).reduce((a, b)=> a | b) === 0)
+    assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring , node(node.warpPcs).mask,      0)).reduce((a, b)=> a | b) === 0)
+    assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring , node(node.activeThreads).mask,0)).reduce((a, b)=> a | b) === 0)
 
     val readyWarps = activeWarps & ~stalledWarps
     val maskedReadyWarps = OHMasking.first(readyWarps)
