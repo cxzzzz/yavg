@@ -6,6 +6,7 @@ import spinal.lib.misc.pipeline.Node
 import spinal.lib.misc.plugin.FiberPlugin
 import yavg.GlobalParam
 import yavg.lib.MaskedExt._
+import yavg.lib.MaskedVec
 import yavg.lib.pipeline.TypedNode
 import yavg.misc.PipelineService
 
@@ -31,8 +32,8 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     if_
   }
 
-  override def getInNodes(): Seq[Node] = Seq()
-  override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
+  override def startNodes(): Seq[Node] = Seq()
+  override def endNodes(): Seq[Node] = Seq(logic.outNode)
 
   val logic = during build new Area {
 
@@ -41,13 +42,14 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
 
     val activeWarps = Reg(Bits(gp.warpNum bits)) init 1
     val stalledWarps = Reg(Bits(gp.warpNum bits)) init 0
-    val activeThreads = Reg(Vec(Bits(gp.threadNumPerWarp bits), gp.warpNum))
+    val activeThreads = Vec.fill(gp.warpNum){Reg(Bits(gp.threadNumPerWarp bits)) init 0}
     activeThreads(0) init 1
+
     val warpPcs = Reg(Vec(UInt(gp.pcWidth bits), gp.warpNum))
     warpPcs(0) init baseDcrs.startupAddr
 
     val selNode, outNode = new Node
-    selNode <-< outNode
+    selNode >-> outNode
 
     for (setWarpStatusNode <- setWarpStatusNodeArray) {
       when(setWarpStatusNode.isFiring) {
@@ -59,10 +61,12 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
       }
     }
 
-    assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring , node(node.activeWarps).mask,  0)).reduce((a, b)=> a | b) === 0)
-    assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring , node(node.stalledWarps).mask, 0)).reduce((a, b)=> a | b) === 0)
-    assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring , node(node.warpPcs).mask,      0)).reduce((a, b)=> a | b) === 0)
-    assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring , node(node.activeThreads).mask,0)).reduce((a, b)=> a | b) === 0)
+    if(setWarpStatusNodeArray.size > 0) {
+      assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.activeWarps).mask, 0)).reduce((a, b) => a | b) === 0)
+      assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.stalledWarps).mask, 0)).reduce((a, b) => a | b) === 0)
+      assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.warpPcs).mask, 0)).reduce((a, b) => a | b) === 0)
+      assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.activeThreads).mask, 0)).reduce((a, b) => a | b) === 0)
+    }
 
     val readyWarps = activeWarps & ~stalledWarps
     val maskedReadyWarps = OHMasking.first(readyWarps)

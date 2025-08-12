@@ -3,7 +3,7 @@ package yavg.core.fetch
 import spinal.core._
 import spinal.lib.misc.plugin.FiberPlugin
 import yavg.GlobalParam
-import yavg.lib.PipelineComponent
+import yavg.misc.PipelineComponent
 
 class Fetch(gp:GlobalParam) extends PipelineComponent {
   val fetch = new FetchPlugin(gp)

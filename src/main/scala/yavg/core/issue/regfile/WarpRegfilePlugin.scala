@@ -37,13 +37,13 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
   val wbPriorities = mutable.LinkedHashMap[Node,Int]()
 
   override def addWriteBackNode(priority: Int) = {
-    val wbInNode = new TypedNode(wbPayload)
+    val wbInNode = new TypedNode(wbPayload).setCompositeName(this.logic)
     wbPriorities(wbInNode) = priority
     wbInNode
   }
 
-  override def getInNodes(): Seq[Node] = Seq(logic.inNode)
-  override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
+  override def startNodes(): Seq[Node] = Seq(logic.inNode)
+  override def endNodes(): Seq[Node] = Seq(logic.outNode)
 
   val logic = during build new Area {
     val register = Mem.fill(registerNum){Vec.fill(dataParal){Bits(dataWidth bits)}}
@@ -67,7 +67,7 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
         for(i <- 0 until dataParal){
           this(src.value, i).assignDontCare()
           when(src.valid) {
-            this(src.value, i) := register(src.addr).apply(i)
+            this(src.value, i) := register.readAsync(src.addr).apply(i)
           }
         }
       }

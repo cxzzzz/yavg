@@ -1,36 +1,23 @@
 package yavg.misc
 
 import spinal.core._
+import spinal.core.fiber.Fiber
 import spinal.lib.{StreamArbiterFactory, StreamFifo}
 import spinal.lib.misc.pipeline._
 import spinal.lib.misc.plugin.FiberPlugin
 import yavg.lib.HardMap
-import yavg.lib.pipeline.{ArbiterLink, DemuxLink, FifoLink,  MuxLink, ReorderLink}
+import yavg.lib.pipeline.{ArbiterLink, DemuxLink, FifoLink, MuxLink, ReorderLink}
 
 import scala.collection.mutable
 
-trait PipelineService{
-
-  implicit val linkCollector = new LinkCollector
-  def getLinks() : Seq[Link] = linkCollector.links.toSeq
-
-  def getInNodes : Seq[Node]
-  def getOutNodes : Seq[Node]
-  def getInNode = {
-    val inNodes = getInNodes
-    assert(inNodes.size == 1)
-    inNodes.head
-  }
-  def getOutNode = {
-    val outNodes = getOutNodes
-    assert(outNodes.size == 1)
-    outNodes.head
-  }
+trait LinkBuilder {
 
   class LinkCollector {
     val links = mutable.ArrayBuffer[Link]()
     def add(link:Link): Unit = links += link
   }
+
+  implicit val linkCollector = new LinkCollector
 
   implicit class NodeExt(node:Node) {
     def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDown(node)
@@ -157,4 +144,34 @@ trait PipelineService{
     override def build = CtrlLink(up, down)
   }
 
+}
+
+trait PipelineService extends LinkBuilder {
+
+  def getLinks() : Seq[Link] = linkCollector.links.toSeq
+
+  def startNodes : Seq[Node]
+  def endNodes : Seq[Node]
+  def startNode = {
+    assert(startNodes.size == 1)
+    startNodes.head
+  }
+  def endNode = {
+    assert(endNodes.size == 1)
+    endNodes.head
+  }
+
+  def outNodes: Seq[Node] = ???
+  def inNodes: Seq[Node] = ???
+
+}
+
+trait PipelineBuilderPlugin extends FiberPlugin with LinkBuilder {
+  val buildLink = during build {
+    Fiber.awaitCheck()
+
+    val pipelines = host.list[PipelineService]
+    val links = pipelines.flatMap(_.getLinks()) ++ linkCollector.links
+    Builder(links)
+  }
 }

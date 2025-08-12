@@ -1,11 +1,11 @@
-package yavg.lib
+package yavg.misc
 
 import spinal.core._
 import spinal.core.fiber.Fiber
 import spinal.core.internals.AssignmentStatement
 import spinal.lib.misc.pipeline._
 import spinal.lib.misc.plugin.{FiberPlugin, PluginHost}
-import yavg.misc.PipelineService
+import yavg.lib.DefaultLinkedHashMap
 
 import scala.collection.mutable
 

@@ -3,6 +3,7 @@ package yavg.core.execute
 import spinal.lib.misc.pipeline._
 import spinal.lib.misc.plugin.FiberPlugin
 import spinal.core._
+import spinal.core.fiber.Fiber
 import spinal.lib.Flow
 import yavg.GlobalParam
 import yavg.core.decode.{DecodeList, DecodeListType, DecoderService, FieldListType}
@@ -30,11 +31,11 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
   val dstOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(DstOperand, MultiRange)]](default = ArrayBuffer()) 
 
   val decodings = new DefaultLinkedHashMap[MicroOp , mutable.ArrayBuffer[(Payload[_ <: BaseType], Any)]](default = ArrayBuffer())
-  val decodingDefaults = new mutable.LinkedHashMap[Payload[_ <: BaseType], BaseType]()
+  val decodingDefaults = new mutable.LinkedHashMap[Payload[_ <: BaseType], Any]()
   val fields = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(Payload[_ <: BaseType], MultiRange)]](default = ArrayBuffer())
   val fieldDefaults = new mutable.LinkedHashMap[Payload[_ <: BaseType], MultiRange]()
 
-  def decodeDefault(_decodings: (Payload[_ <: BaseType], BaseType)*): this.type = {
+  def decodeDefault(_decodings: (Payload[_ <: BaseType], Any)*): this.type = {
     decodingDefaults.addAll(_decodings)
     this
   }
@@ -119,7 +120,7 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
   }
    */
 
-  val setup = during setup new Area{
+  def setup(): Unit = {
     val decode = host[DecoderService]
     val issue = host[IssueService]
 
@@ -158,7 +159,8 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
       decodings(uop).foreach { case (key, value) => decode.addMicroOpDecoding(uop, DecodeList(key -> value)) }
       fields(uop).foreach { case (key, ranges) => decode.addMicroOpField(uop, key, ranges) }
     })
-
     //add writeback
+
   }
+
 }

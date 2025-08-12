@@ -8,28 +8,30 @@ import yavg.core.issue.{IssuePlugin, IssueService}
 import yavg.isa.Riscv32
 import yavg.isa.Riscv32.{RD, RS1, RS2}
 
-class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
+
+class Riscv32IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
+
+  def startNodes() = Seq(logic.inNode)
+  def endNodes() = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, ADD,SUB,SLT,XOR,OR,AND = newElement()
+    val NONE, ADD,SUB,SLT, XOR,OR,AND = newElement()
   }
 
-  val intOp = Payload(OPType())
-  decodeDefault(intOp -> OPType.NONE)
-
-  add(Riscv32.ADD()).decode(intOp -> OPType.ADD)
-  add(Riscv32.SUB()).decode(intOp -> OPType.SUB)
-  add(Riscv32.SLT()).decode(intOp -> OPType.SLT)
-  add(Riscv32.XOR()).decode(intOp -> OPType.XOR)
-  add(Riscv32.OR()).decode(intOp -> OPType.OR)
-  add(Riscv32.AND()).decode(intOp -> OPType.AND)
-
-  def getInNodes() = Seq(logic.inNode)
-  def getOutNodes() = Seq[Node]()
 
   val pre = during setup new Area{
-    val issue = host[IssueService]
-    val wbNode  = issue.addWriteBackNode(0)
+    val intOp = Payload(OPType())
+
+    decodeDefault(intOp -> OPType.NONE)
+    add(Riscv32.ADD()).decode(intOp -> OPType.ADD)
+    add(Riscv32.SUB()).decode(intOp -> OPType.SUB)
+    add(Riscv32.SLT()).decode(intOp -> OPType.SLT)
+    add(Riscv32.XOR()).decode(intOp -> OPType.XOR)
+    add(Riscv32.OR()).decode(intOp -> OPType.OR)
+    add(Riscv32.AND()).decode(intOp -> OPType.AND)
+
+    val wbNode = host[IssueService].addWriteBackNode(0)
+    setup()
   }
 
   val logic = during build new Area{
@@ -39,15 +41,15 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
 
     val op = new opNode.Area{
       for(i <- 0 until gp.threadNumPerWarp){
-        switch(this(intOp)){
+        switch(this(pre.intOp)){
           is(OPType.ADD){
-            this(RD.value, i) := (this(RS1.value, i).asSInt + this(RS2.value, i).asSInt).asBits
+            this(RD.value, i) := (this(RS1.value, i).asSInt + this(RS2.value, i).asSInt).asBits.resized
           }
           is(OPType.SUB){
-            this(RD.value, i) := (this(RS1.value, i).asSInt - this(RS2.value, i).asSInt).asBits
+            this(RD.value, i) := (this(RS1.value, i).asSInt - this(RS2.value, i).asSInt).asBits.resized
           }
           is(OPType.SLT){
-            this(RD.value, i) := (this(RS1.value, i).asSInt < this(RS2.value, i).asSInt).asBits
+            this(RD.value, i) := (this(RS1.value, i).asSInt < this(RS2.value, i).asSInt).asBits.resized
           }
           is(OPType.XOR){
             this(RD.value, i) := this(RS1.value, i) ^ this(RS2.value, i)
@@ -58,12 +60,15 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
           is(OPType.AND){
             this(RD.value, i) := this(RS1.value, i) & this(RS2.value, i)
           }
+          default{
+            this(RD.value, i).assignDontCare()
+          }
         }
       }
     }
 
     val wbNode = pre.wbNode
-    val wbLink = new DirectLink(opNode, wbNode)
+    outNode >> wbNode
 
     val wbArea = new wbNode.Area{
       wbNode.addr := RD.addr

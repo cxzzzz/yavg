@@ -1,10 +1,10 @@
 package yavg.isa
 
-import spinal.core.LiteralBuilder
+import spinal.core.{AreaRoot, LiteralBuilder}
 import yavg.lib.MultiRange
 
 
-object Riscv32 {
+object Riscv32 extends AreaRoot{
   val RS1 = SrcOperand(dataWidth = 32, addrWidth = 5)
   val RS2 = SrcOperand(dataWidth = 32, addrWidth = 5)
   val RD = DstOperand(dataWidth = 32, addrWidth = 5)

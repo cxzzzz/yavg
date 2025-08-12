@@ -12,7 +12,7 @@ import yavg.misc.PipelineService
 
 import scala.collection.mutable
 
-class Decode(gp: GlobalParam) extends FiberPlugin with DecoderService with PipelineService {
+class DecodePlugin(gp: GlobalParam) extends FiberPlugin with DecoderService with PipelineService {
 
   import gp._
 
@@ -25,7 +25,7 @@ class Decode(gp: GlobalParam) extends FiberPlugin with DecoderService with Pipel
       getDecodingSpec(key).addNeeds(op, Masked(value))
     }
   }
-  override def addMicroOpDecodingDefault(key: Payload[_ <: BaseType], value: BaseType) = {
+  override def addMicroOpDecodingDefault(key: Payload[_ <: BaseType], value: Any) = {
     getDecodingSpec(key).default.map((default) => assert(default == Masked(value), f"old default value ${default} is not equal to new default value ${Masked(value)}"))
     getDecodingSpec(key).setDefault(Masked(value))
   }
@@ -45,8 +45,8 @@ class Decode(gp: GlobalParam) extends FiberPlugin with DecoderService with Pipel
     getFieldSpec(key).setDefault(bitRange)
   }
 
-  override def getInNodes(): Seq[Node] = Seq(logic.inNode)
-  override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
+  override def startNodes(): Seq[Node] = Seq(logic.inNode)
+  override def endNodes(): Seq[Node] = Seq(logic.outNode)
 
   //override def getLinks(): Seq[Link] = logic.connections
   val logic = during build new Area{
@@ -59,14 +59,20 @@ class Decode(gp: GlobalParam) extends FiberPlugin with DecoderService with Pipel
       //stupid Decoder
       for ((key, spec) <- decodingSpecs) {
         if(spec.default.nonEmpty) {
-          key.assignFromBits(spec.default.get.value)
+          this(key) match {
+            case key: SpinalEnumCraft[_] => key.assignFromBits(spec.default.get.value)
+            case key => key.assignFromBits(B(spec.default.get.value).resize(key.getBitsWidth))
+          }
         } else {
           key.assignDontCare()
         }
 
         for ((op, value) <- spec.needs) {
           when(op === instr){
-            key.assignFromBits(value.value)
+            this(key) match{
+              case key: SpinalEnumCraft[_] => key.assignFromBits(value.value)
+              case key => key.assignFromBits(B(value.value).resize(key.getBitsWidth))
+            }
           }
         }
         //TODO: using decodingSpec.build

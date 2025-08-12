@@ -24,7 +24,7 @@ case class ArbiterLink(val arbiterFactory: Option[StreamArbiterFactory] = None )
 
   override def build(): Unit = {
     new Composite(this) {
-      val payloads = down.fromUp.payload.toSeq
+      val payloads = ups.flatMap(_.fromDown.payload).intersect(down.fromUp.payload.toSeq)
       val arbiter = arbiterFactory.getOrElse(StreamArbiterFactory.roundRobin).build(HardMap(payloads), ups.length)
 
       for (i <- ups.indices) {

@@ -6,9 +6,8 @@ import spinal.lib.misc.pipeline.{Builder, CtrlLink, ForkLink, JoinLink, Link, No
 import spinal.lib.misc.plugin._
 import yavg.GlobalParam
 import yavg.lib.pipeline.ReorderLink
-import yavg.misc.PipelineService
+import yavg.misc.{PipelineComponent, PipelineService}
 import spinal.core.HardMap
-import yavg.lib.PipelineComponent
 
 import scala.collection.immutable.Seq
 
@@ -23,8 +22,8 @@ class FetchPlugin(gp:GlobalParam) extends FiberPlugin with FetchService with Pip
     val uuid = UInt(gp.uuidWidth bits)
   }
 
-  override def getInNodes(): Seq[Node] = Seq(logic.inNode)
-  override def getOutNodes(): Seq[Node] = Seq(logic.outNode)
+  override def startNodes(): Seq[Node] = Seq(logic.inNode)
+  override def endNodes(): Seq[Node] = Seq(logic.outNode)
 
   val logic = during build new Area{
 

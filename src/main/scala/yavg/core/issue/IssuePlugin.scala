@@ -28,8 +28,8 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   addService(regfiles)
   addService(dispatch)
 
-  override def getInNodes(): Seq[Node] = Seq(logic.inNode)
-  override def getOutNodes(): Seq[Node] = logic.outNodes
+  override def startNodes(): Seq[Node] = Seq(logic.inNode)
+  override def endNodes(): Seq[Node] = logic.outNodes
 
   override def addSrcOperand(src: SrcOperand): Unit = {
     regfiles.foreach(_.addSrcOperand(src))
@@ -64,9 +64,9 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
 
   val logic = during build new Area{
     val inNode = new Node
-    inNode >>DM(inNode(gp.warpId))>> scoreboards.map(_.getInNode)
-    (scoreboards zip regfiles).foreach{ case (scoreboard, regfile) => scoreboard.getOutNode >> regfile.getInNode }
-    regfiles.map(_.getOutNode)  >>A()>> dispatch.getInNode
-    val outNodes = dispatch.getOutNodes
+    inNode >>DM(inNode(gp.warpId))>> scoreboards.map(_.startNode)
+    (scoreboards zip regfiles).foreach{ case (scoreboard, regfile) => scoreboard.endNode >> regfile.startNode }
+    regfiles.map(_.endNode)  >>A()>> dispatch.startNode
+    val outNodes = dispatch.endNodes
   }
 }

@@ -21,8 +21,8 @@ class DispatchPlugin extends FiberPlugin with PipelineService with DispatchServi
   override def addExecutor(executor: PipelineService, cond: Node => Bool): Unit = executorConds(executor) = cond
   override def getOutNode(executor: PipelineService): Node = executorNodes(executor)
 
-  override def getInNodes(): Seq[Node] = Seq(logic.inNode)
-  override def getOutNodes(): Seq[Node] = logic.outNodes
+  override def startNodes(): Seq[Node] = Seq(logic.inNode)
+  override def endNodes(): Seq[Node] = logic.outNodes
 
   val logic = during build new Area {
 
