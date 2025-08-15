@@ -5,7 +5,7 @@ import spinal.core.fiber.Fiber
 import spinal.lib.misc.pipeline.Node
 import yavg.GlobalParam
 import yavg.core.decode.DecodePlugin
-import yavg.core.execute.Riscv32IntAluPlugin
+import yavg.core.execute.{Riscv32IntAluPlugin, WarpCtrlPlugin}
 import yavg.core.fetch.FetchPlugin
 import yavg.core.issue.IssuePlugin
 import yavg.core.schedule.SchedulePlugin
@@ -14,22 +14,27 @@ import yavg.lib.FiberPlugin
 
 class Core(gp: GlobalParam) extends FiberComponent{
 
-  val intAlu = new Riscv32IntAluPlugin(gp)
   val schedule = new SchedulePlugin(gp)
   val fetch = new FetchPlugin(gp)
   val decode = new DecodePlugin(gp)
   val issue = new IssuePlugin(gp)
 
+  val intAlu = new Riscv32IntAluPlugin(gp)
+  val warpCtrl = new WarpCtrlPlugin(gp)
+
+
   val build = new PipelineBuilderPlugin {
     val logic = during build {
-      schedule.endNode >> fetch.startNode
-      fetch.endNode >> decode.startNode
-      decode.endNode >> issue.startNode
-      issue.getOutNode(intAlu) >> intAlu.startNode
+      schedule.tailNode >> fetch.headNode
+      fetch.tailNode >> decode.headNode
+      decode.tailNode >> issue.headNode
+
+      issue.getOutNode(intAlu) >> intAlu.headNode
+      issue.getOutNode(warpCtrl) >> warpCtrl.headNode
     }
   }
 
-  host.asHostOf(schedule, fetch, decode, issue, intAlu, build)
+  host.asHostOf(schedule, fetch, decode, issue, intAlu, warpCtrl, build)
 }
 
 object Core extends App {

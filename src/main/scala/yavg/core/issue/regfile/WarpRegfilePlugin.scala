@@ -5,13 +5,12 @@ import spinal.lib.{Stream, StreamArbiterFactory}
 import spinal.lib.misc.pipeline.{CtrlLink, DirectLink, Link, Node, Payload, StageLink}
 import spinal.lib.misc.plugin.FiberPlugin
 import yavg.isa.SrcOperand
-import yavg.lib.pipeline.ArbiterLink
+import yavg.lib.pipeline.{ArbiterLink, PayloadArea, TypedNode}
 import yavg.misc.PipelineService
-import yavg.lib.pipeline.TypedNode
 
 import scala.collection.mutable
 
-case class WriteBackPayload(addrWidth:Int, dataWidth:Int, dataParal:Int) extends Area{
+case class WriteBackPayload(addrWidth:Int, dataWidth:Int, dataParal:Int) extends PayloadArea{
   val value = Payload(Vec.fill(dataParal){Bits(dataWidth bits)})
   val addr = Payload(UInt(addrWidth bits))
   val strb = Payload(Bits(dataWidth/8 bits))

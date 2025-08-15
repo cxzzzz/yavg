@@ -16,20 +16,27 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
 
   import gp._
 
-  val setWarpStatusPayload = SetWarpStatusPayload(gp)
+  val setWarpStatusPayload = UpdateWarpStatusPayload(gp)
 
-  val setWarpStatusNodeArray = mutable.ArrayBuffer[TypedNode[SetWarpStatusPayload]]()
-  override def addSetWarpStatusNode(prefix:String) = {
-    val node = new TypedNode(setWarpStatusPayload).setPartialName(s"${prefix}_setwarp")
-    setWarpStatusNodeArray.append(node)
+  val updateWarpStatusNodeArray = mutable.ArrayBuffer[TypedNode[UpdateWarpStatusPayload]]()
+  override def addSetWarpStatusNode() = {
+    val node = new TypedNode(setWarpStatusPayload)
+    updateWarpStatusNodeArray.append(node)
     node
   }
 
   val getWarpStatusIfArray = mutable.ArrayBuffer[GetWarpStatusIf]()
-  override def addGetWarpStatusIf(prefix:String) = {
-    val if_ = GetWarpStatusIf(gp).setPartialName(s"${prefix}_getwarp")
+  override def addGetWarpStatusIf() = {
+    val if_ = GetWarpStatusIf(gp)
     getWarpStatusIfArray.addOne(if_)
     if_
+  }
+
+  val resumeWarpNodeArray = mutable.ArrayBuffer[TypedNode[ResumeWarpPayload]]()
+  override def addResumeWarpNode() = {
+    val node = new TypedNode(ResumeWarpPayload(gp))
+    resumeWarpNodeArray.append(node)
+    node
   }
 
   override def startNodes(): Seq[Node] = Seq()
@@ -51,22 +58,34 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     val selNode, outNode = new Node
     selNode >-> outNode
 
-    for (setWarpStatusNode <- setWarpStatusNodeArray) {
-      when(setWarpStatusNode.isFiring) {
-        import setWarpStatusNode._
-        activeWarps.assignFromMaskedData(setWarpStatusNode.activeWarps)
-        stalledWarps.assignFromMaskedData(setWarpStatusNode.stalledWarps)
-        warpPcs.assignFromMaskedData(setWarpStatusNode.warpPcs)
-        activeThreads.assignFromMaskedData(setWarpStatusNode.activeThreads)
+    for (updateWarpStatusNode <- updateWarpStatusNodeArray) {
+      when(updateWarpStatusNode.isFiring) {
+        import updateWarpStatusNode._
+        activeWarps.assignFromMaskedData(updateWarpStatusNode.updateActiveWarps)
+        stalledWarps.assignFromMaskedData(updateWarpStatusNode.updateStalledWarps)
+        warpPcs.assignFromMaskedData(updateWarpStatusNode.updateWarpPcs)
+        activeThreads.assignFromMaskedData(updateWarpStatusNode.updateActiveThreads)
       }
+      updateWarpStatusNode.ready := True
     }
 
-    if(setWarpStatusNodeArray.size > 0) {
-      assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.activeWarps).mask, 0)).reduce((a, b) => a | b) === 0)
-      assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.stalledWarps).mask, 0)).reduce((a, b) => a | b) === 0)
-      assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.warpPcs).mask, 0)).reduce((a, b) => a | b) === 0)
-      assert(setWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.activeThreads).mask, 0)).reduce((a, b) => a | b) === 0)
+    if(updateWarpStatusNodeArray.size > 0) {
+      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateActiveWarps).mask, 0)).reduce((a, b) => a | b) === 0)
+      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateStalledWarps).mask, 0)).reduce((a, b) => a | b) === 0)
+      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateWarpPcs).mask, 0)).reduce((a, b) => a | b) === 0)
+      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateActiveThreads).mask, 0)).reduce((a, b) => a | b) === 0)
     }
+
+    for(resumeWarpNode <- resumeWarpNodeArray){
+      when(resumeWarpNode.isFiring) {
+        import resumeWarpNode._
+        when(resumeWarpNode.valid){
+          stalledWarps(gp.warpId) := False
+        }
+      }
+      resumeWarpNode.ready := True
+    }
+
 
     val readyWarps = activeWarps & ~stalledWarps
     val maskedReadyWarps = OHMasking.first(readyWarps)
@@ -76,7 +95,7 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     val selStream = new Stream(NoData())
     selStream.valid := selWidValid
     when(selStream.fire){
-      stalledWarps(selWid) := False
+      stalledWarps(selWid) := True
       warpPcs(selWid) := warpPcs(selWid) + 4
     }
 

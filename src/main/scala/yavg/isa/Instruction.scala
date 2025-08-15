@@ -3,6 +3,8 @@ package yavg.isa
 import spinal.core._
 import spinal.lib.logic.Masked
 import spinal.lib.misc.pipeline.Payload
+import yavg.GlobalParam
+
 import collection.mutable
 import yavg.lib.MultiRange
 
@@ -23,16 +25,17 @@ case class SrcOperand(dataWidth:Int, addrWidth:Int) extends Operand(dataWidth, a
 case class DstOperand(dataWidth:Int, addrWidth:Int) extends Operand(dataWidth, addrWidth)
 
 
-trait Instr {
+trait Instruction {
   val uop: SingleDecoding
   val operandToBitRange = mutable.Map[Operand, MultiRange]()
-  val operandToAddrValue = mutable.Map[Operand, BigInt]()
+  val operandToAddrValue = mutable.Map[Operand, Int]()
 
-  case class OperandWrapper[T <: Operand,IT <: Instr](operand: T)(instr: IT) {
+  case class OperandWrapper[T <: Operand,IT <: Instruction](operand: T)(instr: IT) {
     def apply(addr: Int)  = {
       operandToAddrValue(operand) = addr
       instr
     }
+    def addr = operandToAddrValue(operand)
   }
 
   def registerOperand[T <: Operand](operand: T, bitRange:MultiRange): OperandWrapper[T, this.type] = {
@@ -42,5 +45,6 @@ trait Instr {
 
   def encode(): BigInt
 }
+
 
 

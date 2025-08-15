@@ -5,6 +5,7 @@ import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
 import yavg.core.issue.regfile.WriteBackPayload
 import yavg.core.issue.{IssuePlugin, IssueService}
+import yavg.core.schedule.ScheduleService
 import yavg.isa.Riscv32
 import yavg.isa.Riscv32.{RD, RS1, RS2}
 
@@ -31,13 +32,19 @@ class Riscv32IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     add(Riscv32.AND()).decode(intOp -> OPType.AND)
 
     val wbNode = host[IssueService].addWriteBackNode(0)
+    val rwNode = host[ScheduleService].addResumeWarpNode()
+
     setup()
   }
 
   val logic = during build new Area{
 
-    val inNode, opNode, outNode = new Node()
-    inNode >> opNode >-> outNode
+    val inNode, opNode = new Node()
+    val wbNode = pre.wbNode
+    val rwNode = pre.rwNode
+
+    inNode >> FK(synchronous = false)>> Seq(opNode, rwNode)
+    opNode >-> wbNode
 
     val op = new opNode.Area{
       for(i <- 0 until gp.threadNumPerWarp){
@@ -67,14 +74,16 @@ class Riscv32IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
       }
     }
 
-    val wbNode = pre.wbNode
-    outNode >> wbNode
 
     val wbArea = new wbNode.Area{
       wbNode.addr := RD.addr
       wbNode.mask := gp.threadMask
       wbNode.strb.setAll()
-      wbNode.value.setAll()
+      this(wbNode.value) := Vec((0 until gp.threadNumPerWarp).map(this(RD.value, _)))
+    }
+
+    val rwArea = new rwNode.Area{
+      rwNode.resumeWarp := True
     }
   }
 }

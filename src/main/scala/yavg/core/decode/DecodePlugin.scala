@@ -1,7 +1,7 @@
 package yavg.core.decode
 
 import spinal.core._
-import spinal.lib.logic.{DecodingSpec, Masked}
+import spinal.lib.logic.Masked
 import spinal.lib.misc.pipeline.{CtrlLink, DirectLink, Link, Node, Payload, StageLink}
 import spinal.lib.misc.plugin.FiberPlugin
 import yavg.GlobalParam
@@ -9,8 +9,8 @@ import yavg.isa.MicroOp
 import yavg.lib.MultiRange
 import yavg.lib.MultiRange.BitMultiRangeExt
 import yavg.misc.PipelineService
-
 import scala.collection.mutable
+import yavg.lib.DecodingSpec
 
 class DecodePlugin(gp: GlobalParam) extends FiberPlugin with DecoderService with PipelineService {
 

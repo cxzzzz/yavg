@@ -5,7 +5,7 @@ import spinal.lib._
 import spinal.lib.logic.Masked
 import spinal.lib.misc.pipeline.Payload
 import yavg.GlobalParam
-import yavg.lib.pipeline.TypedNode
+import yavg.lib.pipeline.{PayloadArea, TypedNode}
 import yavg.lib.{MaskedBits, MaskedVec}
 
 
@@ -14,13 +14,15 @@ case class BaseDcrs(xlen:Int) extends Bundle {
   val startupArg = Bits(xlen bits)
 }
 
+case class ResumeWarpPayload(gp: GlobalParam) extends PayloadArea{
+  val resumeWarp = Payload(Bool())
+}
 
-
-case class SetWarpStatusPayload(gp: GlobalParam) extends Area{
-  val activeWarps = Payload(MaskedBits(gp.warpNum))
-  val stalledWarps = Payload(MaskedBits(gp.warpNum))
-  val warpPcs = Payload(MaskedVec(UInt(gp.pcWidth bits), gp.warpNum))
-  val activeThreads = Payload(MaskedVec(Bits(gp.threadNumPerWarp bits), gp.warpNum))
+case class UpdateWarpStatusPayload(gp: GlobalParam) extends PayloadArea{
+  val updateActiveWarps = Payload(MaskedBits(gp.warpNum))
+  val updateStalledWarps = Payload(MaskedBits(gp.warpNum))
+  val updateWarpPcs = Payload(MaskedVec(UInt(gp.pcWidth bits), gp.warpNum))
+  val updateActiveThreads = Payload(MaskedVec(Bits(gp.threadNumPerWarp bits), gp.warpNum))
 }
 
 case class GetWarpStatusIf(gp: GlobalParam) extends Bundle{
@@ -33,6 +35,7 @@ case class GetWarpStatusIf(gp: GlobalParam) extends Bundle{
 trait ScheduleService {
   //def warpCtrlIf: WarpCtrlIf
   //def newWarpUnlockIf(prefix: String): WarpUnlockIf
-  def addSetWarpStatusNode(prefix: String): TypedNode[SetWarpStatusPayload]
-  def addGetWarpStatusIf(prefix: String): GetWarpStatusIf
+  def addSetWarpStatusNode(): TypedNode[UpdateWarpStatusPayload]
+  def addResumeWarpNode(): TypedNode[ResumeWarpPayload]
+  def addGetWarpStatusIf(): GetWarpStatusIf
 }

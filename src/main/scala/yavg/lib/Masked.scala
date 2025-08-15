@@ -5,11 +5,37 @@ import spinal.core._
 case class MaskedVec[T <: Data](valueGen: T, valueNum: Int) extends Bundle{
   val value = Vec.fill(valueNum){cloneOf(valueGen)}
   val mask = Bits(valueNum bits)
+
+  def setAllInactive() {
+    mask := 0
+    value.assignDontCare()
+  }
+  def setActive(idx: Int)(assignment: T => Unit): Unit = {
+    mask(idx) := True
+    assignment(value(idx))
+  }
+  def setActive(idx: UInt)(assignment: T => Unit): Unit = {
+    mask(idx) := True
+    assignment(value(idx))
+  }
 }
 
 case class MaskedBits(bitWidth: Int) extends Bundle{
   val value = Bits(bitWidth bits)
   val mask = Bits(bitWidth bits)
+
+  def setAllInactive() {
+    mask := 0
+    value.assignDontCare()
+  }
+  def setActive(idx: Int)(assignment: Bool => Unit): Unit = {
+    mask(idx) := True
+    assignment(value(idx))
+  }
+  def setActive(idx: UInt)(assignment: Bool => Unit): Unit = {
+    mask(idx) := True
+    assignment(value(idx))
+  }
 }
 
 object MaskedExt {

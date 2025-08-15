@@ -152,11 +152,11 @@ trait PipelineService extends LinkBuilder {
 
   def startNodes : Seq[Node]
   def endNodes : Seq[Node]
-  def startNode = {
+  def headNode = {
     assert(startNodes.size == 1)
     startNodes.head
   }
-  def endNode = {
+  def tailNode = {
     assert(endNodes.size == 1)
     endNodes.head
   }

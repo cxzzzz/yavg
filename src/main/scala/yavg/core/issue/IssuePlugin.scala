@@ -64,9 +64,9 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
 
   val logic = during build new Area{
     val inNode = new Node
-    inNode >>DM(inNode(gp.warpId))>> scoreboards.map(_.startNode)
-    (scoreboards zip regfiles).foreach{ case (scoreboard, regfile) => scoreboard.endNode >> regfile.startNode }
-    regfiles.map(_.endNode)  >>A()>> dispatch.startNode
+    inNode >>DM(inNode(gp.warpId))>> scoreboards.map(_.headNode)
+    (scoreboards zip regfiles).foreach{ case (scoreboard, regfile) => scoreboard.tailNode >> regfile.headNode }
+    regfiles.map(_.tailNode)  >>A()>> dispatch.headNode
     val outNodes = dispatch.endNodes
   }
 }

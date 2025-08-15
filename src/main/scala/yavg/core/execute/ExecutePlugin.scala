@@ -9,7 +9,7 @@ import yavg.GlobalParam
 import yavg.core.decode.{DecodeList, DecodeListType, DecoderService, FieldListType}
 import yavg.core.issue.IssueService
 import yavg.core.issue.regfile.WriteBackPayload
-import yavg.isa.{DstOperand, Instr, MicroOp, SrcOperand}
+import yavg.isa.{DstOperand, Instruction, MicroOp, SrcOperand}
 import yavg.lib.{DefaultLinkedHashMap, MultiRange}
 import yavg.misc.PipelineService
 
@@ -45,7 +45,7 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
     this
   }
 
-  def add(instr:Instr) = new {
+  def add(instr:Instruction) = new {
     val uop = instr.uop
     uops += instr.uop
 

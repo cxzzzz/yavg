@@ -34,7 +34,7 @@ class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScorebo
   }
 
   override def addWriteBackNode(node: TypedNode[WriteBackPayload]): Unit = {
-    assert (node.payloadArea.addrWidth == log2Up(registerNum))
+    assert (node.payloads.addrWidth == log2Up(registerNum))
     wbNodes.append(node)
   }
 
