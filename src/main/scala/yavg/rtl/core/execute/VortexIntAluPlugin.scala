@@ -10,7 +10,7 @@ import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.core.schedule.ScheduleService
 
 
-class Riscv32IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
+class VortexIntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
 
   def headNodes() = Seq(logic.inNode)
   def tailNodes() = Seq[Node]()

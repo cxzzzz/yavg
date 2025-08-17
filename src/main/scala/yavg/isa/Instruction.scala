@@ -18,14 +18,14 @@ case class SingleDecoding(key : MaskedLiteral) extends MicroOp(Seq(key)) with Na
 
 trait Instruction {
   val uop: SingleDecoding
-  val operands: mutable.ArrayBuffer[OperandWrapper] = mutable.ArrayBuffer[Operand]()
+  val operands = mutable.ArrayBuffer[OperandWrapper[_]]()
 
-  trait OperandWrapper {
+  abstract class OperandWrapper[T <: Operand](val operand: T, val bitRange:MultiRange) {
     def encode(): BigInt
   }
 
   val operandToAddrValue = mutable.Map[RegOperand, Int]()
-  case class RegOperandWrapper[IT <: Instruction](operand: RegOperand, bitRange:MultiRange)(instr: IT) extends OperandWrapper{
+  class RegOperandWrapper[IT <: Instruction](operand: RegOperand, bitRange:MultiRange)(instr: IT) extends OperandWrapper[RegOperand](operand, bitRange) {
     private var _addr: Option[Int] = None
     def apply(addr: Int)  = {
       assert(bitRange.ranges.length == 1, "Only one range supported")
@@ -41,12 +41,12 @@ trait Instruction {
     }
   }
   def registerOperand(operand: RegOperand, bitRange:MultiRange): RegOperandWrapper[this.type] = {
-    val wrapper = RegOperandWrapper[this.type](operand, bitRange)(this)
+    val wrapper = new RegOperandWrapper[this.type](operand, bitRange)(this)
     operands += wrapper
     wrapper
   }
 
-  case class ImmOperandWrapper[IT <: Instruction](operand: ImmOperand, bitRange:MultiRange)(instr: IT) extends OperandWrapper{
+  class ImmOperandWrapper[IT <: Instruction](operand: ImmOperand, bitRange:MultiRange)(instr: IT) extends OperandWrapper[ImmOperand](operand, bitRange){
     private var _value: Option[BigInt] = None
     def apply(value: BigInt)  = {
       assert(bitRange.ranges.length == 1, "Only one range supported")
@@ -62,7 +62,7 @@ trait Instruction {
     }
   }
   def registerOperand[T <: ImmOperand](operand: T, bitRange:MultiRange): ImmOperandWrapper[this.type] = {
-    val wrapper = ImmOperandWrapper[this.type](operand, bitRange)(this.asInstanceOf[this.type])
+    val wrapper = new ImmOperandWrapper[this.type](operand, bitRange)(this.asInstanceOf[this.type])
     operands += wrapper
     wrapper
   }
