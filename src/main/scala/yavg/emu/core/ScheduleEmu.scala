@@ -1,4 +1,4 @@
-package yavg.tester.emulator.core
+package yavg.emu.core
 
 import spinal.core.sim._
 import yavg.GlobalParam

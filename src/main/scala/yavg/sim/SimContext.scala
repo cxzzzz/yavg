@@ -1,8 +1,8 @@
-package yavg.tester.simulator
+package yavg.sim
 
 import yavg.GlobalParam
-import yavg.tester.emulator.ICacheEmu
-import yavg.tester.emulator.core.ScheduleEmu
+import yavg.emu.ICacheEmu
+import yavg.emu.core.ScheduleEmu
 
 import scala.collection.mutable
 

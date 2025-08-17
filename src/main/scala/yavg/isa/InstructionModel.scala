@@ -1,6 +1,6 @@
 package yavg.isa
 
-import yavg.tester.simulator.{BasicSimContext, SimContext}
+import yavg.sim.{BasicSimContext, SimContext}
 
 trait InstructionModel[-SCTX <: SimContext] {
   def sim(warpId:Int)(implicit ctx: SCTX): Unit

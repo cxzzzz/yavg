@@ -1,4 +1,4 @@
-package yavg.tester.emulator.core
+package yavg.emu.core
 
 import scala.collection.mutable
 import spinal.core._

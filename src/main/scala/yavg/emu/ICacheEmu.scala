@@ -1,4 +1,4 @@
-package yavg.tester.emulator
+package yavg.emu
 
 import scribe._
 import spinal.core.ClockDomain
@@ -6,7 +6,7 @@ import spinal.core.sim._
 import spinal.sim.SimThread
 import yavg.isa.{Instruction, InstructionModel}
 import yavg.rtl.core.fetch.MemBusIf
-import yavg.tester.simulator.SimContext
+import yavg.sim.SimContext
 
 import java.util.concurrent.LinkedBlockingQueue
 import scala.collection.mutable

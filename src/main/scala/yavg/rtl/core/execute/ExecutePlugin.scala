@@ -6,7 +6,7 @@ import spinal.core._
 import spinal.lib.Flow
 import yavg.GlobalParam
 import yavg.rtl.core.decode.{DecodeList, DecodeListType, DecoderService, FieldListType}
-import yavg.isa.{DstOperand, Instruction, MicroOp, SrcOperand}
+import yavg.isa.{RegDstOperand, Instruction, MicroOp, RegSrcOperand}
 import yavg.rtl.core.issue.IssueService
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.lib.{DefaultLinkedHashMap, MultiRange}
@@ -26,8 +26,8 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
   val sel = Payload(Bool())
   val uops = mutable.ArrayBuffer[MicroOp]()
 
-  val srcOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(SrcOperand, MultiRange)]](default = ArrayBuffer()) 
-  val dstOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(DstOperand, MultiRange)]](default = ArrayBuffer()) 
+  val srcOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(RegSrcOperand, MultiRange)]](default = ArrayBuffer())
+  val dstOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(RegDstOperand, MultiRange)]](default = ArrayBuffer())
 
   val decodings = new DefaultLinkedHashMap[MicroOp , mutable.ArrayBuffer[(Payload[_ <: BaseType], Any)]](default = ArrayBuffer())
   val decodingDefaults = new mutable.LinkedHashMap[Payload[_ <: BaseType], Any]()
@@ -50,8 +50,8 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
 
     for ((operand, bitRange)<- instr.operandToBitRange) {
       operand match {
-        case src: SrcOperand => srcOperands(uop) += Tuple2(src, bitRange)
-        case dst: DstOperand => dstOperands(uop) += Tuple2(dst, bitRange)
+        case src: RegSrcOperand => srcOperands(uop) += Tuple2(src, bitRange)
+        case dst: RegDstOperand => dstOperands(uop) += Tuple2(dst, bitRange)
       }
     }
 

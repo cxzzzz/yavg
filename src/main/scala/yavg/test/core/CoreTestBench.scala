@@ -1,23 +1,23 @@
-package yavg.tester.testbench.core
+package yavg.test.core
 
 import scribe.{LogRecord, Priority}
 import spinal.core.sim._
 import yavg.GlobalParam
 import yavg.rtl.core._
-import yavg.isa.Riscv32.{ADD, SUB, TMC}
+import yavg.isa.Vortex.{ADD, SUB, TMC}
 import scribe.message.LoggableMessage
 import scribe.modify.LogModifier
 import scribe.Level
-import yavg.isa.{Riscv32SimContext, Riscv32SimContextImpl}
+import yavg.emu.ICacheEmu
+import yavg.isa.{VortexSimContext, VortexSimContextImpl}
 import yavg.rtl.core.Core
 import yavg.rtl.core.fetch.FetchService
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.misc.BusyService
-import yavg.tester.emulator.ICacheEmu
-import yavg.tester.emulator.core.{RegFileEmu, ScheduleEmu}
-import yavg.tester.simulator.{CoreSimulator, WarpSimulator}
-import yavg.tester.simulator.Simulator.gp
+import yavg.emu.core.{RegFileEmu, ScheduleEmu}
+import yavg.sim.Simulator.gp
+import yavg.sim.{CoreSimulator, WarpSimulator}
 
 object SimLoggerModifier extends LogModifier {
   override def priority: Priority = Priority.High
@@ -34,8 +34,8 @@ object SimLoggerModifier extends LogModifier {
 
 class CoreTestBench(gp:GlobalParam)(coreGen: GlobalParam => Core) {
 
-  val ctx = new Riscv32SimContextImpl(gp)
-  val golden = new CoreSimulator[Riscv32SimContext](gp, ctx, (warpId, context) => new WarpSimulator[Riscv32SimContext](warpId, context))
+  val ctx = new VortexSimContextImpl(gp)
+  val golden = new CoreSimulator[VortexSimContext](gp, ctx, (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context))
 
   val iCache = new ICacheEmu(32)
   var startupPC = 0L

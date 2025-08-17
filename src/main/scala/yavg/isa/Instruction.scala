@@ -15,32 +15,56 @@ case class SingleDecoding(key : MaskedLiteral) extends MicroOp(Seq(key)) with Na
   override def toString = s"${getName("")} $key"
 }
 
-abstract class Operand(dataWidth:Int, addrWidth:Int) extends Area{
-  val addr = Payload(UInt(addrWidth bits))
-  val valid = Payload(Bool())
-  val value = Payload(Bits(dataWidth bits))
-}
-
-case class SrcOperand(dataWidth:Int, addrWidth:Int) extends Operand(dataWidth, addrWidth)
-case class DstOperand(dataWidth:Int, addrWidth:Int) extends Operand(dataWidth, addrWidth)
-
 
 trait Instruction {
   val uop: SingleDecoding
-  val operandToBitRange = mutable.Map[Operand, MultiRange]()
-  val operandToAddrValue = mutable.Map[Operand, Int]()
+  val operands: mutable.ArrayBuffer[OperandWrapper] = mutable.ArrayBuffer[Operand]()
 
-  case class OperandWrapper[T <: Operand,IT <: Instruction](operand: T)(instr: IT) {
-    def apply(addr: Int)  = {
-      operandToAddrValue(operand) = addr
-      instr
-    }
-    def addr = operandToAddrValue(operand)
+  trait OperandWrapper {
+    def encode(): BigInt
   }
 
-  def registerOperand[T <: Operand](operand: T, bitRange:MultiRange): OperandWrapper[T, this.type] = {
-    operandToBitRange += Tuple2(operand, bitRange)
-    OperandWrapper[T, this.type](operand)(this.asInstanceOf[this.type])
+  val operandToAddrValue = mutable.Map[RegOperand, Int]()
+  case class RegOperandWrapper[IT <: Instruction](operand: RegOperand, bitRange:MultiRange)(instr: IT) extends OperandWrapper{
+    private var _addr: Option[Int] = None
+    def apply(addr: Int)  = {
+      assert(bitRange.ranges.length == 1, "Only one range supported")
+      assert(addr < (BigInt(1) << bitRange.ranges.head.length))
+      this._addr = Some(addr)
+      instr
+    }
+
+    def addr = _addr.get
+    override def encode(): BigInt = {
+      assert(bitRange.ranges.length == 1, "Only one range supported")
+      addr << bitRange.ranges.head.start
+    }
+  }
+  def registerOperand(operand: RegOperand, bitRange:MultiRange): RegOperandWrapper[this.type] = {
+    val wrapper = RegOperandWrapper[this.type](operand, bitRange)(this)
+    operands += wrapper
+    wrapper
+  }
+
+  case class ImmOperandWrapper[IT <: Instruction](operand: ImmOperand, bitRange:MultiRange)(instr: IT) extends OperandWrapper{
+    private var _value: Option[BigInt] = None
+    def apply(value: BigInt)  = {
+      assert(bitRange.ranges.length == 1, "Only one range supported")
+      assert(value < (BigInt(1) << bitRange.ranges.head.length))
+      this._value = Some(value)
+      instr
+    }
+    def value = _value.get
+
+    override def encode(): BigInt ={
+      assert(bitRange.ranges.length == 1, "Only one range supported")
+      value << bitRange.ranges.head.start
+    }
+  }
+  def registerOperand[T <: ImmOperand](operand: T, bitRange:MultiRange): ImmOperandWrapper[this.type] = {
+    val wrapper = ImmOperandWrapper[this.type](operand, bitRange)(this.asInstanceOf[this.type])
+    operands += wrapper
+    wrapper
   }
 
   override def toString: String = {

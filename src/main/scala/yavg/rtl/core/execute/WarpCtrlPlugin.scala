@@ -4,8 +4,8 @@ import spinal.core._
 import spinal.lib.{OHMasking, OHToUInt}
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.isa.Riscv32
-import yavg.isa.Riscv32.{RD, RS1, RS2}
+import yavg.isa.Vortex
+import yavg.isa.Vortex.{RD, RS1, RS2}
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.core.schedule.ScheduleService
@@ -24,7 +24,7 @@ class WarpCtrlPlugin (gp:GlobalParam) extends ExecutePlugin  {
     val op = Payload(OPType())
 
     decodeDefault(op -> OPType.NONE)
-    add(Riscv32.TMC()).decode(op -> OPType.TMC)
+    add(Vortex.TMC()).decode(op -> OPType.TMC)
 
     val uwsNode = host[ScheduleService].addUpdateWarpStatusNode()
     val rwNode = host[ScheduleService].addResumeWarpNode()

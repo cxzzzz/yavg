@@ -3,7 +3,7 @@ package yavg.rtl.core.issue.Scoreboard
 import spinal.core._
 import spinal.lib.misc.pipeline._
 import spinal.lib.misc.plugin.FiberPlugin
-import yavg.isa.{DstOperand, SrcOperand}
+import yavg.isa.{RegDstOperand, RegSrcOperand}
 import yavg.rtl.lib.pipeline.{NodeExt, TypedNode}
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.misc.PipelineService
@@ -11,24 +11,24 @@ import yavg.rtl.misc.PipelineService
 import scala.collection.mutable
 
 trait WarpScoreboardService {
-  def addSrcOperand(src: SrcOperand): Unit
-  def addDstOperand(dst: DstOperand): Unit
+  def addSrcOperand(src: RegSrcOperand): Unit
+  def addDstOperand(dst: RegDstOperand): Unit
   def addWriteBackNode(node:TypedNode[WriteBackPayload]): Unit
 }
 
 class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScoreboardService with PipelineService {
 
-  val srcs = mutable.LinkedHashSet[SrcOperand]()
-  val dsts = mutable.LinkedHashSet[DstOperand]()
+  val srcs = mutable.LinkedHashSet[RegSrcOperand]()
+  val dsts = mutable.LinkedHashSet[RegDstOperand]()
 
   val wbNodes = mutable.ArrayBuffer[TypedNode[WriteBackPayload]]()
 
-  override def addSrcOperand(src: SrcOperand): Unit = {
+  override def addSrcOperand(src: RegSrcOperand): Unit = {
     assert(src.addrWidth == log2Up(registerNum))
     srcs.add(src)
   }
 
-  override def addDstOperand(dst: DstOperand): Unit = {
+  override def addDstOperand(dst: RegDstOperand): Unit = {
     assert(dst.addrWidth == log2Up(registerNum))
     dsts.add(dst)
   }

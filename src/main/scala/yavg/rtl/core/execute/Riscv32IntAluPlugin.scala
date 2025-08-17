@@ -3,8 +3,8 @@ package yavg.rtl.core.execute
 import spinal.core._
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.isa.Riscv32
-import yavg.isa.Riscv32.{RD, RS1, RS2}
+import yavg.isa.Vortex
+import yavg.isa.Vortex.{RD, RS1, RS2}
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.core.schedule.ScheduleService
@@ -24,12 +24,12 @@ class Riscv32IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     val intOp = Payload(OPType())
 
     decodeDefault(intOp -> OPType.NONE)
-    add(Riscv32.ADD()).decode(intOp -> OPType.ADD)
-    add(Riscv32.SUB()).decode(intOp -> OPType.SUB)
-    add(Riscv32.SLT()).decode(intOp -> OPType.SLT)
-    add(Riscv32.XOR()).decode(intOp -> OPType.XOR)
-    add(Riscv32.OR()).decode(intOp -> OPType.OR)
-    add(Riscv32.AND()).decode(intOp -> OPType.AND)
+    add(Vortex.ADD()).decode(intOp -> OPType.ADD)
+    add(Vortex.SUB()).decode(intOp -> OPType.SUB)
+    add(Vortex.SLT()).decode(intOp -> OPType.SLT)
+    add(Vortex.XOR()).decode(intOp -> OPType.XOR)
+    add(Vortex.OR()).decode(intOp -> OPType.OR)
+    add(Vortex.AND()).decode(intOp -> OPType.AND)
 
     val wbNode = host[IssueService].addWriteBackNode(0)
     val rwNode = host[ScheduleService].addResumeWarpNode()

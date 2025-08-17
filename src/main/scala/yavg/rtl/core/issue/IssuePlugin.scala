@@ -5,7 +5,7 @@ import spinal.core.fiber.Fiber
 import spinal.lib.{StreamArbiterFactory, StreamDemux}
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.isa.{DstOperand, SrcOperand}
+import yavg.isa.{RegDstOperand, RegSrcOperand}
 import yavg.rtl.lib.pipeline.{ArbiterLink, DemuxLink, TypedNode}
 import yavg.rtl.core.issue.Scoreboard.{WarpScoreboardPlugin, ScoreboardService}
 import yavg.rtl.core.issue.regfile.{RegfileService, WarpRegfilePlugin, WriteBackPayload}
@@ -31,12 +31,12 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   override def headNodes(): Seq[Node] = Seq(logic.inNode)
   override def tailNodes(): Seq[Node] = logic.outNodes
 
-  override def addSrcOperand(src: SrcOperand): Unit = {
+  override def addSrcOperand(src: RegSrcOperand): Unit = {
     regfiles.foreach(_.addSrcOperand(src))
     scoreboards.foreach(_.addSrcOperand(src))
   }
 
-  override def addDstOperand(dst: DstOperand): Unit = {
+  override def addDstOperand(dst: RegDstOperand): Unit = {
     scoreboards.foreach(_.addDstOperand(dst))
   }
 
