@@ -72,10 +72,10 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     }
 
     if(updateWarpStatusNodeArray.size > 1) {
-      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateActiveWarps).mask, 0)).reduce((a, b) => a | b) === 0)
-      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateStalledWarps).mask, 0)).reduce((a, b) => a | b) === 0)
-      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateWarpPcs).mask, 0)).reduce((a, b) => a | b) === 0)
-      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateActiveThreads).mask, 0)).reduce((a, b) => a | b) === 0)
+      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateActiveWarps).mask, 0)).reduce((a, b) => a & b) === 0)
+      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateStalledWarps).mask, 0)).reduce((a, b) => a & b) === 0)
+      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateWarpPcs).mask, 0)).reduce((a, b) => a & b) === 0)
+      assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateActiveThreads).mask, 0)).reduce((a, b) => a & b) === 0)
     }
 
     for(resumeWarpNode <- resumeWarpNodeArray){
@@ -106,58 +106,12 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
       warpPCs(selWid) := warpPCs(selWid) + 4
     }
 
-    selNode.driveFrom(selStream){ case (node, nodata) => {
+    selNode.driveFrom(selStream){ case (node, nodata) =>
       node(pc) := warpPCs(selWid)
       node(warpId) := selWid
       node(threadMask) := activeThreads(selWid)
       //TODO: UUID logic???
       node(uuid) := 0
-    }}
-
-    //TODO: csr
-
-    /*
-    val active_warp_num = CountOne(active_warps)
-
-    for(warpUnlockIf <- warpUnlockIfArray){
-      when(warpUnlockIf.valid){
-        stalled_warps(warpUnlockIf.payload.wid) := False
-      }
     }
-
-    // wspawn handling
-    //val wspawn_wid: UInt = RegNext(warp_ctrl.wid, warp_ctrl.wspawn.valid) init 0
-    val wspawn_ctrl = RegNextWhen(warp_ctrl.wspawn, warp_ctrl.wspawn.valid) initZero()
-    when(wspawn_ctrl.valid && active_warp_num === 1){
-      active_warps := active_warps | warp_ctrl.wspawn.payload.wmask
-      for(idx <- 0 until wspawn_ctrl.wmask.getWidth){
-        when(wspawn_ctrl.wmask(idx)){
-          thread_masks(idx) := True
-          warp_pcs(idx) := wspawn_ctrl.pc
-        }
-      }
-      assert(stalled_warps(wspawn_ctrl.wid) === True)
-      stalled_warps(wspawn_ctrl.wid) := 0
-    }
-
-    // tmc handling
-    val tmc_ctrl = warp_ctrl.wspawn
-    when(tmc_ctrl.valid){
-      active_warps(tmc_ctrl.wid) := (tmc_ctrl.wmask != 0)
-      thread_masks(tmc_ctrl.wid) := tmc_ctrl.wmask
-      stalled_warps(tmc_ctrl.wid) := False
-    }
-
-    //split handing
-    val split_ctrl = warp_ctrl.split
-    when(split_ctrl.valid){
-      when(split_ctrl.is_dvg){
-
-      }
-      active_warps(split_ctrl.wid) := (split_ctrl. != 0)
-      thread_masks(split_ctrl.wid) := split_ctrl.wmask
-      stalled_warps(split_ctrl.wid) := False
-    }*/
   }
-
 }

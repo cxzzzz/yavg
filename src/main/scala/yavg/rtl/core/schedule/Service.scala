@@ -3,7 +3,7 @@ package yavg.rtl.core.schedule
 import spinal.core._
 import spinal.lib._
 import spinal.lib.logic.Masked
-import spinal.lib.misc.pipeline.Payload
+import spinal.lib.misc.pipeline.NodeApi
 import yavg.GlobalParam
 import yavg.rtl.lib.pipeline.{PayloadArea, TypedNode}
 import yavg.rtl.lib.{MaskedBits, MaskedVec}
@@ -23,6 +23,15 @@ case class UpdateWarpStatusPayload(gp: GlobalParam) extends PayloadArea{
   val updateStalledWarps = Payload(MaskedBits(gp.warpNum))
   val updateWarpPcs = Payload(MaskedVec(UInt(gp.pcWidth bits), gp.warpNum))
   val updateActiveThreads = Payload(MaskedVec(Bits(gp.threadNumPerWarp bits), gp.warpNum))
+
+  def clearAll(implicit node: NodeApi): Unit = {
+    import node._
+    updateActiveWarps.clearAll()
+    updateStalledWarps.clearAll()
+    updateWarpPcs.clearAll()
+    updateActiveThreads.clearAll()
+  }
+
 }
 
 case class WarpStatusIf(gp: GlobalParam) extends Bundle{

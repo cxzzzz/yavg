@@ -70,6 +70,6 @@ class ScheduleEmu(gp:GlobalParam) {
         assert( hwThreadActive == swThreadActive, s"warp $warpId thread $threadId active status error")
       }
     }
-    this.logger.info("check schedule status pass pass")
+    this.logger.info("check schedule status pass")
   }
 }

@@ -27,7 +27,7 @@ package object decode {
     }
     def addNeeds(key : Masked, value : MultiRange): this.type = {
       needs.get(key) match {
-        case Some(x) => assert(needs(key) == value)
+        case Some(x) => assert(needs(key) == value, f"key (${key}): old value ${x} is not equal to new value ${value}")
         case None => needs(key) = value
       }
       this

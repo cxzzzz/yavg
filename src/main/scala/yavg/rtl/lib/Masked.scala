@@ -6,17 +6,21 @@ case class MaskedVec[T <: Data](valueGen: T, valueNum: Int) extends Bundle{
   val value = Vec.fill(valueNum){cloneOf(valueGen)}
   val mask = Bits(valueNum bits)
 
-  def setAllInactive() {
+  override def clearAll(): this.type = {
     mask := 0
     value.assignDontCare()
+    this
   }
-  def setActive(idx: Int)(assignment: T => Unit): Unit = {
+
+  def setOne(idx: Int)(assignment: T => Unit): this.type= {S
     mask(idx) := True
     assignment(value(idx))
+    this
   }
-  def setActive(idx: UInt)(assignment: T => Unit): Unit = {
+  def setOne(idx: UInt)(assignment: T => Unit): this.type= {
     mask(idx) := True
     assignment(value(idx))
+    this
   }
 }
 
@@ -24,17 +28,20 @@ case class MaskedBits(bitWidth: Int) extends Bundle{
   val value = Bits(bitWidth bits)
   val mask = Bits(bitWidth bits)
 
-  def setAllInactive() {
+  override def clearAll(): this.type = {
     mask := 0
     value.assignDontCare()
+    this
   }
-  def setActive(idx: Int)(assignment: Bool => Unit): Unit = {
+  def setOne(idx: Int)(assignment: Bool => Unit): this.type = {
     mask(idx) := True
     assignment(value(idx))
+    this
   }
-  def setActive(idx: UInt)(assignment: Bool => Unit): Unit = {
+  def setOne(idx: UInt)(assignment: Bool => Unit): this.type = {
     mask(idx) := True
     assignment(value(idx))
+    this
   }
 }
 
