@@ -2,36 +2,22 @@ package yavg.isa
 
 import spinal.core.{AreaRoot, LiteralBuilder}
 import yavg.GlobalParam
-import yavg.lib.MultiRange
-import yavg.simulator.{SimContext, ThreadIndependentInstructionModel, WarpIndependentInstructionModel}
+import yavg.rtl.lib.MultiRange
+import yavg.tester.emulator.ICacheEmu
+import yavg.tester.emulator.core.{RegFileEmu, ScheduleEmu}
+import yavg.tester.simulator.{BasicSimContext, SimContext}
 
 import collection.{immutable, mutable}
 
-class Riscv32SimContext(gp:GlobalParam) extends SimContext(gp){
-  assert(gp.gpRegisterNum == 32)
-  assert(gp.xlen == 32)
 
-  val regfiles = Seq.fill(gp.warpNum){
-    Seq.fill(gp.threadNumPerWarp){
-      new {
-        val mem = mutable.ArrayBuffer.fill[BigInt](gp.gpRegisterNum){0}
-        def read(addr:Int): BigInt = {
-          val value = mem(addr)
-          assert(value >= 0 && value < (BigInt(1) << gp.xlen))
-          value
-        }
-        def write(addr:Int, value:BigInt) = {
-          if(addr > 0) {
-            val maskedValue = value & ((BigInt(1) << gp.xlen) - 1)
-            val unsignedValue = if (maskedValue < 0) {
-              maskedValue + (BigInt(1) << gp.xlen)
-            } else maskedValue
-            mem(addr) = unsignedValue
-          }
-        }
-      }
-    }
-  }
+trait Riscv32SimContext extends BasicSimContext {
+  val regfile: RegFileEmu
+}
+
+class Riscv32SimContextImpl(val gp:GlobalParam) extends Riscv32SimContext {
+  val regfile = new RegFileEmu(gp.warpNum, gp.threadNumPerWarp, gp.gpRegisterNum, 32)
+  val schedule = new ScheduleEmu(gp)
+  val iCache = new ICacheEmu(32)
 }
 
 object Riscv32 extends AreaRoot{
@@ -64,15 +50,11 @@ object Riscv32 extends AreaRoot{
     }
 
     def simOp(rs1: BigInt, rs2: BigInt): BigInt
-    override def threadSim(threadId: Int)(implicit ctx: Riscv32SimContext): Unit = {
-      import ctx.gp
-      val warpId = threadId / gp.threadNumPerWarp
-      val threadIdinWarp = threadId % gp.threadNumPerWarp
-      val regfile = ctx.regfiles(warpId)(threadIdinWarp)
-      val rs1Value = regfile.read(RS1.addr)
-      val rs2Value = regfile.read(RS2.addr)
+    override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Riscv32SimContext): Unit = {
+      val rs1Value = ctx.regfile.read(warpId)(threadId)(RS1.addr)
+      val rs2Value = ctx.regfile.read(warpId)(threadId)(RS2.addr)
       val rdValue = simOp(rs1Value, rs2Value)
-      regfile.write(RD.addr, rdValue)
+      ctx.regfile.write(warpId)(threadId)(RD.addr, rdValue)
     }
   }
 
@@ -121,14 +103,16 @@ object Riscv32 extends AreaRoot{
     val RS1 = registerOperand(Riscv32.RS1,  MultiRange(20 to 24))
     val uop = SingleDecoding(M"0001000----------000-----0000000") //TODO: TMC uop
     override def warpSim(warpId: Int)(implicit ctx: Riscv32SimContext): Unit = {
-        val oldTMasks = ctx.threadMasks(warpId)
-        val firstActiveThreadIndex = oldTMasks.indexWhere(_.get) max 0
+      val schedule = ctx.schedule
+      val oldTMasks = schedule.activeThreads(warpId)
+      val firstActiveThreadIndex = oldTMasks.indexWhere(_.get) max 0
 
-        val newTmasks = ctx.regfiles(warpId)(firstActiveThreadIndex).read(RS1.addr)
-        for(i <- 0 until ctx.gp.threadNumPerWarp){
-          val newTMask = ((newTmasks >> i) & 1) == 1
-          ctx.threadMasks(warpId)(i).update(newTMask)
-        }
+      val newTmasks = ctx.regfile.read(warpId)(firstActiveThreadIndex)(RS1.addr)
+      for(i <- 0 until ctx.schedule.activeThreads(warpId).length){
+        val newTMask = ((newTmasks >> i) & 1) == 1
+        schedule.activeThreads(warpId)(i).update(newTMask)
+      }
+      if(newTmasks == 0) schedule.activeWarps(warpId).update(false)
     }
   }
 

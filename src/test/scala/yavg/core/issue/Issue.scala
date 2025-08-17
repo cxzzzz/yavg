@@ -6,8 +6,9 @@ import spinal.lib._
 import spinal.lib.misc.pipeline.{Link, Node}
 import yavg.GlobalParam
 import yavg.isa.{DstOperand, SrcOperand}
-import yavg.misc.{PipelineComponent, PipelineService}
-import yavg.lib.FiberPlugin
+import yavg.rtl.core.issue.IssuePlugin
+import yavg.rtl.lib.FiberPlugin
+import yavg.rtl.misc.{PipelineComponent, PipelineService}
 
 
 class Issue(gp:GlobalParam) extends PipelineComponent {
@@ -23,15 +24,15 @@ class Issue(gp:GlobalParam) extends PipelineComponent {
 
     issue.addExecutor(new PipelineService {
       override def getLinks(): Seq[Link] = ???
-      override def startNodes(): Seq[Node] = ???
-      override def endNodes(): Seq[Node] = ???
+      override def headNodes(): Seq[Node] = ???
+      override def tailNodes(): Seq[Node] = ???
     }, _ => True)
   }
 
   override def plugins: Seq[FiberPlugin] = Seq(issue)//, issuehelper)
 
   override def outputNodes: Seq[Node] = Seq()
-  override def inputNodes: Seq[Node] = issue.startNodes() ++ issue.wbNodes
+  override def inputNodes: Seq[Node] = issue.headNodes() ++ issue.wbNodes
   override def ios: Seq[()=>Data] = Seq()
   build()
 }

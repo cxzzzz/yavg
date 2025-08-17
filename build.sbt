@@ -6,11 +6,12 @@ val spinalVersion = "1.12.0"
 val spinalCore = "com.github.spinalhdl" %% "spinalhdl-core" % spinalVersion
 val spinalLib = "com.github.spinalhdl" %% "spinalhdl-lib" % spinalVersion
 val spinalIdslPlugin = compilerPlugin("com.github.spinalhdl" %% "spinalhdl-idsl-plugin" % spinalVersion)
+val scribe = "com.outr" %% "scribe" % "3.10.1"
 
 lazy val root = (project in file("."))
   .settings(
     name := "yavg",
-    libraryDependencies ++= Seq(spinalCore, spinalLib, spinalIdslPlugin)
+    libraryDependencies ++= Seq(spinalCore, spinalLib, spinalIdslPlugin, scribe)
   )
 
 fork := true

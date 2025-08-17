@@ -4,9 +4,9 @@ import spinal.core._
 import spinal.lib.logic.Masked
 import spinal.lib.misc.pipeline.Payload
 import yavg.GlobalParam
+import yavg.rtl.lib.MultiRange
 
 import collection.mutable
-import yavg.lib.MultiRange
 
 abstract class MicroOp(keys: Seq[MaskedLiteral]) {
   def keysMasked = keys.map(Masked.apply)
@@ -41,6 +41,10 @@ trait Instruction {
   def registerOperand[T <: Operand](operand: T, bitRange:MultiRange): OperandWrapper[T, this.type] = {
     operandToBitRange += Tuple2(operand, bitRange)
     OperandWrapper[T, this.type](operand)(this.asInstanceOf[this.type])
+  }
+
+  override def toString: String = {
+    s"${this.getClass.getSimpleName}(${operandToAddrValue.mkString(",")})"
   }
 
   def encode(): BigInt
