@@ -45,7 +45,7 @@ class WarpCtrlPlugin (gp:GlobalParam) extends ExecutePlugin  {
 
     val op = new opNode.Area{
       val rs1Values = Vec((0 until gp.threadNumPerWarp).map(this(RS1.value, _)))
-      val firstActiveThreadId =  OHToUInt(OHMasking.first(this(gp.threadMask).asBools))
+      val firstActiveThreadId =  OHToUInt(OHMasking.last(this(gp.threadMask).asBools))
       newActiveThreads := rs1Values(firstActiveThreadId).resize(gp.threadNumPerWarp)
     }
 

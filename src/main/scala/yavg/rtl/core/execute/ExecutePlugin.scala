@@ -46,6 +46,7 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
 
   def add(instr:Instruction) = new {
     val uop = instr.uop
+    assert(!uops.contains(uop), f"uop ${uop} (for ${instr}) is already added")
     uops += instr.uop
 
     //for ((operand, bitRange)<- instr.operandToBitRange) {
@@ -67,59 +68,6 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
       this
     }
   }
-  /*
-
-  def add(microOp: MicroOp) = new {
-    uops += microOp
-
-    def decode(decoding: DecodeListType = Nil): this.type = {
-      decodings(microOp).addAll(decoding)
-      this
-    }
-    def decode(head: (Payload[_ <: BaseType], Any), tail: (Payload[_ <: BaseType], Any)*): this.type = {
-      decodings(microOp).addAll(head +: tail)
-      this
-    }
-
-    def field(field: FieldListType): this.type = {
-      fields(microOp).addAll(field)
-      this
-    }
-
-    def field(head: (Payload[_ <: BaseType], List[Range]), tail: (Payload[_ <: BaseType], List[Range])*): this.type = {
-      fields(microOp).addAll(head +: tail)
-      this
-    }
-
-    def src(srcOperand: SrcOperand, addrRange: Range): this.type = {
-      srcOperands(microOp) += (srcOperand, addrRange)
-      this
-    }
-
-    def srcs(srcOperandWithRanges: List[Tuple2[SrcOperand, Range]]): this.type = {
-      srcOperandWithRanges.foreach{case (srcOperand, addrRange) => src(srcOperand, addrRange)}
-      this
-    }
-
-    def srcs(head: Tuple2[SrcOperand, Range] , tail: Tuple2[SrcOperand, Range]*): this.type = {
-      this.srcs((head +: tail).toList)
-      this
-    }
-
-    def dst(dstOperand: DstOperand, addrRange: Range): this.type = {
-      dstOperands(microOp) += (dstOperand, addrRange)
-      this
-    }
-    def dsts(dstOperandWithRanges: List[Tuple2[DstOperand, Range]]): this.type = {
-      dstOperandWithRanges.foreach{case (dstOperand, addrRange) => dst(dstOperand, addrRange)}
-      this
-    }
-    def dsts(head: Tuple2[DstOperand, Range] , tail: Tuple2[DstOperand, Range]*): this.type = {
-      this.dsts((head +: tail).toList)
-      this
-    }
-  }
-   */
 
   def setup(): Unit = {
 

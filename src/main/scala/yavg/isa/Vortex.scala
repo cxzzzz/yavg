@@ -73,7 +73,15 @@ object Vortex extends AreaRoot{
   }
   case class SLL() extends RType {
     val uop = SingleDecoding(M"0000000----------001-----0110011")
-    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = rs1 << rs2.toInt
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = rs1 << (rs2.toInt & 0x1f)
+  }
+  case class SRL() extends RType {
+    val uop = SingleDecoding(M"0000000----------101-----0110011")
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = rs1 >> (rs2.toInt & 0x1f)
+  }
+  case class SRA() extends RType {
+    val uop = SingleDecoding(M"0100000----------101-----0110011")
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = signed(rs1) >> (rs2.toInt & 0x1f)
   }
   case class SLT() extends RType {
     val uop = SingleDecoding(M"0000000----------010-----0110011")
@@ -86,14 +94,6 @@ object Vortex extends AreaRoot{
   case class XOR() extends RType {
     val uop = SingleDecoding(M"0000000----------100-----0110011")
     override def simOp(rs1: BigInt, rs2: BigInt): BigInt = rs1 ^ rs2
-  }
-  case class SRL() extends RType {
-    val uop = SingleDecoding(M"0000000----------101-----0110011")
-    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = rs1 >> rs2.toInt
-  }
-  case class SRA() extends RType {
-    val uop = SingleDecoding(M"0100000----------101-----0110011")
-    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = signed(rs1) >> rs2.toInt
   }
   case class OR() extends RType {
     val uop = SingleDecoding(M"0000000----------110-----0110011")
@@ -110,9 +110,9 @@ object Vortex extends AreaRoot{
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
       val schedule = ctx.schedule
       val oldTMasks = schedule.activeThreads(warpId)
-      val firstActiveThreadIndex = oldTMasks.indexWhere(_.get) max 0
+      val lastActiveThreadIndex = oldTMasks.lastIndexWhere(_.get) max 0
 
-      val newTmasks = ctx.regfile.read(warpId)(firstActiveThreadIndex)(RS1.addr)
+      val newTmasks = ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS1.addr)
       for(i <- 0 until ctx.schedule.activeThreads(warpId).length){
         val newTMask = ((newTmasks >> i) & 1) == 1
         schedule.activeThreads(warpId)(i).update(newTMask)
@@ -122,48 +122,48 @@ object Vortex extends AreaRoot{
   }
 
   case class ADDI() extends IType {
-    val uop = SingleDecoding(M"0100000----------000-----0110011")
+    val uop = SingleDecoding(M"-----------------000-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 + signed(imm, width=12)
   }
 
   case class SLTI() extends IType {
-    val uop = SingleDecoding(M"0000000----------010-----0110011")
+    val uop = SingleDecoding(M"-----------------010-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = { if(signed(rs1) < signed(imm, width=12)) 1 else 0 }
   }
 
   case class SLTIU() extends IType {
-    val uop = SingleDecoding(M"0000000----------011-----0110011")
+    val uop = SingleDecoding(M"-----------------011-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = { if(rs1 < signed(imm, width=12)) 1 else 0 }
   }
 
   case class XORI() extends IType {
-    val uop = SingleDecoding(M"0000000----------100-----0110011")
+    val uop = SingleDecoding(M"-----------------100-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 ^ signed(imm, width=12)
   }
 
   case class ORI() extends IType {
-    val uop = SingleDecoding(M"0000000----------110-----0110011")
+    val uop = SingleDecoding(M"-----------------110-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 | signed(imm, width=12)
   }
 
   case class ANDI() extends IType {
-    val uop = SingleDecoding(M"0000000----------111-----0110011")
+    val uop = SingleDecoding(M"-----------------111-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 & signed(imm, width=12)
   }
 
   case class SLLI() extends IType {
-    val uop = SingleDecoding(M"0000000----------001-----0110011")
-    override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 << ((imm & 0x3F).toInt)
+    val uop = SingleDecoding(M"0000000----------001-----0010011")
+    override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 << ((imm & 0x1F).toInt)
   }
 
   case class SRLI() extends IType {
-    val uop = SingleDecoding(M"0000000----------101-----0110011")
-    override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 >> ((imm & 0x3F).toInt)
+    val uop = SingleDecoding(M"0000000----------101-----0010011")
+    override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 >> ((imm & 0x1F).toInt)
   }
 
   case class SRAI() extends IType {
-    val uop = SingleDecoding(M"0100000----------101-----0110011")
-    override def simOp(rs1: BigInt, imm: BigInt): BigInt = signed(rs1) >> ((imm & 0x3F).toInt)
+    val uop = SingleDecoding(M"0100000----------101-----0010011")
+    override def simOp(rs1: BigInt, imm: BigInt): BigInt = signed(rs1) >> ((imm & 0x1F).toInt)
   }
 }
 
