@@ -6,7 +6,7 @@ import spinal.core._
 import spinal.lib.Flow
 import yavg.GlobalParam
 import yavg.rtl.core.decode.{DecodeList, DecodeListType, DecoderService, FieldListType}
-import yavg.isa.{RegDstOperand, Instruction, MicroOp, RegSrcOperand}
+import yavg.isa.{ImmOperand, Instruction, MicroOp, RegDstOperand, RegSrcOperand}
 import yavg.rtl.core.issue.IssueService
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.lib.{DefaultLinkedHashMap, MultiRange}
@@ -26,8 +26,8 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
   val sel = Payload(Bool())
   val uops = mutable.ArrayBuffer[MicroOp]()
 
-  val srcOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(RegSrcOperand, MultiRange)]](default = ArrayBuffer())
-  val dstOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(RegDstOperand, MultiRange)]](default = ArrayBuffer())
+  val regSrcOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(RegSrcOperand, MultiRange)]](default = ArrayBuffer())
+  val regDstOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(RegDstOperand, MultiRange)]](default = ArrayBuffer())
 
   val decodings = new DefaultLinkedHashMap[MicroOp , mutable.ArrayBuffer[(Payload[_ <: BaseType], Any)]](default = ArrayBuffer())
   val decodingDefaults = new mutable.LinkedHashMap[Payload[_ <: BaseType], Any]()
@@ -48,10 +48,12 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
     val uop = instr.uop
     uops += instr.uop
 
-    for ((operand, bitRange)<- instr.operandToBitRange) {
-      operand match {
-        case src: RegSrcOperand => srcOperands(uop) += Tuple2(src, bitRange)
-        case dst: RegDstOperand => dstOperands(uop) += Tuple2(dst, bitRange)
+    //for ((operand, bitRange)<- instr.operandToBitRange) {
+    for(operand <- instr.operands) {
+      operand.operand match {
+        case s: RegSrcOperand => regSrcOperands(uop) += Tuple2(s, operand.bitRange)
+        case d: RegDstOperand => regDstOperands(uop) += Tuple2(d, operand.bitRange)
+        case i: ImmOperand => fields(uop).addOne((i.value, operand.bitRange))
       }
     }
 
@@ -132,18 +134,18 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
     issue.addExecutor(executor, node => node(sel))
 
     // add operands
-    val srcOperandSet = srcOperands.map(_._2).flatten.map(_._1).toSet
-    val dstOperandSet = dstOperands.map(_._2).flatten.map(_._1).toSet
+    val srcOperandSet = regSrcOperands.map(_._2).flatten.map(_._1).toSet
+    val dstOperandSet = regDstOperands.map(_._2).flatten.map(_._1).toSet
     // to decode
     srcOperandSet.foreach(src=>decode.addMicroOpDecodingDefault(src.valid, False))
     dstOperandSet.foreach(dst=> decode.addMicroOpDecodingDefault(dst.valid, False))
 
     uops.foreach(uop => {
-      srcOperands(uop).foreach{ case(src,ranges) => {
+      regSrcOperands(uop).foreach{ case(src,ranges) => {
         decode.addMicroOpDecoding(uop, src.valid, True)
         decode.addMicroOpField(uop, src.addr, ranges)
       }}
-      dstOperands(uop).foreach{ case(dst,ranges) => {
+      regDstOperands(uop).foreach{ case(dst,ranges) => {
         decode.addMicroOpDecoding(uop, dst.valid, True)
         decode.addMicroOpField(uop, dst.addr, ranges)
       }}
