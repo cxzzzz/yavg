@@ -9,7 +9,7 @@ import scribe.message.LoggableMessage
 import scribe.modify.LogModifier
 import scribe.Level
 import yavg.emu.ICacheEmu
-import yavg.isa.{VortexSimContext, VortexSimContextImpl}
+import yavg.isa.VortexSimContext
 import yavg.rtl.core.Core
 import yavg.rtl.core.fetch.FetchService
 import yavg.rtl.core.issue.regfile.RegfileService
@@ -34,7 +34,7 @@ object SimLoggerModifier extends LogModifier {
 
 class CoreTestBench(gp:GlobalParam)(coreGen: GlobalParam => Core) {
 
-  val ctx = new VortexSimContextImpl(gp)
+  val ctx = new VortexSimContext(gp)
   val golden = new CoreSimulator[VortexSimContext](gp, ctx, (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context))
 
   val iCache = new ICacheEmu(32)

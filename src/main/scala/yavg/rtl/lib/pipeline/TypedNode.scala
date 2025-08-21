@@ -35,3 +35,6 @@ class PayloadArea extends AreaRoot {
   }
 }
 
+case class NoPayloadArea() extends PayloadArea
+
+

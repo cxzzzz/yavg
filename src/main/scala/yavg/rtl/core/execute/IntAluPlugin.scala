@@ -10,7 +10,7 @@ import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.core.schedule.ScheduleService
 
 
-class VortexIntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
+class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
 
   def headNodes() = Seq(logic.inNode)
   def tailNodes() = Seq[Node]()
@@ -47,7 +47,7 @@ class VortexIntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     add(Vortex.SRLI()).decode(intOp -> OPType.SRL, isImm -> True)
     add(Vortex.SRAI()).decode(intOp -> OPType.SRA, isImm -> True)
 
-    val wbNode = host[IssueService].addWriteBackNode(0)
+    val wbNode = host[IssueService].addWriteBackNode(RD, 0)
     val rwNode = host[ScheduleService].addResumeWarpNode()
     setup()
   }
@@ -70,6 +70,9 @@ class VortexIntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     }
 
     val alu = new aluNode.Area{
+      this(rwNode.updatePC).setIdle()
+      this(RD.strb).setAll()
+
       for(i <- 0 until gp.threadNumPerWarp){
         switch(this(pre.intOp)){
           is(OPType.ADD){
@@ -107,17 +110,6 @@ class VortexIntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
           }
         }
       }
-    }
-
-    val wbArea = new wbNode.Area{
-      wbNode.addr := RD.addr
-      wbNode.mask := gp.threadMask
-      wbNode.strb.setAll()
-      this(wbNode.value) := Vec((0 until gp.threadNumPerWarp).map(this(RD.value, _)))
-    }
-
-    val rwArea = new rwNode.Area{
-      rwNode.resumeWarp := True
     }
   }
 }

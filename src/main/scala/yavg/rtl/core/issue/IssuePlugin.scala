@@ -2,12 +2,12 @@ package yavg.rtl.core.issue
 
 import spinal.core._
 import spinal.core.fiber.Fiber
-import spinal.lib.{StreamArbiterFactory, StreamDemux}
+import spinal.lib.{NoData, StreamArbiterFactory, StreamDemux}
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
-import yavg.rtl.lib.pipeline.{ArbiterLink, DemuxLink, TypedNode}
-import yavg.rtl.core.issue.Scoreboard.{WarpScoreboardPlugin, ScoreboardService}
+import yavg.rtl.lib.pipeline.{DemuxLink, TypedNode, NoPayloadArea}
+import yavg.rtl.core.issue.Scoreboard.{ScoreboardService, WarpScoreboardPlugin}
 import yavg.rtl.core.issue.regfile.{RegfileService, WarpRegfilePlugin, WriteBackPayload}
 import yavg.rtl.lib.FiberPlugin
 import yavg.rtl.misc.PipelineService
@@ -16,7 +16,9 @@ import scala.+:
 import scala.collection.mutable
 import scala.tools.nsc.MainBench.theCompiler.build
 
-trait IssueService extends RegfileService with ScoreboardService with DispatchService
+trait IssueService extends RegfileService with ScoreboardService with DispatchService{
+  def addWriteBackNode(rd: RegDstOperand, priority: Int): TypedNode[NoPayloadArea]
+}
 
 class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with IssueService with RegfileService {
 
@@ -58,6 +60,19 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
     wbNodes.append(wbNode)
     wbNode
   }
+
+  override def addWriteBackNode(rd: RegDstOperand, priority: Int): TypedNode[NoPayloadArea] = {
+    val postWbNode = this.addWriteBackNode(priority)
+    val wbNode = new TypedNode(NoPayloadArea())
+    wbNode >>C()>>  postWbNode
+    wbNode.down.asInstanceOf[CtrlLink].throwWhen(!wbNode(rd.valid))
+    wbNode(postWbNode.addr) := wbNode(rd.addr)
+    wbNode(postWbNode.value) := Vec((0 until gp.threadNumPerWarp).map(wbNode(rd.value, _)))
+    wbNode(postWbNode.mask) := wbNode(gp.threadMask)
+    wbNode(postWbNode.strb) := wbNode(rd.strb)
+    wbNode
+  }
+
 
   override def addWriteBackNode(wbNode: TypedNode[WriteBackPayload]): Unit = throw new NoSuchMethodException()
 

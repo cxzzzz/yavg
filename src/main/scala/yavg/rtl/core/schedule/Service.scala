@@ -15,7 +15,7 @@ case class BaseDcrs(xlen:Int) extends Bundle {
 }
 
 case class ResumeWarpPayload(gp: GlobalParam) extends PayloadArea{
-  val resumeWarp = Payload(Bool())
+  val updatePC = Payload(Flow(UInt(gp.pcWidth bits)))
 }
 
 case class UpdateWarpStatusPayload(gp: GlobalParam) extends PayloadArea{

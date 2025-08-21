@@ -1,7 +1,7 @@
 package yavg.sim
 
 import yavg.GlobalParam
-import yavg.isa.{Instruction, InstructionModel, Vortex, VortexSimContext, VortexSimContextImpl}
+import yavg.isa.{Instruction, InstructionModel, Vortex, VortexSimContext}
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.{Await, Future}
@@ -67,7 +67,7 @@ class CoreSimulator[SCTX <: BasicSimContext](val gp:GlobalParam, val ctx: SCTX, 
 object Simulator extends App{
   import Vortex._
   val gp = new GlobalParam(warpNum = 1, gpRegisterNum = 32, xlen = 32)
-  val ctx = new VortexSimContextImpl(gp)
+  val ctx = new VortexSimContext(gp)
   val coreSimulator = new CoreSimulator[VortexSimContext](gp, ctx, (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context))
   val instrs = ADD().RS1(0).RS2(0).RD(1) +:
       SUB().RS1(10).RS2(10).RD(5) +:

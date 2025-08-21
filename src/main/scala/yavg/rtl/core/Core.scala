@@ -5,7 +5,7 @@ import spinal.core.fiber.Fiber
 import spinal.lib.misc.pipeline.Node
 import yavg.GlobalParam
 import yavg.rtl.core.decode.DecodePlugin
-import yavg.rtl.core.execute.{VortexIntAluPlugin, WarpCtrlPlugin}
+import yavg.rtl.core.execute.{IntAluPlugin, WarpCtrlPlugin}
 import yavg.rtl.core.fetch.FetchPlugin
 import yavg.rtl.core.issue.IssuePlugin
 import yavg.rtl.core.schedule.SchedulePlugin
@@ -19,7 +19,7 @@ class Core(gp: GlobalParam) extends FiberComponent{
   val decode = new DecodePlugin(gp)
   val issue = new IssuePlugin(gp)
 
-  val intAlu = new VortexIntAluPlugin(gp)
+  val intAlu = new IntAluPlugin(gp)
   val warpCtrl = new WarpCtrlPlugin(gp)
   val busy = new BusyPlugin
 

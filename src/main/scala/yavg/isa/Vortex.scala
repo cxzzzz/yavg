@@ -4,21 +4,26 @@ import spinal.core.{AreaRoot, LiteralBuilder, log2Up}
 import yavg.GlobalParam
 import yavg.emu.ICacheEmu
 import yavg.rtl.lib.MultiRange
-import yavg.emu.core.{RegFileEmu, ScheduleEmu}
+import yavg.emu.core.{RegFileEmu, ScheduleEmu, SimtStackEmu}
 import yavg.sim.{BasicSimContext, SimContext}
 
 import collection.{immutable, mutable}
 
+//trait VortexSimContext extends BasicSimContext {
+//
+//
+//  val gp: GlobalParam
+//  val regfile: RegFileEmu
+//  val ipdomStack: SimtStackEmu[IPDOMItem]
+//}
 
-trait VortexSimContext extends BasicSimContext {
-  val gp: GlobalParam
-  val regfile: RegFileEmu
-}
+class VortexSimContext(val gp:GlobalParam) extends BasicSimContext {
+  case class IPDOMItem(nextPC:Long, nextThreadMask:Seq[Boolean], isLast: Boolean)
 
-class VortexSimContextImpl(val gp:GlobalParam) extends VortexSimContext {
   val regfile = new RegFileEmu(gp.warpNum, gp.threadNumPerWarp, gp.gpRegisterNum, 32)
   val schedule = new ScheduleEmu(gp)
   val iCache = new ICacheEmu(32)
+  val ipdomStack = new SimtStackEmu[IPDOMItem](gp)
 }
 
 object Vortex extends AreaRoot{
@@ -152,14 +157,15 @@ object Vortex extends AreaRoot{
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = signed(rs1) >> ((imm & 0x1F).toInt)
   }
 
+  def getLastActiveThreadIndex(threadMasks: Seq[Boolean]): Int = threadMasks.lastIndexWhere(x=>x) max 0
 
   case class TMC() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val uop = SingleDecoding(M"0001000----------000-----0000000") //TODO: TMC uop
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
       val schedule = ctx.schedule
-      val oldTMasks = schedule.activeThreads(warpId)
-      val lastActiveThreadIndex = oldTMasks.lastIndexWhere(_.get) max 0
+      val oldTMasks = schedule.activeThreads(warpId).map(_.get)
+      val lastActiveThreadIndex = getLastActiveThreadIndex(oldTMasks)
 
       val newTmasks = ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS1.addr)
       for(i <- 0 until ctx.schedule.activeThreads(warpId).length){
@@ -177,7 +183,7 @@ object Vortex extends AreaRoot{
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
       val schedule = ctx.schedule
       val oldTMasks = schedule.activeThreads(warpId)
-      val lastActiveThreadIndex = oldTMasks.lastIndexWhere(_.get) max 0
+      val lastActiveThreadIndex = getLastActiveThreadIndex(oldTMasks.map(_.get))
 
       val newActiveWarpNum = mask(ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS1.addr) , width = log2Up(ctx.gp.warpNum)).toInt
       val newPC = mask(ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS2.addr) >> 1 , width = ctx.gp.pcWidth).toLong
@@ -200,5 +206,64 @@ object Vortex extends AreaRoot{
     }
   }
 
+  case class SPLIT() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
+    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
+    val RD = registerOperand(Vortex.RD,  MultiRange(7 to 11))
+    val IS_NEG = registerOperand(ImmOperand(1), MultiRange(20 to 20))
+    val uop = SingleDecoding(M"0001000----------000-----0000010")
+    override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
+      import ctx._
+      val oldThreadMasks = schedule.activeThreads(warpId).map(_.get)
+      val lastActiveThreadIndex = getLastActiveThreadIndex(oldThreadMasks)
+      val cond = ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS1.addr)
+      val conds = for(i <- 0 until ctx.gp.threadNumPerWarp) yield {
+        (IS_NEG != 0) ^ (((cond >> i) & 1) == 1)
+      }
+      val thenMasks = conds.lazyZip(oldThreadMasks).map(_ && _)
+      val elseMasks = conds.lazyZip(oldThreadMasks).map(!_ && _)
+
+      val isDvg = thenMasks.exists(x=>x) && elseMasks.exists(x=>x)
+      val pushPtr = ipdomStack.getPushPtr(warpId)
+      val nextPC = schedule.warpPCs(warpId).get + gp.pcByte
+      if(isDvg){
+        ipdomStack.push(warpId,
+          IPDOMItem(nextPC = nextPC + gp.pcByte,
+            nextThreadMask = elseMasks, isLast = false))
+        schedule.warpPCs(warpId).update(nextPC)
+      }else {
+        schedule.warpPCs(warpId).update(if (thenMasks.exists(x => x)) nextPC else nextPC + 1)
+      }
+    }
+  }
+
+  case class JOIN() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
+    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
+    val uop = SingleDecoding(M"0001000----------000-----0000011")
+    override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
+      import ctx._
+      val popPtr = ipdomStack.getPopPtr(warpId)
+
+      val oldThreadMasks = schedule.activeThreads(warpId).map(_.get)
+      val rs1Value = ctx.regfile.read(warpId)(getLastActiveThreadIndex(oldThreadMasks))(RS1.addr)
+      val isDvg = popPtr == rs1Value
+      if(isDvg){
+        val item = ipdomStack.pop(warpId)
+        if(!item.isLast){
+          ipdomStack.push(warpId, IPDOMItem( nextPC = schedule.warpPCs(warpId).get,
+            nextThreadMask = item.nextThreadMask.lazyZip(oldThreadMasks).map(_ || _) , isLast = true))
+        }
+        schedule.warpPCs(warpId).update(item.nextPC)
+      } // else do nothing
+    }
+  }
+  /*
+  val PRED_NEG = ImmOperand(1)
+  case class PRED() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
+    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
+    val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
+    val NEG = registerOperand(PRED_NEG,  MultiRange(7 to 7))
+    val uop = SingleDecoding(M"0001000----------000-----0000011")
+    override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = ???
+  }*/
 }
 

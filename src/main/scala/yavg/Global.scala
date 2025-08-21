@@ -14,6 +14,7 @@ case class GlobalParam(
                  ) extends AreaRoot {
   val iCacheAddWidth = pcWidth
   val barrierNum: Int = warpNum / 2
+  val pcByte = pcWidth / 8
 
   val pc = Payload(UInt(pcWidth bits))
   val warpId = Payload(UInt(log2Up(warpNum) bits))

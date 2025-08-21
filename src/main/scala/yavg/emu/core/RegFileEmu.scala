@@ -40,5 +40,4 @@ class RegFileEmu(warpNum:Int, threadNumPerWarp:Int, registerNum:Int, dataWidth:I
     }
     this.logger.info("check regfile value pass")
   }
-
 }
