@@ -2,9 +2,9 @@ package yavg.test.core
 
 import scribe.{Level, Logger}
 import yavg.GlobalParam
-import yavg.isa.Vortex.{ADD, ADDI, ANDI, ORI, TMC, WSPAWN, WarpCtrlInstr, XORI}
+import yavg.isa.Vortex.{ADD, ADDI, ANDI, JAL, JALR, ORI, TMC, WSPAWN, WarpCtrlInstr, XORI}
 import yavg.isa.{Instruction, VortexSimContext}
-import yavg.rtl.core.Core
+import yavg.rtl.core.VortexCore
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.sim.{CoreSimulator, WarpSimulator}
 import yavg.test.lib.InstrRandomizer
@@ -13,20 +13,39 @@ import org.scalacheck.Gen
 
 
 
-class VortexCoreSingleInstrTestBench(coreGen: =>Core, golden: CoreSimulator[VortexSimContext]) extends VortexCoreTestbenchBase(coreGen, golden) {
+class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulator[VortexSimContext]) extends VortexCoreTestbenchBase(coreGen, golden) {
 
   val instrs = compiledCore.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
   val gp = golden.gp
 
-  def genTestInstrs(instr:Instruction): Seq[Instruction] = {
+  def genTestInstrs(instr:Instruction): Map[Long, Seq[Instruction]] = {
     instr match {
       case instr: WarpCtrlInstr => instr match {
-        case instr: WSPAWN => InstrRandomizer.sample(ADDI()).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12<<1) ::
-          WSPAWN().RS1(1).RS2(2) :: InstrRandomizer.sample(ORI()) :: Nil
-        case instr: TMC => InstrRandomizer.sample(ADDI()).RS1(0).RD(1) +: ADDI().RS1(0).RD(2).IMM(12<<1) +:
-          WSPAWN().RS1(1).RS2(2) +: genRegInitInstrs() :+ InstrRandomizer.sample(TMC()) :+ InstrRandomizer.sample(ORI())
+        case instr: WSPAWN => Map( 0L -> (InstrRandomizer.sample(ADDI()).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12<<1) ::
+          WSPAWN().RS1(1).RS2(2) :: InstrRandomizer.sample(ORI()) :: Nil))
+        case instr: TMC => Map( 0L -> (InstrRandomizer.sample(ADDI()).RS1(0).RD(1) +: ADDI().RS1(0).RD(2).IMM(12<<1) +:
+          WSPAWN().RS1(1).RS2(2) +: genRegInitInstrs() :+ InstrRandomizer.sample(TMC()) :+ InstrRandomizer.sample(ORI())))
       }
-      case instr => genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr))
+      case instr: JAL => {
+        val jImm = Gen.choose(0 , (1 << 19) - 1).retryUntil(_ % 2 == 0).sample.get // TODO: only support imm > 0
+        val jalInstrs: Seq[Instruction] =
+          (InstrRandomizer.sample(ADDI()).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12<<1) :: WSPAWN().RS1(1).RS2(2) :: Nil) ++ genRegInitInstrs() ++ (InstrRandomizer.sample(TMC()) :: InstrRandomizer.sample(JAL()).IMM(jImm) :: Nil)
+
+        Map(0L -> jalInstrs,
+          (jalInstrs.length *4 - 4 + jImm*2).toLong -> (InstrRandomizer.sample(ORI())::Nil),
+        )
+      }
+      case instr: JALR => {
+        val jImm = Gen.choose(0 , (1 << 12) - 1).retryUntil(_ % 4 == 0).sample.get // TODO: only support imm > 0
+        //val jRS = Gen.choose(0, (1 << 12) - 1).retryUntil(_ % 4 == 0).sample.get
+        val jalInstrs: Seq[Instruction] =
+          (InstrRandomizer.sample(ADDI()).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12<<1) :: WSPAWN().RS1(1).RS2(2) :: Nil) ++ genRegInitInstrs() ++ (InstrRandomizer.sample(TMC()) :: InstrRandomizer.sample(JALR()).RS1(0).IMM(jImm) :: Nil)
+        Map(0L -> jalInstrs,
+          (jImm).toLong -> (InstrRandomizer.sample(ORI())::Nil),
+        )
+
+      }
+      case instr => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr))))
     }
   }
 
@@ -50,7 +69,9 @@ class VortexCoreSingleInstrTestBench(coreGen: =>Core, golden: CoreSimulator[Vort
 
       val testSeq = genTestInstrs(instr)
       if(testSeq.nonEmpty){
-        iCache.addInstrs(testSeq)
+        for( (addr, instrs) <- testSeq) {
+          iCache.addInstrs(instrs, startAddr = addr)
+        }
         scribe.info(s"test instr: ${instr}")
         doSim(timeout, name = instr.getClass.getSimpleName)
       } else {
@@ -63,6 +84,6 @@ class VortexCoreSingleInstrTestBench(coreGen: =>Core, golden: CoreSimulator[Vort
 object VortexCoreSingleInstrTestBench extends App {
   val gp = GlobalParam()
   scribe.Logger.root.withMinimumLevel(Level.Info).replace()
-  val tb = new VortexCoreSingleInstrTestBench(new Core(gp), new CoreSimulator[VortexSimContext](gp, new VortexSimContext(gp), (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context)))
+  val tb = new VortexCoreSingleInstrTestBench(new VortexCore(gp), new CoreSimulator[VortexSimContext](gp, new VortexSimContext(gp), (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context)))
   tb.run(10000)
 }

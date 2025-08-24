@@ -60,6 +60,19 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     val selNode, outNode = new Node
     selNode >-> outNode
 
+    for(resumeWarpNode <- resumeWarpNodeArray){
+      when(resumeWarpNode.isFiring) {
+        import resumeWarpNode._
+        when(resumeWarpNode.valid){
+          stalledWarps(gp.warpId) := False
+          when(resumeWarpNode.updatePC.valid){
+            warpPCs(gp.warpId) := resumeWarpNode.updatePC.payload
+          }
+        }
+      }
+      resumeWarpNode.ready := True
+    }
+
     for (updateWarpStatusNode <- updateWarpStatusNodeArray) {
       when(updateWarpStatusNode.isFiring) {
         import updateWarpStatusNode._
@@ -78,15 +91,6 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
       assert(updateWarpStatusNodeArray.map(node => Mux[Bits](node.isFiring, node(node.updateActiveThreads).mask, 0)).reduce((a, b) => a & b) === 0)
     }
 
-    for(resumeWarpNode <- resumeWarpNodeArray){
-      when(resumeWarpNode.isFiring) {
-        import resumeWarpNode._
-        when(resumeWarpNode.valid){
-          stalledWarps(gp.warpId) := False
-        }
-      }
-      resumeWarpNode.ready := True
-    }
 
     warpStatusIf.activeWarps := activeWarps
     warpStatusIf.warpPCs := warpPCs

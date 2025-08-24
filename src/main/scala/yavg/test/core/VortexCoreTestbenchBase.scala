@@ -5,14 +5,14 @@ import spinal.core.SpinalConfig
 import spinal.core.sim._
 import yavg.emu.ICacheEmu
 import yavg.isa.VortexSimContext
-import yavg.rtl.core.Core
+import yavg.rtl.core.VortexCore
 import yavg.rtl.core.fetch.FetchService
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.misc.BusyService
 import yavg.sim.{CoreSimulator, SimContext, WarpSimulator}
 
-abstract class VortexCoreTestbenchBase(coreGen: =>Core, golden: CoreSimulator[VortexSimContext]) {
+abstract class VortexCoreTestbenchBase(coreGen: =>VortexCore, golden: CoreSimulator[VortexSimContext]) {
 
   val iCache = golden.ctx.iCache
 

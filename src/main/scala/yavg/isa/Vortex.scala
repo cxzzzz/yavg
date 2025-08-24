@@ -7,7 +7,7 @@ import yavg.rtl.lib.MultiRange
 import yavg.emu.core.{RegFileEmu, ScheduleEmu, SimtStackEmu}
 import yavg.sim.{BasicSimContext, SimContext}
 
-import collection.{immutable, mutable}
+import yavg.rtl.lib.BigIntUtil._
 import scala.util.control.Breaks.{break, breakable}
 
 //trait VortexSimContext extends BasicSimContext {
@@ -42,7 +42,7 @@ class VortexSimContext(val gp:GlobalParam) extends BasicSimContext {
 object Vortex extends AreaRoot{
   val RS1 = RegSrcOperand(dataWidth = 32, addrWidth = 5)
   val RS2 = RegSrcOperand(dataWidth = 32, addrWidth = 5)
-  val IMM = ImmOperand(dataWidth = 12)
+  val IMM_I = ImmOperand(dataWidth = 12)
   val RD = RegDstOperand(dataWidth = 32, addrWidth = 5)
 
   protected abstract class VortexInstr extends Instruction {
@@ -54,27 +54,6 @@ object Vortex extends AreaRoot{
 
   trait WarpCtrlInstr
 
-  def signed(value: BigInt, width:Int = 32): BigInt = {
-    assert(value < (BigInt(1) << width))
-    val sign: Boolean = ((value >> (width - 1)) & 1) == 1
-    if (sign) {
-      value - (BigInt(1) << width)}
-    else {
-      value
-    }
-  }
-
-  def unsigned(value: BigInt, width:Int = 32): BigInt = if(value < 0) {
-    val bias = BigInt(1) << ((value.abs.bitLength / width + 1) * width)
-    mask( value + bias, width)
-  } else {
-    mask(value, width)
-  }
-
-  def mask(value: BigInt , width:Int): BigInt = {
-    assert(value >= 0)
-    value & ((BigInt(1) << width) - 1)
-  }
 
   abstract class RType extends VortexInstr with ThreadIndependentInstructionModel[VortexSimContext] {
     val RS1 = registerOperand(Vortex.RS1, MultiRange(15 to 19))
@@ -93,7 +72,7 @@ object Vortex extends AreaRoot{
   abstract class IType extends VortexInstr with ThreadIndependentInstructionModel[VortexSimContext] {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
-    val IMM = registerOperand(Vortex.IMM, MultiRange(20 to 31))
+    val IMM = registerOperand(Vortex.IMM_I, MultiRange(20 to 31))
 
     def simOp(rs1: BigInt, imm: BigInt): BigInt
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
@@ -174,11 +153,11 @@ object Vortex extends AreaRoot{
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 & unsigned(signed(imm, width=12), width=32)
   }
 
-  val SHIFT_IMM = ImmOperand(5)
+  val IMM_SHIFTI = ImmOperand(5)
   abstract class ShiftIType extends VortexInstr with ThreadIndependentInstructionModel[VortexSimContext] {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
-    val IMM = registerOperand(SHIFT_IMM, MultiRange(20 to 24))
+    val IMM = registerOperand(IMM_SHIFTI, MultiRange(20 to 24))
 
     def simOp(rs1: BigInt, imm: BigInt): BigInt
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
@@ -203,6 +182,43 @@ object Vortex extends AreaRoot{
     val uop = SingleDecoding(M"0100000----------101-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = signed(rs1) >> ((imm & 0x1F).toInt)
   }
+
+  val IMM_JAL = ImmOperand(20)
+  case class JAL() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
+    val uop = SingleDecoding(M"-------------------------1101111")
+    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val IMM = registerOperand(IMM_JAL, MultiRange(12 to 31))
+    override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
+      val pc = ctx.schedule.warpPCs(warpId).get
+      val newPC = pc + signed(IMM.value, width=20) * 2
+      assert(newPC % ctx.gp.instrByte == 0)
+      val threadMasks = ctx.schedule.activeThreads(warpId).map(_.get)
+      for (threadId <- 0 until threadMasks.length) {
+        if(threadMasks(threadId)) ctx.regfile.write(warpId)(threadId)(RD.addr, pc + 4)
+      }
+      ctx.schedule.warpPCs(warpId).update(newPC.toLong)
+    }
+  }
+
+  val IMM_JALR = ImmOperand(12)
+  case class JALR() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
+    val uop = SingleDecoding(M"-----------------000-----1100111")
+    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
+    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val IMM = registerOperand(IMM_JALR, MultiRange(20 to 31))
+    override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
+      val pc = ctx.schedule.warpPCs(warpId).get
+      val threadMasks = ctx.schedule.activeThreads(warpId).map(_.get)
+      val lastActiveThreadIndex = getLastActiveThreadIndex(threadMasks)
+      val newPC = ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS1.addr) + signed(IMM.value, width=12)
+      assert(newPC % ctx.gp.instrByte == 0)
+      for (threadId <- 0 until threadMasks.length) {
+        if(threadMasks(threadId)) ctx.regfile.write(warpId)(threadId)(RD.addr, pc + 4)
+      }
+      ctx.schedule.warpPCs(warpId).update(newPC.toLong)
+    }
+  }
+
 
   def getLastActiveThreadIndex(threadMasks: Seq[Boolean]): Int = threadMasks.lastIndexWhere(x=>x) max 0
 
@@ -274,10 +290,10 @@ object Vortex extends AreaRoot{
 
       val isDvg = thenMasks.exists(x=>x) && elseMasks.exists(x=>x)
       val pushPtr = ipdomStack.getPushPtr(warpId)
-      val nextPC = schedule.warpPCs(warpId).get + gp.pcByte
+      val nextPC = schedule.warpPCs(warpId).get + gp.instrByte
       if(isDvg){
         ipdomStack.push(warpId,
-          IPDOMItem(nextPC = nextPC + gp.pcByte,
+          IPDOMItem(nextPC = nextPC + gp.instrByte,
             nextThreadMask = elseMasks, isLast = false))
         schedule.warpPCs(warpId).update(nextPC)
       }else {

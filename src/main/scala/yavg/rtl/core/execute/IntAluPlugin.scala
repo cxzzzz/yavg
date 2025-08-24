@@ -4,7 +4,7 @@ import spinal.core._
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
 import yavg.isa.Vortex
-import yavg.isa.Vortex.{IMM, RD, RS1, RS2, SHIFT_IMM}
+import yavg.isa.Vortex.{IMM_I, RD, RS1, RS2, IMM_SHIFTI}
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.core.schedule.ScheduleService
@@ -66,14 +66,17 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
 
     val RS2Value = Payload(Bits(32 bits))
     val op = new opNode.Area{
-      val immExt = Mux(pre.isShiftImm, SHIFT_IMM.value.resize(32 bits), IMM.value.asSInt.resize(32 bits).asBits)
+      val immExt = Mux(pre.isShiftImm, IMM_SHIFTI.value.resize(32 bits), IMM_I.value.asSInt.resize(32 bits).asBits)
       for(i <- 0 until gp.threadNumPerWarp){
         this(RS2Value, i) := Mux(pre.isImm, immExt, this(RS2.value, i))
       }
     }
 
-    val alu = new aluNode.Area{
+    val rw = new rwNode.Area{
       this(rwNode.updatePC).setIdle()
+    }
+
+    val alu = new aluNode.Area{
       this(RD.strb).setAll()
 
       for(i <- 0 until gp.threadNumPerWarp){

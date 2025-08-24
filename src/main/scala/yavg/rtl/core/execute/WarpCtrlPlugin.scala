@@ -68,6 +68,8 @@ class WarpCtrlPlugin (gp:GlobalParam) extends ExecutePlugin  {
           }
         }
       }
+
+      pre.wspawnRwNode.updatePC.setIdle()
     }
 
     val defaultOut = new defaultOutNode.Area{

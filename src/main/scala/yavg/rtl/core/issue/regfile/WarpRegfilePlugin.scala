@@ -38,7 +38,7 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
   val wbPriorities = mutable.LinkedHashMap[Node,Int]()
 
   override def addWriteBackNode(priority: Int) = {
-    val wbInNode = new TypedNode(wbPayload).setCompositeName(this.logic)
+    val wbInNode = new TypedNode(wbPayload).setCompositeName(this.logic, postfix = s"${wbPriorities.size}")
     wbPriorities(wbInNode) = priority
     wbInNode
   }

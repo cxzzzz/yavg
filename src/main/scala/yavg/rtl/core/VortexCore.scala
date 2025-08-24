@@ -5,14 +5,14 @@ import spinal.core.fiber.Fiber
 import spinal.lib.misc.pipeline.Node
 import yavg.GlobalParam
 import yavg.rtl.core.decode.DecodePlugin
-import yavg.rtl.core.execute.{IntAluPlugin, WarpCtrlPlugin}
+import yavg.rtl.core.execute.{ExecutePlugin, IntAluPlugin, JumpPlugin, WarpCtrlPlugin}
 import yavg.rtl.core.fetch.FetchPlugin
 import yavg.rtl.core.issue.IssuePlugin
 import yavg.rtl.core.schedule.SchedulePlugin
 import yavg.rtl.lib.FiberPlugin
 import yavg.rtl.misc.{BusyPlugin, FiberComponent, PipelineBuilderPlugin, PipelineService}
 
-class Core(gp: GlobalParam) extends FiberComponent{
+class VortexCore(gp: GlobalParam) extends FiberComponent{
 
   val schedule = new SchedulePlugin(gp)
   val fetch = new FetchPlugin(gp)
@@ -21,8 +21,8 @@ class Core(gp: GlobalParam) extends FiberComponent{
 
   val intAlu = new IntAluPlugin(gp)
   val warpCtrl = new WarpCtrlPlugin(gp)
+  val jump = new JumpPlugin(gp)
   val busy = new BusyPlugin
-
 
   val build = new PipelineBuilderPlugin {
     val logic = during build {
@@ -30,15 +30,16 @@ class Core(gp: GlobalParam) extends FiberComponent{
       fetch.tailNode >> decode.headNode
       decode.tailNode >> issue.headNode
 
-      issue.getOutNode(intAlu) >> intAlu.headNode
-      issue.getOutNode(warpCtrl) >> warpCtrl.headNode
+      host.list[ExecutePlugin].foreach{
+        e => issue.getOutNode(e) >> e.headNode
+      }
     }
   }
 
-  host.asHostOf(schedule, fetch, decode, issue, intAlu, warpCtrl, build, busy)
+  host.asHostOf(schedule, fetch, decode, issue, intAlu, warpCtrl, jump, build, busy)
 }
 
-object Core extends App {
+object VortexCore extends App {
   val gp = GlobalParam()
-  SpinalConfig().generateVerilog(new Core(gp))
+  SpinalConfig().generateVerilog(new VortexCore(gp))
 }

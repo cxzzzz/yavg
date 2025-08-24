@@ -46,7 +46,7 @@ case class FetchIfPayload(gp:GlobalParam) extends Bundle{
   val wid = UInt(log2Up(gp.warpNum) bits)
   val tmask = Bits(gp.threadNumPerWarp bits)
   val pc = UInt(gp.pcWidth bits)
-  val instr = Bits(gp.instWidth bits)
+  val instr = Bits(gp.instrWidth bits)
 }
 
 case class FetchIf(gp:GlobalParam) extends Stream(FetchIfPayload(gp))

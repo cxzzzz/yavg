@@ -32,7 +32,7 @@ class FetchPlugin(gp:GlobalParam) extends FiberPlugin with FetchService with Pip
 
     import gp._
 
-    val iCacheIf = master(MemBusIf(dataWidth=gp.instWidth, addrWidth=gp.iCacheAddWidth,
+    val iCacheIf = master(MemBusIf(dataWidth=gp.instrWidth, addrWidth=gp.iCacheAddWidth,
       flagsWidth = 3, tagWidth = ICacheTag().getBitsWidth))
 
     val iCacheReqNode,iCacheRspNode = Node()

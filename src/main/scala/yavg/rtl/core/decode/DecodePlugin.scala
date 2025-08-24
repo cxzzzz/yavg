@@ -34,7 +34,7 @@ class DecodePlugin(gp: GlobalParam) extends FiberPlugin with DecoderService with
   override def addMicroOpField(microOp: MicroOp, fields: FieldListType): Unit = {
     val op = microOp.keysMasked
     for ((key, bitRange) <- fields) {
-      assert(bitRange.getWidth == key.getBitsWidth)
+      assert(bitRange.getWidth == key.getBitsWidth, f"field ${key} width ${key.getBitsWidth} is not equal to bit range ${bitRange}")
       getFieldSpec(key).addNeeds(op, bitRange)
     }
   }

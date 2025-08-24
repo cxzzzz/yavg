@@ -89,8 +89,8 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
           val hasElse = elseTMask.orR
           val isDvg = hasThen && hasElse
 
-          val thenPC = this(gp.pc) + gp.pcByte
-          val elsePC = this(gp.pc) + gp.pcByte * 2
+          val thenPC = this(gp.pc) + gp.instrByte
+          val elsePC = this(gp.pc) + gp.instrByte * 2
 
           push.valid := this.isFiring && isDvg
           push.payload.nextPC := elsePC
