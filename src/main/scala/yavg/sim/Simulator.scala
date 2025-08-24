@@ -45,12 +45,8 @@ class CoreSimulator[SCTX <: BasicSimContext](val gp:GlobalParam, val ctx: SCTX, 
   }
 
   def run() = {
+    ctx.reset()
     ctx.schedule.warpPCs.foreach(_.update(startupPC))
-    ctx.schedule.activeWarps.foreach(_.update(false))
-    ctx.schedule.activeWarps(0).update(true)
-
-    ctx.schedule.activeThreads.foreach(_.foreach(_.update(false)))
-    ctx.schedule.activeThreads(0)(0).update(true)
     Await.result(Future.sequence(warps.map(_.run)), scala.concurrent.duration.Duration.Inf)
   }
 }

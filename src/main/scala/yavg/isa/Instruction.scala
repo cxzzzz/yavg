@@ -32,16 +32,16 @@ object RegOperandWrapper {
 }
 
 class RegOperandWrapper[IT <: Instruction](operand: RegOperand, bitRange:MultiRange)(instr: IT) extends OperandWrapper[RegOperand, IT](operand, bitRange) {
-  private var _addr: Option[Int] = None
+  private var _addr = 0
   override def apply(addr: BigInt)  = {
     assert(bitRange.ranges.length == 1, "Only one range supported")
     assert(addr < (BigInt(1) << bitRange.ranges.head.length))
-    this._addr = Some(addr.toInt)
+    this._addr = addr.toInt
     instr
   }
-  override def apply():BigInt = _addr.get
+  override def apply():BigInt = _addr
 
-  def addr = _addr.get
+  def addr = _addr
   override def encode(): BigInt = {
     assert(bitRange.ranges.length == 1, "Only one range supported")
     addr << bitRange.ranges.head.start
@@ -53,19 +53,19 @@ object ImmOperandWrapper {
 }
 
 class ImmOperandWrapper[IT <: Instruction](operand: ImmOperand, bitRange:MultiRange)(instr: IT) extends OperandWrapper[ImmOperand,IT](operand, bitRange){
-  private var _value: Option[BigInt] = None
+  private var _value = BigInt(0)
   def apply(value: BigInt)  = {
     assert(bitRange.ranges.length == 1, "Only one range supported")
     val length = bitRange.ranges.head.length
     assert(value < (BigInt(1) << length))
     assert(value >= -(BigInt(1) << (length-1)))
-    this._value = Some(value)
+    this._value = value
     instr
   }
 
-  override def apply(): BigInt = _value.get
+  override def apply(): BigInt = _value
 
-  def value = _value.get
+  def value = _value
 
   override def encode(): BigInt ={
     assert(bitRange.ranges.length == 1, "Only one range supported")

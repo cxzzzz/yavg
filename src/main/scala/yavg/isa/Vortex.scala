@@ -8,6 +8,7 @@ import yavg.emu.core.{RegFileEmu, ScheduleEmu, SimtStackEmu}
 import yavg.sim.{BasicSimContext, SimContext}
 
 import collection.{immutable, mutable}
+import scala.util.control.Breaks.{break, breakable}
 
 //trait VortexSimContext extends BasicSimContext {
 //
@@ -24,6 +25,18 @@ class VortexSimContext(val gp:GlobalParam) extends BasicSimContext {
   val schedule = new ScheduleEmu(gp)
   val iCache = new ICacheEmu(32)
   val ipdomStack = new SimtStackEmu[IPDOMItem](gp)
+
+  def reset() = {
+    schedule.activeWarps.foreach(_.update(false))
+    schedule.activeWarps(0).update(true)
+
+    schedule.activeThreads.foreach(_.foreach(_.update(false)))
+    schedule.activeThreads(0)(0).update(true)
+
+    for(i <- 0 until gp.warpNum; j <- 0 until gp.threadNumPerWarp; k <- 0 until gp.gpRegisterNum){
+      regfile.write(i)(j)(k, 0)
+    }
+  }
 }
 
 object Vortex extends AreaRoot{
@@ -219,22 +232,25 @@ object Vortex extends AreaRoot{
       val oldTMasks = schedule.activeThreads(warpId)
       val lastActiveThreadIndex = getLastActiveThreadIndex(oldTMasks.map(_.get))
 
-      val newActiveWarpNum = mask(ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS1.addr) , width = log2Up(ctx.gp.warpNum)).toInt
-      val newPC = mask(ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS2.addr) >> 1 , width = ctx.gp.pcWidth).toLong
+      val newActiveWarpNum = mask(ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS1.addr), width = log2Up(ctx.gp.warpNum)).toInt
+      val newPC = mask(ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS2.addr) >> 1, width = ctx.gp.pcWidth).toLong
 
-      while(true) {
-        val oldWarps = schedule.activeWarps.map(a => if(a.get) 1 else 0).sum
-        if(oldWarps == 1){
-          for(i <- (0 until ctx.gp.warpNum) if i != warpId){
-            if(i < newActiveWarpNum) {
-              schedule.activeWarps(i).update(i < newActiveWarpNum)
-              schedule.warpPCs(i).update(newPC)
-            } else {
-              schedule.activeWarps(i).update(false)
+      breakable {
+        while (true) {
+          val oldWarps = schedule.activeWarps.map(a => if (a.get) 1 else 0).sum
+          if (oldWarps == 1) {
+            for (i <- (0 until ctx.gp.warpNum) if i != warpId) {
+              if (i < newActiveWarpNum) {
+                schedule.activeWarps(i).update(i < newActiveWarpNum)
+                schedule.warpPCs(i).update(newPC)
+              } else {
+                schedule.activeWarps(i).update(false)
+              }
             }
+            break
+          } else {
+            Thread.`yield`()
           }
-        }else{
-          Thread.`yield`()
         }
       }
     }

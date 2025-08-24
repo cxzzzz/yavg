@@ -12,4 +12,6 @@ trait SimContext
 trait BasicSimContext extends SimContext {
   val schedule: ScheduleEmu
   val iCache: ICacheEmu
+
+  def reset(): Unit
 }

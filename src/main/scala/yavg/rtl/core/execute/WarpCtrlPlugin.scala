@@ -58,7 +58,7 @@ class WarpCtrlPlugin (gp:GlobalParam) extends ExecutePlugin  {
       link.haltWhen(activeWarpNum =/= 1)
       pre.wspawnUwsNode.payloads.clearAll(this)
 
-      val newActiveWarpMask = B(1) << rs1Value(0 until log2Up(gp.warpNum)).asUInt
+      val newActiveWarpMask = ((U(1) << rs1Value(0 until log2Up(gp.warpNum)).asUInt) - 1).asBits
       val newPC = (rs2Value >> 1).asUInt
       for(i <- 0 until gp.warpNum){
         when(gp.warpId =/= i){

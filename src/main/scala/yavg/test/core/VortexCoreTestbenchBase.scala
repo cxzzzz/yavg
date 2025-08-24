@@ -34,6 +34,7 @@ abstract class VortexCoreTestbenchBase(coreGen: =>Core, golden: CoreSimulator[Vo
     val oldLogger = scribe.Logger.get(scribe.Logger.RootId)
     scribe.Logger.root.withModifier(SimLoggerModifier).replace()
     compiledCore.doSim( name) { dut =>
+      golden.run()
 
       val cd = dut.clockDomain
 
@@ -51,7 +52,6 @@ abstract class VortexCoreTestbenchBase(coreGen: =>Core, golden: CoreSimulator[Vo
       }
 
       onSimEnd{
-        golden.run()
         scribe.info("start check")
         golden.ctx.schedule.check()
         golden.ctx.regfile.check()
