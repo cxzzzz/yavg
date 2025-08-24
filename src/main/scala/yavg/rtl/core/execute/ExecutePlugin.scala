@@ -22,9 +22,11 @@ import scala.collection.mutable.ArrayBuffer
  */
 abstract class ExecutePlugin extends FiberPlugin with PipelineService {
 
+
   val executor = this
   val sel = Payload(Bool())
   val uops = mutable.ArrayBuffer[MicroOp]()
+  val instrs = mutable.ArrayBuffer[Instruction]()
 
   val regSrcOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(RegSrcOperand, MultiRange)]](default = ArrayBuffer())
   val regDstOperands = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(RegDstOperand, MultiRange)]](default = ArrayBuffer())
@@ -33,6 +35,8 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
   val decodingDefaults = new mutable.LinkedHashMap[Payload[_ <: BaseType], Any]()
   val fields = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(Payload[_ <: BaseType], MultiRange)]](default = ArrayBuffer())
   val fieldDefaults = new mutable.LinkedHashMap[Payload[_ <: BaseType], MultiRange]()
+
+  def getSupportedInstructions: Seq[Instruction] = instrs.toSeq
 
   def decodeDefault(_decodings: (Payload[_ <: BaseType], Any)*): this.type = {
     decodingDefaults.addAll(_decodings)
@@ -47,6 +51,7 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
   def add(instr:Instruction) = new {
     val uop = instr.uop
     assert(!uops.contains(uop), f"uop ${uop} (for ${instr}) is already added")
+    instrs += instr
     uops += instr.uop
 
     //for ((operand, bitRange)<- instr.operandToBitRange) {

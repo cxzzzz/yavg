@@ -4,7 +4,7 @@ import spinal.core._
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
 import yavg.isa.Vortex
-import yavg.isa.Vortex.{IMM, RD, RS1, RS2}
+import yavg.isa.Vortex.{IMM, RD, RS1, RS2, SHIFT_IMM}
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.core.schedule.ScheduleService
@@ -23,8 +23,11 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
   val pre = during setup new Area{
     val intOp = Payload(OPType())
     val isImm = Payload(Bool())
+    val isShiftImm = Payload(Bool())
 
     decodeDefault(intOp -> OPType.NONE)
+    decodeDefault(isImm -> False)
+    decodeDefault(isShiftImm -> False)
     add(Vortex.ADD()).decode(intOp -> OPType.ADD, isImm -> False)
     add(Vortex.SUB()).decode(intOp -> OPType.SUB, isImm -> False)
     add(Vortex.SLL()).decode(intOp -> OPType.SLL, isImm -> False)
@@ -43,9 +46,9 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     add(Vortex.ORI()).decode(intOp -> OPType.OR, isImm -> True)
     add(Vortex.ANDI()).decode(intOp -> OPType.AND, isImm -> True)
     add(Vortex.SLTIU()).decode(intOp -> OPType.SLT, isImm -> True)
-    add(Vortex.SLLI()).decode(intOp -> OPType.SLL , isImm -> True)
-    add(Vortex.SRLI()).decode(intOp -> OPType.SRL, isImm -> True)
-    add(Vortex.SRAI()).decode(intOp -> OPType.SRA, isImm -> True)
+    add(Vortex.SLLI()).decode(intOp -> OPType.SLL , isImm -> True, isShiftImm -> True)
+    add(Vortex.SRLI()).decode(intOp -> OPType.SRL, isImm -> True, isShiftImm -> True)
+    add(Vortex.SRAI()).decode(intOp -> OPType.SRA, isImm -> True, isShiftImm -> True)
 
     val wbNode = host[IssueService].addWriteBackNode(RD, 0)
     val rwNode = host[ScheduleService].addResumeWarpNode()
@@ -63,7 +66,7 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
 
     val RS2Value = Payload(Bits(32 bits))
     val op = new opNode.Area{
-      val immExt = IMM.value.asSInt.resize(32 bits).asBits
+      val immExt = Mux(pre.isShiftImm, SHIFT_IMM.value.resize(32 bits), IMM.value.asSInt.resize(32 bits).asBits)
       for(i <- 0 until gp.threadNumPerWarp){
         this(RS2Value, i) := Mux(pre.isImm, immExt, this(RS2.value, i))
       }

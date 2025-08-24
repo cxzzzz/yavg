@@ -51,14 +51,22 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
 
 
   val logic = during build new Area {
-    val register = Mem.fill(registerNum){Vec.fill(dataParal){Bits(dataWidth bits)}}
-    register.init(Seq.fill(registerNum){Vec.fill(dataParal){B(0)}})
+    //val register = Mem.fill(registerNum){Vec.fill(dataParal){Bits(dataWidth bits)}}
+    //register.init(Seq.fill(registerNum){Vec.fill(dataParal){B(0)}})
+    val register = Vec.fill(registerNum){Vec.fill(dataParal){Reg(Bits(dataWidth bits)) init 0}}
 
     val wbNode = (new Node)
     wbPriorities.toSeq.sortBy(_._2).map(_._1) >>A()>> wbNode
     val wbLogic = new wbNode.Area{
-      val wbByteMask = Vec[Bits](wbPayload.mask.asBools.map(Mux[Bits](_, wbPayload.strb, 0))).asBits
-      register.write(address = wbPayload.addr, data = wbPayload.value, mask = wbByteMask, enable = isFiring && wbPayload.addr =/= 0)
+      when(isFiring && wbPayload.addr =/=0){
+        for(i <- 0 until dataParal){
+          for(j <- 0.until(dataWidth, step = 8)) {
+            when(wbPayload.mask(i) && wbPayload.strb(j/8)) {
+              register(wbPayload.addr)(i)(j until j+8) := wbPayload.value(i)(j until j+8)
+            }
+          }
+        }
+      }
     }
 
     val inNode, readRegNode, outNode = new Node
@@ -68,7 +76,7 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
         for(i <- 0 until dataParal){
           this(src.value, i).assignDontCare()
           when(src.valid) {
-            this(src.value, i) := register.readAsync(src.addr).apply(i)
+            this(src.value, i) := register(src.addr).apply(i)
           }
         }
       }
@@ -76,7 +84,7 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
 
     for(i <- 0 until dataParal){
       for(j <- 0 until registerNum){
-        regfileValue(i)(j) := register.readAsync(U(j, width=log2Up(registerNum) bits))(i)
+        regfileValue(i)(j) := register(U(j, width=log2Up(registerNum) bits))(i)
       }
     }
   }

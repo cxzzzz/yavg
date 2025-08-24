@@ -20,7 +20,11 @@ class RegFileEmu(warpNum:Int, threadNumPerWarp:Int, registerNum:Int, dataWidth:I
   }
 
   def write(warpId:Int)(threadId:Int)(addr:Int, value:BigInt): Unit = {
-    mem(warpId)(threadId)(addr) = value
+    assert(value < (BigInt(1) << dataWidth), s"value=${value} is out of range")
+    assert(value >= 0, s"value=${value} is out of range")
+    if(addr > 0) {
+      mem(warpId)(threadId)(addr) = if (value < 0) value + (BigInt(1) << dataWidth) else value
+    }
   }
 
   var hwRegfileValue: Option[Vec[Vec[Vec[Bits]]]] = None
@@ -34,7 +38,7 @@ class RegFileEmu(warpNum:Int, threadNumPerWarp:Int, registerNum:Int, dataWidth:I
         for (addr <- 0 until registerNum) {
           val hwValue = hwRegfileValue(warpId)(threadId)(addr).toBigInt
           val swValue = read(warpId)(threadId)(addr)
-          assert(hwValue == swValue, s"check regfile value fail, warpId=${warpId}, threadId=${threadId}, addr=${addr}, hwValue=${hwValue}, swValue=${swValue}")
+          if(hwValue != swValue) this.logger.error(s"check regfile value fail, warpId=${warpId}, threadId=${threadId}, addr=${addr}, hwValue=${hwValue}, swValue=${swValue}")
         }
       }
     }

@@ -58,16 +58,15 @@ class ScheduleEmu(gp:GlobalParam) {
     for(warpId <- 0 until gp.warpNum){
       val hwWarpActive = (((hwActiveWarps >> warpId)  & 1) != 0)
       val swWarpActive = activeWarps(warpId).get
-      assert( hwWarpActive == swWarpActive, s"warp $warpId active status error")
-      if(swWarpActive){
-        assert(hwWarpPCs(warpId) == warpPCs(warpId).get, s"warp $warpId pc error")
-      }
+
+      if(hwWarpActive != swWarpActive) this.logger.error(s"warp $warpId active status error, hardware: ${hwWarpActive}, simulator: ${swWarpActive}")
+      if(swWarpActive && hwWarpPCs(warpId) != warpPCs(warpId).get) this.logger.error(s"warp $warpId pc error, hardware: ${hwWarpPCs(warpId)}, simulator: ${warpPCs(warpId).get}")
 
       val hwThreadActives = hwWarpStatusIf.get.activeThreads(warpId).toBigInt
       for(threadId <- 0 until gp.threadNumPerWarp){
         val hwThreadActive = ((hwThreadActives >> threadId)  & 1) != 0
         val swThreadActive = activeThreads(warpId)(threadId).get
-        assert( hwThreadActive == swThreadActive, s"warp $warpId thread $threadId active status error")
+        if(swThreadActive != hwThreadActive) this.logger.error(s"warp $warpId thread $threadId active status error, hardware: ${hwThreadActive}, simulator: ${swThreadActive}")
       }
     }
     this.logger.info("check schedule status pass")

@@ -3,9 +3,9 @@ package yavg.isa
 import spinal.core._
 import spinal.lib.misc.pipeline.Payload
 
-trait Operand
+trait Operand extends Area
 
-abstract class RegOperand(dataWidth:Int, addrWidth:Int) extends Area with Operand{
+abstract class RegOperand(dataWidth:Int, addrWidth:Int) extends Operand{
   val addr = Payload(UInt(addrWidth bits))
   val valid = Payload(Bool())
   val value = Payload(Bits(dataWidth bits))

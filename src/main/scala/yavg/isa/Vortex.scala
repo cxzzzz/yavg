@@ -33,15 +33,35 @@ object Vortex extends AreaRoot{
   val RD = RegDstOperand(dataWidth = 32, addrWidth = 5)
 
   protected abstract class VortexInstr extends Instruction {
-    override def encode(): BigInt = uop.key.value | operands.map(_.encode).reduce(_ | _)
+    override def encode(): BigInt = {
+      (Seq(uop.key.value) ++ operands.map(_.encode)).combinations(2).foreach{values => assert((values(0) & values(1)) == 0)}
+      uop.key.value | operands.map(_.encode).reduce(_ | _)
+    }
   }
+
+  trait WarpCtrlInstr
 
   def signed(value: BigInt, width:Int = 32): BigInt = {
+    assert(value < (BigInt(1) << width))
     val sign: Boolean = ((value >> (width - 1)) & 1) == 1
-    if (sign) {value - (BigInt(1) << width)} else value
+    if (sign) {
+      value - (BigInt(1) << width)}
+    else {
+      value
+    }
   }
 
-  def mask(value: BigInt , width:Int): BigInt = value & (1 << width) - 1
+  def unsigned(value: BigInt, width:Int = 32): BigInt = if(value < 0) {
+    val bias = BigInt(1) << ((value.abs.bitLength / width + 1) * width)
+    mask( value + bias, width)
+  } else {
+    mask(value, width)
+  }
+
+  def mask(value: BigInt , width:Int): BigInt = {
+    assert(value >= 0)
+    value & ((BigInt(1) << width) - 1)
+  }
 
   abstract class RType extends VortexInstr with ThreadIndependentInstructionModel[VortexSimContext] {
     val RS1 = registerOperand(Vortex.RS1, MultiRange(15 to 19))
@@ -52,7 +72,7 @@ object Vortex extends AreaRoot{
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
       val rs1Value = ctx.regfile.read(warpId)(threadId)(RS1.addr)
       val rs2Value = ctx.regfile.read(warpId)(threadId)(RS2.addr)
-      val rdValue = simOp(rs1Value, rs2Value)
+      val rdValue = unsigned(simOp(rs1Value, rs2Value), width=32)
       ctx.regfile.write(warpId)(threadId)(RD.addr, rdValue)
     }
   }
@@ -65,8 +85,7 @@ object Vortex extends AreaRoot{
     def simOp(rs1: BigInt, imm: BigInt): BigInt
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
       val rs1Value = ctx.regfile.read(warpId)(threadId)(RS1.addr)
-      val immValue = IMM.value
-      val rdValue = simOp(rs1Value, immValue)
+      val rdValue = unsigned(simOp(rs1Value, IMM.value), width=32)
       ctx.regfile.write(warpId)(threadId)(RD.addr, rdValue)
     }
   }
@@ -129,37 +148,52 @@ object Vortex extends AreaRoot{
 
   case class XORI() extends IType {
     val uop = SingleDecoding(M"-----------------100-----0010011")
-    override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 ^ signed(imm, width=12)
+    override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 ^ unsigned(signed(imm, width=12), width=32)
   }
 
   case class ORI() extends IType {
     val uop = SingleDecoding(M"-----------------110-----0010011")
-    override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 | signed(imm, width=12)
+    override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 | unsigned(signed(imm, width=12), width=32)
   }
 
   case class ANDI() extends IType {
     val uop = SingleDecoding(M"-----------------111-----0010011")
-    override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 & signed(imm, width=12)
+    override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 & unsigned(signed(imm, width=12), width=32)
   }
 
-  case class SLLI() extends IType {
+  val SHIFT_IMM = ImmOperand(5)
+  abstract class ShiftIType extends VortexInstr with ThreadIndependentInstructionModel[VortexSimContext] {
+    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
+    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val IMM = registerOperand(SHIFT_IMM, MultiRange(20 to 24))
+
+    def simOp(rs1: BigInt, imm: BigInt): BigInt
+    override def threadSim(warpId:Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
+      val rs1Value = ctx.regfile.read(warpId)(threadId)(RS1.addr)
+      val rdValue = unsigned(simOp(rs1Value, IMM.value), width=32)
+      ctx.regfile.write(warpId)(threadId)(RD.addr, rdValue)
+    }
+  }
+
+  case class SLLI() extends ShiftIType {
     val uop = SingleDecoding(M"0000000----------001-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 << ((imm & 0x1F).toInt)
+
   }
 
-  case class SRLI() extends IType {
+  case class SRLI() extends ShiftIType {
     val uop = SingleDecoding(M"0000000----------101-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 >> ((imm & 0x1F).toInt)
   }
 
-  case class SRAI() extends IType {
+  case class SRAI() extends ShiftIType {
     val uop = SingleDecoding(M"0100000----------101-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = signed(rs1) >> ((imm & 0x1F).toInt)
   }
 
   def getLastActiveThreadIndex(threadMasks: Seq[Boolean]): Int = threadMasks.lastIndexWhere(x=>x) max 0
 
-  case class TMC() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
+  case class TMC() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] with WarpCtrlInstr {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val uop = SingleDecoding(M"0001000----------000-----0000000") //TODO: TMC uop
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
@@ -176,7 +210,7 @@ object Vortex extends AreaRoot{
     }
   }
 
-  case class WSPAWN() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
+  case class WSPAWN() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] with WarpCtrlInstr {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
     val uop = SingleDecoding(M"0001000----------000-----0000001")
@@ -206,7 +240,7 @@ object Vortex extends AreaRoot{
     }
   }
 
-  case class SPLIT() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
+  case class SPLIT() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] with WarpCtrlInstr {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val RD = registerOperand(Vortex.RD,  MultiRange(7 to 11))
     val IS_NEG = registerOperand(ImmOperand(1), MultiRange(20 to 20))
@@ -236,7 +270,7 @@ object Vortex extends AreaRoot{
     }
   }
 
-  case class JOIN() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
+  case class JOIN() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] with WarpCtrlInstr {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val uop = SingleDecoding(M"0001000----------000-----0000011")
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {

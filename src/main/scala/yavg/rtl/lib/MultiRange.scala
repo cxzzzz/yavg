@@ -4,7 +4,7 @@ import spinal.core._
 
 case class MultiRange(val ranges: Seq[Range]) {
   ranges.foreach(range => assert(range.step == 1))
-  def getWidth(): Int = ranges.map(_.length).sum
+  def getWidth: Int = ranges.map(_.length).sum
 }
 
 object MultiRange {

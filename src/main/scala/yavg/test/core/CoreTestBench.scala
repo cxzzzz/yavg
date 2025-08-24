@@ -16,7 +16,6 @@ import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.misc.BusyService
 import yavg.emu.core.{RegFileEmu, ScheduleEmu}
-import yavg.sim.Simulator.gp
 import yavg.sim.{CoreSimulator, WarpSimulator}
 
 object SimLoggerModifier extends LogModifier {
@@ -45,7 +44,7 @@ class CoreTestBench(gp:GlobalParam)(coreGen: GlobalParam => Core) {
   }
 
   def doSim(): Unit = {
-    scribe.Logger.root.withModifier(SimLoggerModifier).withMinimumLevel(Level.Debug).replace()
+    scribe.Logger.root.withModifier(SimLoggerModifier).replace()
     SpinalSimConfig().withWave.compile{
       val core = coreGen(gp)
       golden.ctx.schedule.setupCheck(core.host[ScheduleService])

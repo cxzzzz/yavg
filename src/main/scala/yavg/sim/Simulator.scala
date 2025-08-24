@@ -37,42 +37,20 @@ class CoreSimulator[SCTX <: BasicSimContext](val gp:GlobalParam, val ctx: SCTX, 
     warpSimulatorGen(warpId, ctx)
   }
 
-  def addInstrs(instrs:Seq[Instruction with InstructionModel[SCTX]], startAddr:Long): this.type = {
-    ctx.iCache.addInstrs(instrs, startAddr)
-    this
-  }
+  var startupPC:Long = 0
 
   def setStartupPC(pc:Long):this.type = {
-    for (warpId <- 0 until gp.warpNum) {
-      ctx.schedule.warpPCs(warpId).update(pc)
-    }
-    this
-  }
-
-  def setWarpActive(warpId:Int, active:Boolean):this.type = {
-    ctx.schedule.activeWarps(warpId).update(active)
-    this
-  }
-  def setThreadMask(threadId:Int, threadMask:Boolean):this.type = {
-    ctx.schedule.activeThreads(threadId/gp.warpNum)(threadId%gp.warpNum).update(threadMask)
+    startupPC = pc
     this
   }
 
   def run() = {
+    ctx.schedule.warpPCs.foreach(_.update(startupPC))
+    ctx.schedule.activeWarps.foreach(_.update(false))
+    ctx.schedule.activeWarps(0).update(true)
+
+    ctx.schedule.activeThreads.foreach(_.foreach(_.update(false)))
+    ctx.schedule.activeThreads(0)(0).update(true)
     Await.result(Future.sequence(warps.map(_.run)), scala.concurrent.duration.Duration.Inf)
   }
-}
-
-
-object Simulator extends App{
-  import Vortex._
-  val gp = new GlobalParam(warpNum = 1, gpRegisterNum = 32, xlen = 32)
-  val ctx = new VortexSimContext(gp)
-  val coreSimulator = new CoreSimulator[VortexSimContext](gp, ctx, (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context))
-  val instrs = ADD().RS1(0).RS2(0).RD(1) +:
-      SUB().RS1(10).RS2(10).RD(5) +:
-      TMC().RS1(5)  +: Nil
-  coreSimulator.setStartupPC(0).setWarpActive(0, true).setThreadMask(0, true).addInstrs(instrs, 0)
-  coreSimulator.run()
-  println(ctx.regfile.read(0)(0)(1))
 }
