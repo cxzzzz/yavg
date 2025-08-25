@@ -5,7 +5,7 @@ import spinal.core.fiber.Fiber
 import spinal.lib.misc.pipeline.Node
 import yavg.GlobalParam
 import yavg.rtl.core.decode.DecodePlugin
-import yavg.rtl.core.execute.{ExecutePlugin, IntAluPlugin, JumpPlugin, WarpCtrlPlugin}
+import yavg.rtl.core.execute.{ExecutePlugin, IntAluPlugin, JumpPlugin, WarpCtrlPlugin, WarpDivergencePlugin}
 import yavg.rtl.core.fetch.FetchPlugin
 import yavg.rtl.core.issue.IssuePlugin
 import yavg.rtl.core.schedule.SchedulePlugin
@@ -22,6 +22,7 @@ class VortexCore(gp: GlobalParam) extends FiberComponent{
   val intAlu = new IntAluPlugin(gp)
   val warpCtrl = new WarpCtrlPlugin(gp)
   val jump = new JumpPlugin(gp)
+  val warpDvg = new WarpDivergencePlugin(gp)
   val busy = new BusyPlugin
 
   val build = new PipelineBuilderPlugin {
@@ -36,7 +37,7 @@ class VortexCore(gp: GlobalParam) extends FiberComponent{
     }
   }
 
-  host.asHostOf(schedule, fetch, decode, issue, intAlu, warpCtrl, jump, build, busy)
+  host.asHostOf(schedule, fetch, decode, issue, intAlu, warpCtrl, jump, warpDvg, build, busy)
 }
 
 object VortexCore extends App {

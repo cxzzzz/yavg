@@ -2,7 +2,7 @@ package yavg.test.core
 
 import scribe.{Level, Logger}
 import yavg.GlobalParam
-import yavg.isa.Vortex.{ADD, ADDI, ANDI, JAL, JALR, ORI, TMC, WSPAWN, WarpCtrlInstr, XORI}
+import yavg.isa.Vortex.{ADD, ADDI, ANDI, JAL, JALR, JOIN, ORI, SLTIU, SPLIT, TMC, WSPAWN, WarpCtrlInstr, XORI}
 import yavg.isa.{Instruction, VortexSimContext}
 import yavg.rtl.core.VortexCore
 import yavg.rtl.core.execute.ExecutePlugin
@@ -25,6 +25,15 @@ class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulato
           WSPAWN().RS1(1).RS2(2) :: InstrRandomizer.sample(ORI()) :: Nil))
         case instr: TMC => Map( 0L -> (InstrRandomizer.sample(ADDI()).RS1(0).RD(1) +: ADDI().RS1(0).RD(2).IMM(12<<1) +:
           WSPAWN().RS1(1).RS2(2) +: genRegInitInstrs() :+ InstrRandomizer.sample(TMC()) :+ InstrRandomizer.sample(ORI())))
+        //TODO: direct case
+        case _: SPLIT | _: JOIN => {
+          Map( 0L ->
+            (ORI().RS1(0).IMM((1L << gp.threadNumPerWarp)-1).RD(1) :: TMC().RS1(1) :: InstrRandomizer.sample(ORI()).RD(3) ::
+              InstrRandomizer.sample(SPLIT()).RS1(3).RD(4) :: JAL().RD(0).IMM(3*2) ::
+              XORI().RS1(0).RD(10).IMM(100) :: JAL().RD(0).IMM(2*2) ::
+              ORI().RS1(0).RD(10).IMM(200) ::
+              JOIN().RS1(4) :: Nil))
+        }
       }
       case instr: JAL => {
         val jImm = Gen.choose(0 , (1 << 19) - 1).retryUntil(_ % 2 == 0).sample.get // TODO: only support imm > 0
@@ -58,12 +67,14 @@ class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulato
   def genWarpInitInstrs(): Seq[Instruction] = {
     Seq(
       ORI().RS1(0).RD(1).IMM(Gen.choose(1, (1 << 12)-1).retryUntil( _ % (BigInt(1) << gp.threadNumPerWarp) != 0).sample.get),
-      TMC().RS1(1)
+      TMC().RS1(1),
     )
   }
 
-  def run(timeout:Long) = {
-    for(instr <- instrs){
+  def run(timeout:Long, instrs: Seq[Instruction] = Nil) = {
+    val instrTypes = instrs.map(_.getClass)
+    val testInstrs = if (instrs.isEmpty) this.instrs else this.instrs.filter(instr => instrTypes.contains(instr.getClass))
+    for(instr <- testInstrs){
       iCache.reset()
       iCache.setDefaultInstr(TMC().RS1(0))
 
@@ -83,7 +94,8 @@ class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulato
 
 object VortexCoreSingleInstrTestBench extends App {
   val gp = GlobalParam()
-  scribe.Logger.root.withMinimumLevel(Level.Info).replace()
+  scribe.Logger.root.withMinimumLevel(Level.Trace).replace()
   val tb = new VortexCoreSingleInstrTestBench(new VortexCore(gp), new CoreSimulator[VortexSimContext](gp, new VortexSimContext(gp), (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context)))
-  tb.run(10000)
+  tb.run(10000, instrs = JAL() :: Nil)
+  //tb.run(10000, instrs = WSPAWN() :: Nil)
 }

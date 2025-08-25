@@ -44,13 +44,13 @@ class CoreTestBench(gp:GlobalParam)(coreGen: GlobalParam => VortexCore) {
   }
 
   def doSim(): Unit = {
-    scribe.Logger.root.withModifier(SimLoggerModifier).replace()
     SpinalSimConfig().withWave.compile{
       val core = coreGen(gp)
       golden.ctx.schedule.setupCheck(core.host[ScheduleService])
       golden.ctx.regfile.setupCheck(core.host[RegfileService])
       core
     }.doSim { dut =>
+      scribe.Logger.root.withModifier(SimLoggerModifier).replace()
 
       val cd = dut.clockDomain
 
@@ -72,8 +72,9 @@ class CoreTestBench(gp:GlobalParam)(coreGen: GlobalParam => VortexCore) {
       }
 
       busyMonitor.join()
+
+      scribe.Logger.resetRoot()
     }
-    scribe.Logger.resetRoot()
   }
 }
 

@@ -2,10 +2,15 @@ package yavg.sim
 
 import yavg.GlobalParam
 import yavg.isa.{Instruction, InstructionModel, Vortex, VortexSimContext}
+import yavg.sim.WarpSimulator.lock
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.{Await, Future}
 import scala.util.control.Breaks.{break, breakable}
+
+object WarpSimulator {
+  val lock =  new AnyRef
+}
 
 class WarpSimulator[SCTX <: BasicSimContext](val warpId:Int, val ctx: SCTX) {
 
@@ -19,13 +24,15 @@ class WarpSimulator[SCTX <: BasicSimContext](val warpId:Int, val ctx: SCTX) {
   def run:Future[Unit] = Future{
     breakable {
       while (true) {
-        val warpActives = ctx.schedule.activeWarps.map(_.get)
-        val warpActive = warpActives(warpId)
-        if (warpActive) {
-          tick()
-        } else {
-          val active = warpActives.reduce(_ | _)
-          if (!active) break()
+        lock.synchronized {
+          val warpActives = ctx.schedule.activeWarps.map(_.get)
+          val warpActive = warpActives(warpId)
+          if (warpActive) {
+            tick()
+          } else {
+            val active = warpActives.reduce(_ | _)
+            if (!active) break()
+          }
         }
       }
     }

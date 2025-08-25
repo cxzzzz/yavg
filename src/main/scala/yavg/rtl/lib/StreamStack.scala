@@ -7,7 +7,7 @@ class StreamStack[T <: Data](dataGen: =>T, depth:Int) extends Component {
 
   val io = new Bundle {
     val push = slave Stream(dataGen)
-    val pop = slave Stream(dataGen)
+    val pop = master Stream(dataGen)
     val popPtr = out UInt(log2Up(depth) bits)
     val pushPtr = out UInt(log2Up(depth) bits)
     val empty, full = out Bool()

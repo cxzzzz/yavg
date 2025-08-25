@@ -9,6 +9,7 @@ import yavg.sim.{BasicSimContext, SimContext}
 
 import yavg.rtl.lib.BigIntUtil._
 import scala.util.control.Breaks.{break, breakable}
+import scribe._
 
 //trait VortexSimContext extends BasicSimContext {
 //
@@ -135,7 +136,7 @@ object Vortex extends AreaRoot{
 
   case class SLTIU() extends IType {
     val uop = SingleDecoding(M"-----------------011-----0010011")
-    override def simOp(rs1: BigInt, imm: BigInt): BigInt = { if(rs1 < signed(imm, width=12)) 1 else 0 }
+    override def simOp(rs1: BigInt, imm: BigInt): BigInt = { if(rs1 < unsigned(signed(imm, width=12), width=32)) 1 else 0 }
   }
 
   case class XORI() extends IType {
@@ -272,10 +273,11 @@ object Vortex extends AreaRoot{
     }
   }
 
+  val SPLIT_IS_NEG = ImmOperand(1)
   case class SPLIT() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] with WarpCtrlInstr {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val RD = registerOperand(Vortex.RD,  MultiRange(7 to 11))
-    val IS_NEG = registerOperand(ImmOperand(1), MultiRange(20 to 20))
+    val IS_NEG = registerOperand(SPLIT_IS_NEG, MultiRange(20 to 20))
     val uop = SingleDecoding(M"0001000----------000-----0000010")
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
       import ctx._
@@ -283,7 +285,7 @@ object Vortex extends AreaRoot{
       val lastActiveThreadIndex = getLastActiveThreadIndex(oldThreadMasks)
       val cond = ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS1.addr)
       val conds = for(i <- 0 until ctx.gp.threadNumPerWarp) yield {
-        (IS_NEG != 0) ^ (((cond >> i) & 1) == 1)
+        (IS_NEG.value != 0) ^ (((cond >> i) & 1) == 1)
       }
       val thenMasks = conds.lazyZip(oldThreadMasks).map(_ && _)
       val elseMasks = conds.lazyZip(oldThreadMasks).map(!_ && _)
@@ -296,8 +298,9 @@ object Vortex extends AreaRoot{
           IPDOMItem(nextPC = nextPC + gp.instrByte,
             nextThreadMask = elseMasks, isLast = false))
         schedule.warpPCs(warpId).update(nextPC)
+        schedule.activeThreads(warpId).lazyZip(thenMasks).foreach(_.update(_))
       }else {
-        schedule.warpPCs(warpId).update(if (thenMasks.exists(x => x)) nextPC else nextPC + 1)
+        schedule.warpPCs(warpId).update(if (thenMasks.exists(x => x)) nextPC else nextPC + gp.instrByte)
       }
     }
   }
@@ -319,6 +322,7 @@ object Vortex extends AreaRoot{
             nextThreadMask = item.nextThreadMask.lazyZip(oldThreadMasks).map(_ || _) , isLast = true))
         }
         schedule.warpPCs(warpId).update(item.nextPC)
+        schedule.activeThreads(warpId).lazyZip(item.nextThreadMask).foreach(_.update(_))
       } // else do nothing
     }
   }

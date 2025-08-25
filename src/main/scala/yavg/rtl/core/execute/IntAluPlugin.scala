@@ -41,11 +41,11 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
 
 
     add(Vortex.ADDI()).decode(intOp -> OPType.ADD, isImm -> True)
-    add(Vortex.SLTI()).decode(intOp -> OPType.SLT, isImm -> True)
     add(Vortex.XORI()).decode(intOp -> OPType.XOR, isImm -> True)
     add(Vortex.ORI()).decode(intOp -> OPType.OR, isImm -> True)
     add(Vortex.ANDI()).decode(intOp -> OPType.AND, isImm -> True)
-    add(Vortex.SLTIU()).decode(intOp -> OPType.SLT, isImm -> True)
+    add(Vortex.SLTI()).decode(intOp -> OPType.SLT, isImm -> True)
+    add(Vortex.SLTIU()).decode(intOp -> OPType.SLTU, isImm -> True)
     add(Vortex.SLLI()).decode(intOp -> OPType.SLL , isImm -> True, isShiftImm -> True)
     add(Vortex.SRLI()).decode(intOp -> OPType.SRL, isImm -> True, isShiftImm -> True)
     add(Vortex.SRAI()).decode(intOp -> OPType.SRA, isImm -> True, isShiftImm -> True)

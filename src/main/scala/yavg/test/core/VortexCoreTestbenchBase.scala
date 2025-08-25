@@ -33,7 +33,9 @@ abstract class VortexCoreTestbenchBase(coreGen: =>VortexCore, golden: CoreSimula
   def doSim(timeout:Long = 1000, name:String = ""): Unit = {
     val oldLogger = scribe.Logger.get(scribe.Logger.RootId)
     scribe.Logger.root.withModifier(SimLoggerModifier).replace()
+
     compiledCore.doSim( name) { dut =>
+
       golden.run()
 
       val cd = dut.clockDomain
