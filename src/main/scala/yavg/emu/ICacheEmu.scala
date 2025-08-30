@@ -43,9 +43,6 @@ class ICacheEmu(instrWidth:Int){
 
   def doSim(iCacheIf:MemBusIf)(implicit cd: ClockDomain) : Seq[SimThread] = {
     val reqQueue = new LinkedBlockingQueue[Tuple2[Long, BigInt]]()
-
-    simTime()
-
     val reqMonitor = fork{
       iCacheIf.req.ready #= true
       while(true){

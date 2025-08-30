@@ -3,9 +3,10 @@ package yavg.test.core
 import scribe.Level
 import spinal.core.SpinalConfig
 import spinal.core.sim._
-import yavg.emu.ICacheEmu
+import yavg.emu.{DCacheEmu, ICacheEmu}
 import yavg.isa.VortexSimContext
 import yavg.rtl.core.VortexCore
+import yavg.rtl.core.execute.LoadStorePlugin
 import yavg.rtl.core.fetch.FetchService
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
@@ -15,6 +16,7 @@ import yavg.sim.{CoreSimulator, SimContext, WarpSimulator}
 abstract class VortexCoreTestbenchBase(coreGen: =>VortexCore, golden: CoreSimulator[VortexSimContext]) {
 
   val iCache = golden.ctx.iCache
+  val dCache = new DCacheEmu()
 
   var startupPC = 0L
   def setStartupPC(pc:Long):this.type = {
@@ -44,6 +46,7 @@ abstract class VortexCoreTestbenchBase(coreGen: =>VortexCore, golden: CoreSimula
       dut.clockDomain.forkStimulus(10)
 
       iCache.doSim(dut.host[FetchService].getICacheIf)(cd)
+      dCache.doSim(dut.host[LoadStorePlugin].logic.memIf)(cd)
       dut.host[ScheduleService].getBaseDcrsIf.startupPC #= startupPC
 
       val busyMonitor = fork {

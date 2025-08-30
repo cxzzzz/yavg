@@ -1,4 +1,4 @@
-package yavg.rtl.lib
+package yavg.lib
 
 object BigIntUtil {
   def signed(value: BigInt, width:Int = 32): BigInt = {

@@ -2,12 +2,12 @@ package yavg.isa
 
 import spinal.core.{AreaRoot, LiteralBuilder, log2Up}
 import yavg.GlobalParam
-import yavg.emu.ICacheEmu
+import yavg.emu.{DCacheEmu, ICacheEmu, MemEmu}
 import yavg.rtl.lib.MultiRange
 import yavg.emu.core.{RegFileEmu, ScheduleEmu, SimtStackEmu}
 import yavg.sim.{BasicSimContext, SimContext}
+import yavg.lib.BigIntUtil._
 
-import yavg.rtl.lib.BigIntUtil._
 import scala.util.control.Breaks.{break, breakable}
 import scribe._
 
@@ -25,6 +25,7 @@ class VortexSimContext(val gp:GlobalParam) extends BasicSimContext {
   val regfile = new RegFileEmu(gp.warpNum, gp.threadNumPerWarp, gp.gpRegisterNum, 32)
   val schedule = new ScheduleEmu(gp)
   val iCache = new ICacheEmu(32)
+  val dCache = new DCacheEmu()
   val ipdomStack = new SimtStackEmu[IPDOMItem](gp)
 
   def reset() = {
@@ -219,6 +220,35 @@ object Vortex extends AreaRoot{
       ctx.schedule.warpPCs(warpId).update(newPC.toLong)
     }
   }
+
+  case class LW() extends VortexInstr with ThreadIndependentInstructionModel[VortexSimContext] {
+    val uop = SingleDecoding(M"-----------------010-----0000011")
+    val RS1 = registerOperand(Vortex.RS1, MultiRange(15 to 19))
+    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val IMM = registerOperand(IMM_I, MultiRange(20 to 31))
+    override def threadSim(warpId: Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
+      val rs1Value = ctx.regfile.read(warpId)(threadId)(RS1.addr)
+      val offset = signed(IMM.value, width=12)
+      val addr = rs1Value + offset
+      val rdValue = ctx.dCache.read(addr.toLong, 4)
+      ctx.regfile.write(warpId)(threadId)(RD.addr, rdValue)
+    }
+  }
+
+  case class SW() extends VortexInstr with ThreadIndependentInstructionModel[VortexSimContext] {
+    val uop = SingleDecoding(M"-----------------010-----0100011")
+    val RS1 = registerOperand(Vortex.RS1, MultiRange(15 to 19))
+    val RS2 = registerOperand(Vortex.RS2, MultiRange(20 to 24))
+    val IMM = registerOperand(IMM_I, MultiRange(Seq(7 to 11, 25 to 31)))
+    override def threadSim(warpId: Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
+      val rs1Value = ctx.regfile.read(warpId)(threadId)(RS1.addr)
+      val rs2Value = ctx.regfile.read(warpId)(threadId)(RS2.addr)
+      val offset = signed(IMM.value, width=12)
+      val addr = rs1Value + offset
+      ctx.dCache.write(addr.toLong, 4, rs2Value)
+    }
+  }
+
 
 
   def getLastActiveThreadIndex(threadMasks: Seq[Boolean]): Int = threadMasks.lastIndexWhere(x=>x) max 0

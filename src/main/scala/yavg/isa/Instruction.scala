@@ -43,8 +43,7 @@ class RegOperandWrapper[IT <: Instruction](operand: RegOperand, bitRange:MultiRa
 
   def addr = _addr
   override def encode(): BigInt = {
-    assert(bitRange.ranges.length == 1, "Only one range supported")
-    addr << bitRange.ranges.head.start
+    MultiRange.encode(bitRange, addr)
   }
 }
 
@@ -55,10 +54,9 @@ object ImmOperandWrapper {
 class ImmOperandWrapper[IT <: Instruction](operand: ImmOperand, bitRange:MultiRange)(instr: IT) extends OperandWrapper[ImmOperand,IT](operand, bitRange){
   private var _value = BigInt(0)
   def apply(value: BigInt)  = {
-    assert(bitRange.ranges.length == 1, "Only one range supported")
-    val length = bitRange.ranges.head.length
-    assert(value < (BigInt(1) << length), f"value ${value} larger than range of ${length}")
-    assert(value >= -(BigInt(1) << (length-1)), f"value ${value} smaller than range of ${length}")
+    val width = bitRange.getWidth
+    assert(value < (BigInt(1) << width), f"value ${value} larger than range of ${width}")
+    assert(value >= -(BigInt(1) << (width-1)), f"value ${value} smaller than range of ${width}")
     this._value = value
     instr
   }
@@ -68,9 +66,8 @@ class ImmOperandWrapper[IT <: Instruction](operand: ImmOperand, bitRange:MultiRa
   def value = _value
 
   override def encode(): BigInt ={
-    import yavg.rtl.lib.BigIntUtil._
-    assert(bitRange.ranges.length == 1, "Only one range supported")
-    unsigned(value, bitRange.getWidth) << bitRange.ranges.head.start
+    import yavg.lib.BigIntUtil._
+    MultiRange.encode(bitRange, unsigned(value, bitRange.getWidth))
   }
 }
 

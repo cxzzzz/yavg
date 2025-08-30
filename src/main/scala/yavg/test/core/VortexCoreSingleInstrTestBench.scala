@@ -2,7 +2,7 @@ package yavg.test.core
 
 import scribe.{Level, Logger}
 import yavg.GlobalParam
-import yavg.isa.Vortex.{ADD, ADDI, ANDI, JAL, JALR, JOIN, ORI, SLTIU, SPLIT, TMC, WSPAWN, WarpCtrlInstr, XORI}
+import yavg.isa.Vortex.{ADD, ADDI, ANDI, JAL, JALR, JOIN, LW, ORI, SLTIU, SPLIT, SW, TMC, WSPAWN, WarpCtrlInstr, XORI}
 import yavg.isa.{Instruction, VortexSimContext}
 import yavg.rtl.core.VortexCore
 import yavg.rtl.core.execute.ExecutePlugin
@@ -52,7 +52,19 @@ class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulato
         Map(0L -> jalInstrs,
           (jImm).toLong -> (InstrRandomizer.sample(ORI())::Nil),
         )
-
+      }
+      case instr: LW => {
+        val rs1Addr = Gen.choose(0, 31).sample.get
+        val rs1Value = Gen.choose(0, (1<<12)-1).retryUntil(_ % 4 == 0).sample.get
+        val immValue = Gen.choose(0, (1<<12)-1).retryUntil(_ % 4 == 0).sample.get
+        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(ADDI().RD(rs1Addr).RS1(0).IMM(rs1Value), InstrRandomizer.sample(instr).RS1(rs1Addr).IMM(immValue))))
+      }
+      case instr: SW => {
+        val rs1Addr = Gen.choose(0, 31).sample.get
+        val rs1Value = Gen.choose(0, (1<<12)-1).retryUntil(_ % 4 == 0).sample.get
+        val immValue = Gen.choose(0, (1<<12)-1).retryUntil(_ % 4 == 0).sample.get
+        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(ADDI().RD(rs1Addr).RS1(0).IMM(rs1Value), InstrRandomizer.sample(SW()).RS1(rs1Addr).IMM(immValue),
+          InstrRandomizer.sample(LW()).RS1(rs1Addr).IMM(immValue))))
       }
       case instr => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr))))
     }
@@ -96,6 +108,7 @@ object VortexCoreSingleInstrTestBench extends App {
   val gp = GlobalParam()
   scribe.Logger.root.withMinimumLevel(Level.Trace).replace()
   val tb = new VortexCoreSingleInstrTestBench(new VortexCore(gp), new CoreSimulator[VortexSimContext](gp, new VortexSimContext(gp), (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context)))
-  tb.run(10000, instrs = JAL() :: Nil)
+  tb.run(10000)
+  //tb.run(10000, instrs = JAL() :: Nil)
   //tb.run(10000, instrs = WSPAWN() :: Nil)
 }

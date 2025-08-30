@@ -10,7 +10,9 @@ case class GlobalParam(
                         uuidWidth:Int = 44,
                         instrWidth:Int = 32,
                         xlen: Int = 32,
-                        gpRegisterNum: Int = 32
+                        gpRegisterNum: Int = 32,
+                        dCacheDataWidth: Int = 32,
+                        dCacheAddrWidth: Int = 32
                  ) extends AreaRoot {
   val iCacheAddWidth = pcWidth
   val barrierNum: Int = warpNum / 2
