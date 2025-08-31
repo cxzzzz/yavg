@@ -38,7 +38,10 @@ class RegFileEmu(warpNum:Int, threadNumPerWarp:Int, registerNum:Int, dataWidth:I
         for (addr <- 0 until registerNum) {
           val hwValue = hwRegfileValue(warpId)(threadId)(addr).toBigInt
           val swValue = read(warpId)(threadId)(addr)
-          if(hwValue != swValue) this.logger.error(s"check regfile value fail, warpId=${warpId}, threadId=${threadId}, addr=${addr}, hwValue=${hwValue}, swValue=${swValue}")
+          if(hwValue != swValue) {
+            //this.logger.error(s"check regfile value fail, warpId=${warpId}, threadId=${threadId}, addr=${addr}, hwValue=${hwValue}, swValue=${swValue}")
+            simFailure(s"check regfile value fail, warpId=${warpId}, threadId=${threadId}, addr=${addr}, hwValue=${hwValue}, swValue=${swValue}")
+          }
         }
       }
     }

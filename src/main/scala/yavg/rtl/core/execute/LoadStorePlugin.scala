@@ -22,7 +22,7 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
   }
 
   object OPType extends SpinalEnum{
-    val NONE, LW, SW = newElement()
+    val NONE, LD, ST = newElement()
   }
   assert(gp.dCacheDataWidth == gp.xlen) // TODO: support different data width
 
@@ -31,10 +31,17 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
     val rwNode = host[ScheduleService].addResumeWarpNode()
 
     val op = Payload(OPType())
-    val isStore = Payload(Bool())
+    val dataSize = Payload(UInt(log2Up((gp.xlen / 8) + 1) bits))
+    val signed = Payload(Bool())
 
-    add(Vortex.LW()).decode(isStore -> False).decode(op -> OPType.LW)
-    add(Vortex.SW()).decode(isStore -> True).decode(op -> OPType.SW)
+    add(Vortex.LW()).decode(op -> OPType.LD, dataSize -> U(4), signed-> True)
+    add(Vortex.LH()).decode(op -> OPType.LD, dataSize -> U(2), signed-> True)
+    add(Vortex.LB()).decode(op -> OPType.LD, dataSize -> U(1), signed-> True)
+    add(Vortex.LHU()).decode(op -> OPType.LD, dataSize -> U(2), signed-> False)
+    add(Vortex.LBU()).decode(op -> OPType.LD, dataSize -> U(1), signed-> False)
+    add(Vortex.SW()).decode(op -> OPType.ST, dataSize -> U(4))
+    add(Vortex.SH()).decode(op -> OPType.ST, dataSize -> U(2))
+    add(Vortex.SB()).decode(op -> OPType.ST, dataSize -> U(1))
 
     rwNode(rwNode.updatePC).setIdle()
     setup()
@@ -62,11 +69,21 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
     }
 
     val immExt = Payload(SInt(gp.xlen bits))
+    val addrOffset = Payload(UInt(log2Up(gp.xlen/8) bits))
+    val addr = Payload(UInt(gp.xlen bits))
     val memTag = MemTag()
-    val req = new reqNode.Area{
+    val in_ = new inNode.Area{
       immExt := this(IMM_I.value).asSInt.resize(gp.xlen)
       memTag.uuid := 0
       memTag.wid := gp.warpId
+
+      for(i <- 0 until gp.threadNumPerWarp) {
+        this(addr, i) := (this(RS1.value, i).asUInt.intoSInt + immExt).asUInt.resized
+        this(addrOffset, i) := this(addr,i)(0 until log2Up(gp.xlen/8))
+        when(this.isFiring && gp.threadMask(i)){
+          assert(this(addrOffset, i) % pre.dataSize === 0)
+        }
+      }
     }
 
     for(i <- 0 until gp.threadNumPerWarp){
@@ -77,13 +94,18 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
         this.ready := False
         memReq.setIdle()
 
+        val memByte = memReq.data.getBitsWidth / 8
+        val strbPre = ((U(1, memByte bits) |<< pre.dataSize) - 1).asBits
+        //val addrOffsetMask = (pre.dataSize - 1).resize(log2Up(gp.xlen/8))
+
         when(gp.threadMask(i)){
           this.driveTo(memReq)((req, node)=> {
-            req.addr := (this(RS1.value, i).asSInt + immExt).asUInt
-            req.data := this(RS2.value, i)
+            req.addr := ((this(addr,i) >> log2Up(memByte)) << log2Up(memByte)).resized
+            req.data := this(RS2.value, i) |<< (this(addrOffset, i) * 8)
             req.flags := 0
+            req.strb := strbPre |<< this(addrOffset, i)
             req.tag := memTag.asBits
-            req.write := pre.isStore
+            req.write := pre.op === OPType.ST
           })
 
           when(memReq.fire && memReq.write){
@@ -118,10 +140,31 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
     when(rspNode.isFiring){
       rspDataBufValid(rspDataBufFirstValidIdx).foreach(_ := False)
     }
+
+    val rspData = Payload(Bits(gp.xlen bits))
     val rsp = new rspNode.Area{
-      this(RD.strb).setAll()
       for(i <- 0 until gp.threadNumPerWarp){
-        this(RD.value, i) := rspDataBuf(rspDataBufFirstValidIdx)(i)
+        this(rspData, i) := rspDataBuf(rspDataBufFirstValidIdx)(i)
+        //this(RD.value, i) := rspDataBuf(rspDataBufFirstValidIdx)(i)
+      }
+    }
+
+    val join = new joinNode.Area{
+      this(RD.strb).setAll()
+      for(i <- 0 until gp.threadNumPerWarp) {
+        val shiftedRsp = this(rspData, i) >> (this (addrOffset, i) * 8)
+        switch[UInt](pre.dataSize) {
+          for (size <- Seq(1, 2, 4)) {
+            is(size) {
+              val value = shiftedRsp(0, size * 8 bits)
+              val extValue = Mux[Bits](pre.signed, value.asSInt.resize(gp.xlen).asBits, value.resize(gp.xlen).asBits)
+              this (RD.value, i) := extValue
+            }
+            default {
+              this (RD.value, i).assignDontCare()
+            }
+          }
+        }
       }
     }
   }

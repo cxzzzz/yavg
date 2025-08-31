@@ -48,7 +48,7 @@ class FetchPlugin(gp:GlobalParam) extends FiberPlugin with FetchService with Pip
       val reqPayload = cloneOf(iCacheIf.req.payload)
       reqPayload.write := False
       reqPayload.flags := 0
-      reqPayload.mask.setAll()
+      reqPayload.strb.setAll()
       reqPayload.data := 0
       reqPayload.addr := node(pc)
 

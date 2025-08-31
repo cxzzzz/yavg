@@ -66,7 +66,10 @@ class ScheduleEmu(gp:GlobalParam) {
       for(threadId <- 0 until gp.threadNumPerWarp){
         val hwThreadActive = ((hwThreadActives >> threadId)  & 1) != 0
         val swThreadActive = activeThreads(warpId)(threadId).get
-        if(swThreadActive != hwThreadActive) this.logger.error(s"warp $warpId thread $threadId active status error, hardware: ${hwThreadActive}, simulator: ${swThreadActive}")
+        if(swThreadActive != hwThreadActive) {
+          //this.logger.error(s"warp $warpId thread $threadId active status error, hardware: ${hwThreadActive}, simulator: ${swThreadActive}")
+          simFailure(s"warp $warpId thread $threadId active status error, hardware: ${hwThreadActive}, simulator: ${swThreadActive}")
+        }
       }
     }
     this.logger.info("check schedule status pass")

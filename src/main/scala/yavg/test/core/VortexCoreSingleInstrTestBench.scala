@@ -2,7 +2,7 @@ package yavg.test.core
 
 import scribe.{Level, Logger}
 import yavg.GlobalParam
-import yavg.isa.Vortex.{ADD, ADDI, ANDI, JAL, JALR, JOIN, LW, ORI, SLTIU, SPLIT, SW, TMC, WSPAWN, WarpCtrlInstr, XORI}
+import yavg.isa.Vortex.{ADD, ADDI, ANDI, JAL, JALR, JOIN, LB, LBU, LH, LHU, LW, Load, ORI, SB, SH, SLTIU, SPLIT, SW, Store, TMC, WSPAWN, WarpCtrlInstr, XORI}
 import yavg.isa.{Instruction, VortexSimContext}
 import yavg.rtl.core.VortexCore
 import yavg.rtl.core.execute.ExecutePlugin
@@ -35,36 +35,50 @@ class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulato
               JOIN().RS1(4) :: Nil))
         }
       }
-      case instr: JAL => {
-        val jImm = Gen.choose(0 , (1 << 19) - 1).retryUntil(_ % 2 == 0).sample.get // TODO: only support imm > 0
+      case _: JAL | _: JALR  => {
+        val jImm = instr match {
+          case instr: JAL => Gen.choose(0 , (1 << 19) - 1).retryUntil(_ % 2 == 0).sample.get // TODO: only support imm > 0
+          case instr: JALR => Gen.choose(0 , (1 << 12) - 1).retryUntil(_ % 4 == 0).sample.get // TODO: only support imm > 0
+        }
+        val jInstr = instr match {
+          case instr: JAL => InstrRandomizer.sample(JAL()).IMM(jImm)
+          case instr: JALR => InstrRandomizer.sample(JALR()).RS1(0).IMM(jImm)
+        }
+        val activeWarpNum = Gen.choose(1, gp.warpNum).sample.get
         val jalInstrs: Seq[Instruction] =
-          (InstrRandomizer.sample(ADDI()).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12<<1) :: WSPAWN().RS1(1).RS2(2) :: Nil) ++ genRegInitInstrs() ++ (InstrRandomizer.sample(TMC()) :: InstrRandomizer.sample(JAL()).IMM(jImm) :: Nil)
+          (ADDI().IMM(activeWarpNum).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12<<1) :: WSPAWN().RS1(1).RS2(2) :: Nil) ++ genRegInitInstrs() ++ (InstrRandomizer.sample(TMC()) :: jInstr :: Nil)
 
         Map(0L -> jalInstrs,
           (jalInstrs.length *4 - 4 + jImm*2).toLong -> (InstrRandomizer.sample(ORI())::Nil),
         )
       }
-      case instr: JALR => {
-        val jImm = Gen.choose(0 , (1 << 12) - 1).retryUntil(_ % 4 == 0).sample.get // TODO: only support imm > 0
-        //val jRS = Gen.choose(0, (1 << 12) - 1).retryUntil(_ % 4 == 0).sample.get
-        val jalInstrs: Seq[Instruction] =
-          (InstrRandomizer.sample(ADDI()).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12<<1) :: WSPAWN().RS1(1).RS2(2) :: Nil) ++ genRegInitInstrs() ++ (InstrRandomizer.sample(TMC()) :: InstrRandomizer.sample(JALR()).RS1(0).IMM(jImm) :: Nil)
-        Map(0L -> jalInstrs,
-          (jImm).toLong -> (InstrRandomizer.sample(ORI())::Nil),
-        )
-      }
-      case instr: LW => {
+      case instr: Load => {
+        val byteSize = instr match {
+          case _: LW => 4
+          case _: LH | _: LHU => 2
+          case _: LB | _: LBU => 1
+        }
         val rs1Addr = Gen.choose(0, 31).sample.get
-        val rs1Value = Gen.choose(0, (1<<12)-1).retryUntil(_ % 4 == 0).sample.get
-        val immValue = Gen.choose(0, (1<<12)-1).retryUntil(_ % 4 == 0).sample.get
+        val rs1Value = Gen.choose(0, (1<<12)-1).retryUntil(_ % byteSize == 0).sample.get
+        val immValue = Gen.choose(0, (1<<12)-1).retryUntil(_ % byteSize == 0).sample.get
         Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(ADDI().RD(rs1Addr).RS1(0).IMM(rs1Value), InstrRandomizer.sample(instr).RS1(rs1Addr).IMM(immValue))))
       }
-      case instr: SW => {
+      case instr: Store => {
+        val byteSize = instr match {
+          case _: SW => 4
+          case _: SH => 2
+          case _: SB => 1
+        }
+        val loadInstr = instr match {
+          case _: SW => LW()
+          case _: SH => LH()
+          case _: SB => LB()
+        }
         val rs1Addr = Gen.choose(0, 31).sample.get
-        val rs1Value = Gen.choose(0, (1<<12)-1).retryUntil(_ % 4 == 0).sample.get
-        val immValue = Gen.choose(0, (1<<12)-1).retryUntil(_ % 4 == 0).sample.get
-        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(ADDI().RD(rs1Addr).RS1(0).IMM(rs1Value), InstrRandomizer.sample(SW()).RS1(rs1Addr).IMM(immValue),
-          InstrRandomizer.sample(LW()).RS1(rs1Addr).IMM(immValue))))
+        val rs1Value = Gen.choose(0, (1<<12)-1).retryUntil(_ % byteSize == 0).sample.get
+        val immValue = Gen.choose(0, (1<<12)-1).retryUntil(_ % byteSize == 0).sample.get
+        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(ADDI().RD(rs1Addr).RS1(0).IMM(rs1Value), InstrRandomizer.sample(instr).RS1(rs1Addr).IMM(immValue),
+          InstrRandomizer.sample(loadInstr).RS1(rs1Addr).IMM(immValue))))
       }
       case instr => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr))))
     }
@@ -108,7 +122,9 @@ object VortexCoreSingleInstrTestBench extends App {
   val gp = GlobalParam()
   scribe.Logger.root.withMinimumLevel(Level.Trace).replace()
   val tb = new VortexCoreSingleInstrTestBench(new VortexCore(gp), new CoreSimulator[VortexSimContext](gp, new VortexSimContext(gp), (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context)))
-  tb.run(10000)
-  //tb.run(10000, instrs = JAL() :: Nil)
+  //tb.run(50000)
+  for(i <- 0 until 5) {
+    tb.run(50000)
+  }
   //tb.run(10000, instrs = WSPAWN() :: Nil)
 }

@@ -22,7 +22,7 @@ case class MemBusIf(dataWidth:Int,
     val write = Bool()
     val addr = UInt(addrWidth bits)
     val data = Bits(dataWidth bits)
-    val mask = Bits(dataWidth/8 bits)
+    val strb = Bits(dataWidth/8 bits)
     val flags = Bits(flagsWidth bits)
     val tag = Bits(tagWidth bits)
   }

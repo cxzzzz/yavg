@@ -31,7 +31,7 @@ class DCacheEmu {
   def write(addr:Long , byte:Int, data:BigInt, strb: BigInt = -1, checkAlign:Boolean = true):Unit = {
     if(checkAlign) assert(addr % byte == 0)
     for(i <- 0 until byte){
-      if(strb < 0 || ((strb >> i) & 1) == 1){
+      if(strb < 0 || ((strb >> i) & 1) != 0){
         mem(addr + i) = (data >> (i * 8)).toInt & 0xff
       }
     }
@@ -49,9 +49,10 @@ class DCacheEmu {
           val tag = memIf(i).req.tag.toBigInt
           val write = memIf(i).req.write.toBoolean
           val data = memIf(i).req.data.toBigInt
-          this.logger.trace(s"recv req: addr=${addr}, tag=${tag}, write=${write}, data = 0x${data.toString(16)}")
+          val strb = memIf(i).req.strb.toBigInt
+          this.logger.trace(s"recv req: addr=${addr}, tag=${tag}, write=${write}, mask=0b${strb.toString(2)}, data = 0x${data.toString(16)}")
           if( write) {
-            this.write(addr, dataByte, data)
+            this.write(addr, dataByte, data, strb = strb)
           }else {
             reqQueue.put((addr, tag, write, data))
           }
