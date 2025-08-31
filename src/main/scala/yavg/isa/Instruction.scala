@@ -17,6 +17,7 @@ case class SingleDecoding(key : MaskedLiteral) extends MicroOp(Seq(key)) with Na
 
 abstract class OperandWrapper[T <: Operand, IT <: Instruction](val operand: T, val bitRange:MultiRange) {
   def encode(): BigInt
+  def decode(value: BigInt): Unit
   def apply(any: BigInt): IT
   def apply():BigInt
   def name: String = operand.toString
@@ -45,6 +46,9 @@ class RegOperandWrapper[IT <: Instruction](operand: RegOperand, bitRange:MultiRa
   override def encode(): BigInt = {
     MultiRange.encode(bitRange, addr)
   }
+  override def decode(value: BigInt): Unit = {
+    apply(MultiRange.decode(bitRange, value))
+  }
 }
 
 object ImmOperandWrapper {
@@ -68,6 +72,10 @@ class ImmOperandWrapper[IT <: Instruction](operand: ImmOperand, bitRange:MultiRa
   override def encode(): BigInt ={
     import yavg.lib.BigIntUtil._
     MultiRange.encode(bitRange, unsigned(value, bitRange.getWidth))
+  }
+
+  override def decode(value: BigInt): Unit = {
+    apply(MultiRange.decode(bitRange, value))
   }
 }
 
@@ -93,7 +101,25 @@ trait Instruction {
     s"${this.getClass.getSimpleName}(${operandValueString})"
   }
 
-  def encode(): BigInt
+  def encode(): BigInt = {
+    (Seq(uop.key.value) ++ operands.map(_.encode)).combinations(2).foreach{values => assert((values(0) & values(1)) == 0)}
+    uop.key.value | operands.map(_.encode).reduce(_ | _)
+  }
+
+  override def clone(): this.type = {
+    val instr: this.type = this.getClass.newInstance().asInstanceOf[this.type]
+    instr
+  }
+
+  def decode(value: BigInt):Option[this.type] = {
+    if((uop.key.careAbout & value) == uop.key.value){
+      val instr: this.type = this.clone().asInstanceOf[this.type]
+      instr.operands.foreach(operand => operand.decode(value))
+      Some(instr)
+    } else {
+      None
+    }
+  }
 }
 
 

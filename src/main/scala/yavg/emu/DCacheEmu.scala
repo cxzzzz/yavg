@@ -37,6 +37,15 @@ class DCacheEmu {
     }
   }
 
+  def initFromBin(binFile: String, addr:Long)={
+    val bin = new java.io.FileInputStream(binFile)
+    val binData = new Array[Byte](bin.available())
+    bin.read(binData)
+    for(i <- 0 until binData.size){
+      mem(addr + i) = binData(i)
+    }
+  }
+
   def doSim(memIf: Vec[MemBusIf])(implicit cd: ClockDomain): Seq[SimThread] = {
     val dataByte = memIf(0).req.data.getBitsWidth / 8
     (for(i <- 0 until memIf.size) yield {

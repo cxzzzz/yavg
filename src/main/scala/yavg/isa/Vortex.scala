@@ -38,6 +38,9 @@ class VortexSimContext(val gp:GlobalParam) extends BasicSimContext {
     for(i <- 0 until gp.warpNum; j <- 0 until gp.threadNumPerWarp; k <- 0 until gp.gpRegisterNum){
       regfile.write(i)(j)(k, 0)
     }
+
+    iCache.reset()
+    dCache.reset()
   }
 }
 
@@ -49,10 +52,7 @@ object Vortex extends AreaRoot{
   val RD = RegDstOperand(dataWidth = 32, addrWidth = 5)
 
   protected abstract class VortexInstr extends Instruction {
-    override def encode(): BigInt = {
-      (Seq(uop.key.value) ++ operands.map(_.encode)).combinations(2).foreach{values => assert((values(0) & values(1)) == 0)}
-      uop.key.value | operands.map(_.encode).reduce(_ | _)
-    }
+
   }
 
   trait WarpCtrlInstr
@@ -317,7 +317,7 @@ object Vortex extends AreaRoot{
   }
 
   case class SB() extends Store() {
-    val uop = SingleDecoding(M"-----------------011-----0100011")
+    val uop = SingleDecoding(M"-----------------000-----0100011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
       val rs1Value = ctx.regfile.read(warpId)(threadId)(RS1.addr)
       val rs2Value = ctx.regfile.read(warpId)(threadId)(RS2.addr)

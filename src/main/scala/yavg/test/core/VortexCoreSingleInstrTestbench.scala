@@ -2,7 +2,7 @@ package yavg.test.core
 
 import scribe.{Level, Logger}
 import yavg.GlobalParam
-import yavg.isa.Vortex.{ADD, ADDI, ANDI, JAL, JALR, JOIN, LB, LBU, LH, LHU, LW, Load, ORI, SB, SH, SLTIU, SPLIT, SW, Store, TMC, WSPAWN, WarpCtrlInstr, XORI}
+import yavg.isa.Vortex._
 import yavg.isa.{Instruction, VortexSimContext}
 import yavg.rtl.core.VortexCore
 import yavg.rtl.core.execute.ExecutePlugin
@@ -15,7 +15,7 @@ import org.scalacheck.Gen
 
 class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulator[VortexSimContext]) extends VortexCoreTestbenchBase(coreGen, golden) {
 
-  val instrs = compiledCore.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
+  val supportedInstrs = compiledCore.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
   val gp = golden.gp
 
   def genTestInstrs(instr:Instruction): Map[Long, Seq[Instruction]] = {
@@ -99,11 +99,11 @@ class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulato
 
   def run(timeout:Long, instrs: Seq[Instruction] = Nil) = {
     val instrTypes = instrs.map(_.getClass)
-    val testInstrs = if (instrs.isEmpty) this.instrs else this.instrs.filter(instr => instrTypes.contains(instr.getClass))
+    val testInstrs = if (instrs.isEmpty) this.supportedInstrs else this.supportedInstrs.filter(instr => instrTypes.contains(instr.getClass))
     for(instr <- testInstrs){
+      golden.reset()
       iCache.reset()
       iCache.setDefaultInstr(TMC().RS1(0))
-
       val testSeq = genTestInstrs(instr)
       if(testSeq.nonEmpty){
         for( (addr, instrs) <- testSeq) {

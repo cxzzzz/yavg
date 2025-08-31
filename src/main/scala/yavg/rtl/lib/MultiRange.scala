@@ -29,4 +29,14 @@ object MultiRange {
     }
     encodedValue
   }
+
+  def decode(multiRange: MultiRange, value: BigInt): BigInt = {
+    val startIdxs = multiRange.ranges.map(_.length).scanLeft(0)(_ + _)
+    var decodedValue: BigInt = 0
+    for ((range ,i) <- multiRange.ranges.zipWithIndex){
+      val maskedValue = (value >> range.start) & ((BigInt(1) << range.length) - 1)
+      decodedValue = decodedValue | (maskedValue << startIdxs(i))
+    }
+    decodedValue
+  }
 }
