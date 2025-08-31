@@ -45,6 +45,7 @@ object Vortex extends AreaRoot{
   val RS1 = RegSrcOperand(dataWidth = 32, addrWidth = 5)
   val RS2 = RegSrcOperand(dataWidth = 32, addrWidth = 5)
   val IMM_I = ImmOperand(dataWidth = 12)
+  val IMM_L = ImmOperand(dataWidth = 20)
   val RD = RegDstOperand(dataWidth = 32, addrWidth = 5)
 
   protected abstract class VortexInstr extends Instruction {
@@ -185,11 +186,10 @@ object Vortex extends AreaRoot{
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = signed(rs1) >> ((imm & 0x1F).toInt)
   }
 
-  val IMM_JAL = ImmOperand(20)
   case class JAL() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
     val uop = SingleDecoding(M"-------------------------1101111")
     val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
-    val IMM = registerOperand(IMM_JAL, MultiRange(12 to 31))
+    val IMM = registerOperand(IMM_L, MultiRange(12 to 31))
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
       val pc = ctx.schedule.warpPCs(warpId).get
       val newPC = pc + signed(IMM.value, width=20) * 2
@@ -202,12 +202,11 @@ object Vortex extends AreaRoot{
     }
   }
 
-  val IMM_JALR = ImmOperand(12)
   case class JALR() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
     val uop = SingleDecoding(M"-----------------000-----1100111")
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
-    val IMM = registerOperand(IMM_JALR, MultiRange(20 to 31))
+    val IMM = registerOperand(IMM_I, MultiRange(20 to 31))
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
       val pc = ctx.schedule.warpPCs(warpId).get
       val threadMasks = ctx.schedule.activeThreads(warpId).map(_.get)
@@ -329,15 +328,25 @@ object Vortex extends AreaRoot{
   }
 
   case class AUIPC() extends VortexInstr with ThreadIndependentInstructionModel[VortexSimContext] {
-    val uop = SingleDecoding(M"-----------------101-----0011011")
+    val uop = SingleDecoding(M"-------------------------0010111")
     val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
-    val IMM = registerOperand(IMM_I, MultiRange(12 to 31))
+    val IMM = registerOperand(IMM_L, MultiRange(12 to 31))
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
       val pc = ctx.schedule.warpPCs(warpId).get
       val newValue = pc + (IMM.value << 12)
       ctx.regfile.write(warpId)(threadId)(RD.addr, newValue)
     }
   }
+
+  case class LUI() extends VortexInstr with ThreadIndependentInstructionModel[VortexSimContext] {
+    val uop = SingleDecoding(M"-------------------------0110111")
+    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val IMM = registerOperand(IMM_L, MultiRange(12 to 31))
+    override def threadSim(warpId: Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
+        val newValue = IMM.value << 12
+        ctx.regfile.write(warpId)(threadId)(RD.addr, newValue)
+    }
+   }
 
   def getLastActiveThreadIndex(threadMasks: Seq[Boolean]): Int = threadMasks.lastIndexWhere(x=>x) max 0
 

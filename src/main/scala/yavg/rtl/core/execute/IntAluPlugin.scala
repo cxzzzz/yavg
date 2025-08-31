@@ -4,7 +4,7 @@ import spinal.core._
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
 import yavg.isa.Vortex
-import yavg.isa.Vortex.{IMM_I, RD, RS1, RS2, IMM_SHIFTI}
+import yavg.isa.Vortex.{IMM_I, IMM_L, IMM_SHIFTI, RD, RS1, RS2}
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.core.schedule.ScheduleService
@@ -16,7 +16,7 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
   def tailNodes() = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, ADD,SUB,SLT, XOR,OR,AND, SLL, SRL, SRA, SLTU = newElement()
+    val NONE, ADD,SUB,SLT, XOR,OR,AND, SLL, SRL, SRA, SLTU, LUI = newElement()
   }
 
 
@@ -24,6 +24,7 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     val intOp = Payload(OPType())
     val isImm = Payload(Bool())
     val isShiftImm = Payload(Bool())
+    val addPC = Payload(Bool())
 
     decodeDefault(intOp -> OPType.NONE)
     decodeDefault(isImm -> False)
@@ -50,6 +51,9 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     add(Vortex.SRLI()).decode(intOp -> OPType.SRL, isImm -> True, isShiftImm -> True)
     add(Vortex.SRAI()).decode(intOp -> OPType.SRA, isImm -> True, isShiftImm -> True)
 
+    add(Vortex.LUI()).decode(intOp -> OPType.LUI, addPC -> False)
+    add(Vortex.AUIPC()).decode(intOp -> OPType.LUI, addPC -> True)
+
     val wbNode = host[IssueService].addWriteBackNode(RD, 0)
     val rwNode = host[ScheduleService].addResumeWarpNode()
     setup()
@@ -67,8 +71,14 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     val RS2Value = Payload(Bits(32 bits))
     val op = new opNode.Area{
       val immExt = Mux(pre.isShiftImm, IMM_SHIFTI.value.resize(32 bits), IMM_I.value.asSInt.resize(32 bits).asBits)
+      val immLExt = (Mux[UInt](pre.addPC, gp.pc, 0) + (IMM_L.value << 12).asUInt).asBits
+
       for(i <- 0 until gp.threadNumPerWarp){
-        this(RS2Value, i) := Mux(pre.isImm, immExt, this(RS2.value, i))
+        when(pre.intOp === OPType.LUI){
+          this(RS2Value, i) := immLExt
+        } otherwise {
+          this(RS2Value, i) := Mux(pre.isImm, immExt, this (RS2.value, i))
+        }
       }
     }
 
@@ -110,6 +120,9 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
           }
           is(OPType.AND){
             this(RD.value, i) := this(RS1.value, i) & this(RS2Value, i)
+          }
+          is(OPType.LUI){
+            this(RD.value, i) := this(RS2Value, i)
           }
           default{
             this(RD.value, i).assignDontCare()
