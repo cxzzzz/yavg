@@ -126,6 +126,27 @@ object Vortex extends AreaRoot{
     override def simOp(rs1: BigInt, rs2: BigInt): BigInt = rs1 & rs2
   }
 
+  case class MUL() extends RType {
+    val uop = SingleDecoding(M"0000001----------000-----0110011")
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = (rs1 * rs2) & 0xffffffffL
+  }
+
+  case class MULH() extends RType {
+    val uop = SingleDecoding(M"0000001----------001-----0110011")
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = (unsigned(signed(rs1, width=32) * signed(rs2, width=32), width=64) >> 32) & 0xffffffffL
+  }
+
+  case class MULHSU() extends RType {
+    val uop = SingleDecoding(M"0000001----------010-----0110011")
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = (unsigned(signed(rs1, width=32) * rs2, width=64) >> 32) & 0xffffffffL
+  }
+
+  case class MULHU() extends RType {
+    val uop = SingleDecoding(M"0000001----------011-----0110011")
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = ((unsigned(rs1, width=32) * unsigned(rs2, width=32)) >> 32) & 0xffffffffL
+  }
+
+
   case class ADDI() extends IType {
     val uop = SingleDecoding(M"-----------------000-----0010011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = rs1 + signed(imm, width=12)
@@ -189,7 +210,7 @@ object Vortex extends AreaRoot{
   case class JAL() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
     val uop = SingleDecoding(M"-------------------------1101111")
     val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
-    val IMM = registerOperand(IMM_L, MultiRange(12 to 31))
+    val IMM = registerOperand(IMM_L, MultiRange(21 to 30, 20 to 20, 12 to 19, 31 to 31))
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
       val pc = ctx.schedule.warpPCs(warpId).get
       val newPC = pc + signed(IMM.value, width=20) * 2
@@ -218,6 +239,58 @@ object Vortex extends AreaRoot{
       }
       ctx.schedule.warpPCs(warpId).update(newPC.toLong)
     }
+  }
+
+  abstract class BType extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
+    val RS1 = registerOperand(Vortex.RS1, MultiRange(15 to 19))
+    val RS2 = registerOperand(Vortex.RS2, MultiRange(20 to 24))
+    val IMM = registerOperand(IMM_I, MultiRange(8 to 11, 25 to 30, 7 to 7, 31 to 31))
+    def branchOp(rs1:BigInt, rs2:BigInt) : Boolean
+    override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
+      val pc = ctx.schedule.warpPCs(warpId).get
+      val offset = signed(IMM.value, width=12) * 2
+      val newPC = pc + offset
+      assert(newPC % 4 == 0, "branch offset must be aligned to 4")
+      val threadMasks = ctx.schedule.activeThreads(warpId).map(_.get)
+      val enables = (0 until ctx.gp.threadNumPerWarp).collect{
+        case i if threadMasks(i) => {
+          val rs1Value = ctx.regfile.read(warpId)(i)(RS1.addr)
+          val rs2Value = ctx.regfile.read(warpId)(i)(RS2.addr)
+          branchOp(rs1Value, rs2Value)
+        }
+      }
+      assert(enables.forall(_ == enables.head))
+      if(enables.head) {
+        ctx.schedule.warpPCs(warpId).update(newPC.toLong)
+      }
+    }
+  }
+
+  case class BEQ() extends BType {
+    val uop = SingleDecoding(M"-----------------000-----1100011")
+    override def branchOp(rs1: BigInt, rs2: BigInt): Boolean = rs1 == rs2
+  }
+
+  case class BNE() extends BType {
+    val uop = SingleDecoding(M"-----------------001-----1100011")
+    override def branchOp(rs1: BigInt, rs2: BigInt): Boolean = rs1 != rs2
+  }
+
+  case class BLT() extends BType {
+    val uop = SingleDecoding(M"-----------------100-----1100011")
+    override def branchOp(rs1: BigInt, rs2: BigInt): Boolean = signed(rs1) < signed(rs2)
+  }
+  case class BLTU() extends BType {
+    val uop = SingleDecoding(M"-----------------110-----1100011")
+    override def branchOp(rs1: BigInt, rs2: BigInt): Boolean = rs1 < rs2
+  }
+  case class BGE() extends BType {
+    val uop = SingleDecoding(M"-----------------101-----1100011")
+    override def branchOp(rs1: BigInt, rs2: BigInt): Boolean = signed(rs1) >= signed(rs2)
+  }
+  case class BGEU() extends BType {
+    val uop = SingleDecoding(M"-----------------111-----1100011")
+    override def branchOp(rs1: BigInt, rs2: BigInt): Boolean = rs1 >= rs2
   }
 
   abstract class Load() extends VortexInstr with ThreadIndependentInstructionModel[VortexSimContext]{
@@ -352,7 +425,7 @@ object Vortex extends AreaRoot{
 
   case class TMC() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] with WarpCtrlInstr {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
-    val uop = SingleDecoding(M"0001000----------000-----0000000") //TODO: TMC uop
+    val uop = SingleDecoding(M"0000000----------100-----0001011") //TODO: TMC uop
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
       val schedule = ctx.schedule
       val oldTMasks = schedule.activeThreads(warpId).map(_.get)
@@ -370,7 +443,7 @@ object Vortex extends AreaRoot{
   case class WSPAWN() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] with WarpCtrlInstr {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
-    val uop = SingleDecoding(M"0001000----------000-----0000001")
+    val uop = SingleDecoding(M"0001000----------100-----0001011")
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = {
       val schedule = ctx.schedule
       val oldTMasks = schedule.activeThreads(warpId)

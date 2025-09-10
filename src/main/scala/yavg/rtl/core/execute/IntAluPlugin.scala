@@ -16,7 +16,8 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
   def tailNodes() = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, ADD,SUB,SLT, XOR,OR,AND, SLL, SRL, SRA, SLTU, LUI = newElement()
+    val NONE, ADD,SUB,SLT, XOR,OR,AND, SLL, SRL, SRA, SLTU, LUI,
+      MUL, MULH, MULHSU, MULHU = newElement()
   }
 
 
@@ -39,6 +40,11 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     add(Vortex.XOR()).decode(intOp -> OPType.XOR, isImm -> False)
     add(Vortex.OR()).decode(intOp -> OPType.OR, isImm -> False)
     add(Vortex.AND()).decode(intOp -> OPType.AND, isImm -> False)
+
+    add(Vortex.MUL()).decode(intOp -> OPType.MUL, isImm -> False)
+    add(Vortex.MULH()).decode(intOp -> OPType.MULH, isImm -> False)
+    add(Vortex.MULHSU()).decode(intOp -> OPType.MULHSU, isImm -> False)
+    add(Vortex.MULHU()).decode(intOp -> OPType.MULHU, isImm -> False)
 
 
     add(Vortex.ADDI()).decode(intOp -> OPType.ADD, isImm -> True)
@@ -124,6 +130,19 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
           is(OPType.LUI){
             this(RD.value, i) := this(RS2Value, i)
           }
+          is(OPType.MUL){
+            this(RD.value, i) := (this(RS1.value, i).asSInt * this(RS2Value, i).asSInt).asBits.resized
+          }
+          is(OPType.MULH){
+            this(RD.value, i) := (this(RS1.value, i).asSInt * this(RS2Value, i).asSInt)(63 downto 32).asBits
+          }
+          is(OPType.MULHSU){
+            this(RD.value, i) := (this(RS1.value, i).asSInt * this(RS2Value, i).asUInt.intoSInt)(63 downto 32).asBits
+          }
+          is(OPType.MULHU){
+            this(RD.value, i) := (this(RS1.value, i).asUInt * this(RS2Value, i).asUInt)(63 downto 32).asBits
+          }
+
           default{
             this(RD.value, i).assignDontCare()
           }

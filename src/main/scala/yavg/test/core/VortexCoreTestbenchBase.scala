@@ -56,13 +56,13 @@ abstract class VortexCoreTestbenchBase(coreGen: =>VortexCore, golden: CoreSimula
         simSuccess()
       }
 
+      busyMonitor.join()
+
       onSimEnd{
         scribe.info("start check")
         golden.ctx.schedule.check()
         golden.ctx.regfile.check()
       }
-
-      busyMonitor.join()
     }
     oldLogger.get.replace()
   }

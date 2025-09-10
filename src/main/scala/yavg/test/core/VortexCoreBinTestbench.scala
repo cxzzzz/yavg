@@ -37,8 +37,8 @@ class VortexCoreBinTestbench(coreGen: =>VortexCore, golden: CoreSimulator[Vortex
 
 object VortexCoreBinTestBench extends App {
   val gp = GlobalParam()
-  scribe.Logger.root.withMinimumLevel(Level.Trace).replace()
+  scribe.Logger.root.withMinimumLevel(Level.Info).replace()
   val tb = new VortexCoreBinTestbench(new VortexCore(gp), new CoreSimulator[VortexSimContext](gp, new VortexSimContext(gp), (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context)))
   tb.reset().initFromBin("/home/cxzzzz/Programming/compiler/rvcc/rvcc/firmware.bin", 0)
-  tb.run(100000)
+  tb.run(1000000)
 }

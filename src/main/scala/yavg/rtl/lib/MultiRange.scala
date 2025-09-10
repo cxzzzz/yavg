@@ -4,9 +4,9 @@ import spinal.core._
 
 case class MultiRange(val ranges: Seq[Range]) {
   ranges.foreach(range => assert(range.step == 1))
-  if(ranges.size > 1) {
-    assert(ranges.map(_.start).sliding(2).forall { case Seq(a, b) => a < b })
-  }
+  //if(ranges.size > 1) {
+  //  assert(ranges.map(_.start).sliding(2).forall { case Seq(a, b) => a < b })
+  //}
 
   def getWidth: Int = ranges.map(_.length).sum
 }

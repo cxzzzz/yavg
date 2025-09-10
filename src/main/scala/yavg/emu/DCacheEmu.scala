@@ -17,7 +17,7 @@ class DCacheEmu {
     this
   }
 
-  var defaultValueMap: Long=>Int = _.toInt & 0xff
+  val defaultValueMap: Long=>Int = _.toInt & 0xff
 
   def read(addr:Long , byte:Int, checkAlign:Boolean = true):BigInt = {
     if(checkAlign) assert(addr % byte == 0)
@@ -29,10 +29,15 @@ class DCacheEmu {
   }
 
   def write(addr:Long , byte:Int, data:BigInt, strb: BigInt = -1, checkAlign:Boolean = true):Unit = {
+    assert(data >= 0)
     if(checkAlign) assert(addr % byte == 0)
     for(i <- 0 until byte){
       if(strb < 0 || ((strb >> i) & 1) != 0){
-        mem(addr + i) = (data >> (i * 8)).toInt & 0xff
+        val value = (data >> (i * 8)).toInt & 0xff
+        mem(addr + i) = value
+        if(addr+i==0xfe000000L){
+          print(value.toChar)
+        }
       }
     }
   }
@@ -42,7 +47,7 @@ class DCacheEmu {
     val binData = new Array[Byte](bin.available())
     bin.read(binData)
     for(i <- 0 until binData.size){
-      mem(addr + i) = binData(i)
+      mem(addr + i) = binData(i) & 0xff
     }
   }
 

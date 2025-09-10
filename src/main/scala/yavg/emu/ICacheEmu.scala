@@ -10,6 +10,7 @@ import yavg.sim.SimContext
 
 import java.util.concurrent.LinkedBlockingQueue
 import scala.collection.mutable
+import scala.collection.Seq
 
 class ICacheEmu(instrWidth:Int){
   val mem = new mutable.LinkedHashMap[Long, Instruction]()
@@ -25,6 +26,7 @@ class ICacheEmu(instrWidth:Int){
     this
   }
 
+  def getInstr(addr:Long): Instruction = if(mem.contains(addr) || defaultInstr.isEmpty) mem(addr) else defaultInstr.get
 
   var defaultInstr:Option[Instruction] = None
   def setDefaultInstr(instr:Instruction): this.type = {
@@ -39,7 +41,32 @@ class ICacheEmu(instrWidth:Int){
     this
   }
 
-  def getInstr(addr:Long): Instruction = if(mem.contains(addr) || defaultInstr.isEmpty) mem(addr) else defaultInstr.get
+  def initFromBin(binFile: String, addr:Long , supportedInstrs:Seq[Instruction]) = {
+    val bin = new java.io.FileInputStream(binFile)
+    val buf = new Array[Byte](instrWidth/8)
+    var curAddr: Long = addr
+    while(bin.available() > 0){
+      bin.read(buf)
+      // buf to BigInt
+      var data = BigInt(0)
+      for(i <- buf.indices) {
+        data = data | (BigInt(buf(i) & 0xff) << (i * 8))
+      }
+
+      val decodedInstrs =  supportedInstrs.map(_.decode(data)).filter(_.nonEmpty)
+      decodedInstrs.size match {
+        case 0 =>
+          this.logger.warn(s"ICacheEmu: can not decode instr at addr=0x${curAddr.toHexString}, value=0x${data.toString(16)}")
+        case 1 => {
+          this.logger.trace(s"ICacheEmu: decode instr at addr=0x${curAddr.toHexString}, instr=${decodedInstrs.head.get}")
+          addInstrs(Seq(decodedInstrs.head.get), curAddr)
+        }
+        case _ => throw new Exception(s"ICacheEmu: multiple instr decoded at addr=0x${curAddr.toHexString}")
+      }
+      curAddr = curAddr + instrWidth/8
+    }
+  }
+
 
   def doSim(iCacheIf:MemBusIf)(implicit cd: ClockDomain) : Seq[SimThread] = {
     val reqQueue = new LinkedBlockingQueue[Tuple2[Long, BigInt]]()

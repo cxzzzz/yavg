@@ -8,6 +8,8 @@ import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.{Await, Future}
 import scala.util.control.Breaks.{break, breakable}
 
+import scribe._
+
 object WarpSimulator {
   val lock =  new AnyRef
 }
@@ -17,6 +19,7 @@ class WarpSimulator[SCTX <: BasicSimContext](val warpId:Int, val ctx: SCTX) {
   def tick(): Unit = {
     val pc = ctx.schedule.warpPCs(warpId).get
     val instr = ctx.iCache.getInstr(pc).asInstanceOf[InstructionModel[SCTX]]
+    //println(s"warp $warpId @0x${pc.toHexString}: ${instr}")
     instr.sim(warpId)(ctx)
     ctx.schedule.tick()
   }

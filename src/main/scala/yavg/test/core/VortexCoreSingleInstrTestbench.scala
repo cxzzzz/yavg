@@ -35,10 +35,11 @@ class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulato
               JOIN().RS1(4) :: Nil))
         }
       }
+      case instr: BType => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr).IMM(8), InstrRandomizer.sample(ORI()))))
       case _: JAL | _: JALR  => {
         val jImm = instr match {
-          case instr: JAL => Gen.choose(0 , (1 << 19) - 1).retryUntil(_ % 2 == 0).sample.get // TODO: only support imm > 0
-          case instr: JALR => Gen.choose(0 , (1 << 12) - 1).retryUntil(_ % 4 == 0).sample.get // TODO: only support imm > 0
+          case instr: JAL => Gen.choose(1024, (1 << 19) - 1).retryUntil(_ % 2 == 0).sample.get // TODO: only support imm > instr num * 4, to avoid dead loop
+          case instr: JALR => Gen.choose(1024 , (1 << 12) - 1).retryUntil(_ % 4 == 0).sample.get // TODO: only support imm > instr num * 4, to avoid dead loop
         }
         val jInstr = instr match {
           case instr: JAL => InstrRandomizer.sample(JAL()).IMM(jImm)
