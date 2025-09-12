@@ -81,6 +81,14 @@ class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulato
         Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(ADDI().RD(rs1Addr).RS1(0).IMM(rs1Value), InstrRandomizer.sample(instr).RS1(rs1Addr).IMM(immValue),
           InstrRandomizer.sample(loadInstr).RS1(rs1Addr).IMM(immValue))))
       }
+      case _: CSRRC | _: CSRRS => {
+        val csrAddr = Gen.oneOf(Seq(0xCC0, 0xCC1, 0xF14)).sample.get
+        val ninstr = instr match {
+          case instr: CSRRC => InstrRandomizer.sample(CSRRC()).IMM(csrAddr).RS1(0)
+          case instr: CSRRS => InstrRandomizer.sample(CSRRS()).IMM(csrAddr).RS1(0)
+        }
+        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() :+ ninstr))
+      }
       case instr => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr))))
     }
   }

@@ -241,6 +241,44 @@ object Vortex extends AreaRoot{
     }
   }
 
+  //case class CSRRW() extends IType with ThreadIndependentInstructionModel[VortexSimContext] {
+  //  val uop = SingleDecoding(M"-----------------001-----1110011")
+  //  override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
+  //  override def threadSim(warpId:Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
+  //    throw new NotImplementedError("CSRRW is not implemented")
+  //  }
+  //}
+
+  case class CSRRS() extends IType with ThreadIndependentInstructionModel[VortexSimContext] {
+    val uop = SingleDecoding(M"-----------------010-----1110011")
+    override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
+    override def threadSim(warpId:Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
+      assert(RS1.addr == 0, "csrrs only support rs=0")
+      var rdValue = 0
+      IMM.value.toInt match {
+        case 0xCC0 => rdValue =  threadId
+        case 0xCC1 => rdValue =  warpId
+        case 0xF14 => rdValue =  warpId * ctx.gp.threadNumPerWarp + threadId
+      }
+      ctx.regfile.write(warpId)(threadId)(RD.addr, rdValue)
+    }
+  }
+
+  case class CSRRC() extends IType with ThreadIndependentInstructionModel[VortexSimContext] {
+    val uop = SingleDecoding(M"-----------------011-----1110011")
+    override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
+    override def threadSim(warpId:Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
+      assert(RS1.addr == 0, "csrrs only support rs=0")
+      var rdValue = 0
+      IMM.value.toInt match {
+        case 0xCC0 => rdValue =  threadId
+        case 0xCC1 => rdValue =  warpId
+        case 0xF14 => rdValue =  warpId * ctx.gp.threadNumPerWarp + threadId
+      }
+      ctx.regfile.write(warpId)(threadId)(RD.addr, rdValue)
+    }
+  }
+
   abstract class BType extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
     val RS1 = registerOperand(Vortex.RS1, MultiRange(15 to 19))
     val RS2 = registerOperand(Vortex.RS2, MultiRange(20 to 24))
