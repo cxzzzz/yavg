@@ -233,7 +233,7 @@ object Vortex extends AreaRoot{
       val threadMasks = ctx.schedule.activeThreads(warpId).map(_.get)
       val lastActiveThreadIndex = getLastActiveThreadIndex(threadMasks)
       val newPC = ctx.regfile.read(warpId)(lastActiveThreadIndex)(RS1.addr) + signed(IMM.value, width=12)
-      assert(newPC % ctx.gp.instrByte == 0)
+      assert(newPC % ctx.gp.instrByte == 0, f"jalr target address ${newPC} must be aligned to instruction byte")
       for (threadId <- 0 until threadMasks.length) {
         if(threadMasks(threadId)) ctx.regfile.write(warpId)(threadId)(RD.addr, pc + 4)
       }
@@ -498,6 +498,9 @@ object Vortex extends AreaRoot{
               if (i < newActiveWarpNum) {
                 schedule.activeWarps(i).update(i < newActiveWarpNum)
                 schedule.warpPCs(i).update(newPC)
+                for(j <- 0 until ctx.gp.threadNumPerWarp){
+                  schedule.activeThreads(i)(j).update(j == 0)
+                }
               } else {
                 schedule.activeWarps(i).update(false)
               }

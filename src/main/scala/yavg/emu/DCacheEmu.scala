@@ -25,12 +25,14 @@ class DCacheEmu {
     for(i <- byte-1 to 0 by -1) {
       data = (data << 8) + mem.getOrElse[Int](addr + i, defaultValueMap(addr + i))
     }
+    scribe.debug(s"read dcache: addr=0x${addr.toHexString}, byte=${byte}, data=0x${data.toString(16)}")
     data
   }
 
   def write(addr:Long , byte:Int, data:BigInt, strb: BigInt = -1, checkAlign:Boolean = true):Unit = {
     assert(data >= 0)
     if(checkAlign) assert(addr % byte == 0)
+    scribe.debug(s"write dcache: addr=0x${addr.toHexString}, byte=${byte}, data=0x${data.toString(16)}")
     for(i <- 0 until byte){
       if(strb < 0 || ((strb >> i) & 1) != 0){
         val value = (data >> (i * 8)).toInt & 0xff

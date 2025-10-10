@@ -65,6 +65,7 @@ class WarpCtrlPlugin (gp:GlobalParam) extends ExecutePlugin  {
           pre.wspawnUwsNode.updateActiveWarps.setOne(i)(_ := newActiveWarpMask(i))
           when(newActiveWarpMask(i)) {
             pre.wspawnUwsNode.updateWarpPcs.setOne(i)(_ := newPC.resized)
+            pre.wspawnUwsNode.updateActiveThreads.setOne(i)(_ := 1)
           }
         }
       }

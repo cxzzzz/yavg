@@ -8,6 +8,7 @@ import yavg.isa.Vortex.{ADD, SUB, TMC}
 import scribe.message.LoggableMessage
 import scribe.modify.LogModifier
 import scribe.Level
+import spinal.sim.SimManagerContext
 import yavg.emu.ICacheEmu
 import yavg.isa.VortexSimContext
 import yavg.rtl.core.VortexCore
@@ -22,7 +23,11 @@ object SimLoggerModifier extends LogModifier {
   override def priority: Priority = Priority.High
 
   override def apply(record: LogRecord): Option[LogRecord] = {
-    val newMessages = LoggableMessage.string2Message(s"[$simTime]\t") +: record.messages
+    val newMessages =  if(SimManagerContext.current != null) {
+        LoggableMessage.string2Message(s"[$simTime]\t") +: record.messages
+      } else {
+        record.messages
+      }
     Some(record.copy(level = record.level, messages = newMessages))
   }
 

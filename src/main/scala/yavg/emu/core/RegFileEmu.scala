@@ -14,12 +14,14 @@ class RegFileEmu(warpNum:Int, threadNumPerWarp:Int, registerNum:Int, dataWidth:I
   }
 
   def read(warpId:Int)(threadId:Int)(addr:Int):BigInt = {
+    scribe.debug(s"read regfile, warpId=${warpId}, threadId=${threadId}, addr=${addr}, value=${mem(warpId)(threadId)(addr)}")
     val value = mem(warpId)(threadId)(addr)
     assert(value >= 0 && value < (BigInt(1) << dataWidth))
     value
   }
 
   def write(warpId:Int)(threadId:Int)(addr:Int, value:BigInt): Unit = {
+    scribe.debug(s"write regfile, warpId=${warpId}, threadId=${threadId}, addr=${addr}, value=${value}")
     assert(value < (BigInt(1) << dataWidth), s"value=${value} is out of range")
     assert(value >= 0, s"value=${value} is out of range")
     if(addr > 0) {
