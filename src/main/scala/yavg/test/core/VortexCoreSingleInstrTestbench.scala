@@ -3,20 +3,16 @@ package yavg.test.core
 import scribe.{Level, Logger}
 import yavg.GlobalParam
 import yavg.isa.Vortex._
-import yavg.isa.{Instruction, VortexSimContext}
+import yavg.isa.{Instruction, VortexCoreContext}
 import yavg.rtl.core.VortexCore
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.sim.{CoreSimulator, WarpSimulator}
 import yavg.test.lib.InstrRandomizer
 import org.scalacheck.Gen
 
+class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) extends CoreTestbench(hwGen, sim) {
 
-
-
-class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulator[VortexSimContext]) extends VortexCoreTestbenchBase(coreGen, golden) {
-
-  val supportedInstrs = compiledCore.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
-  val gp = golden.gp
+  val supportedInstrs = compiledHw.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
 
   def genTestInstrs(instr:Instruction): Map[Long, Seq[Instruction]] = {
     instr match {
@@ -110,14 +106,10 @@ class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulato
     val instrTypes = instrs.map(_.getClass)
     val testInstrs = if (instrs.isEmpty) this.supportedInstrs else this.supportedInstrs.filter(instr => instrTypes.contains(instr.getClass))
     for(instr <- testInstrs){
-      golden.reset()
-      iCache.reset()
-      iCache.setDefaultInstr(TMC().RS1(0))
+
       val testSeq = genTestInstrs(instr)
+      this.withInstrs(testSeq, TMC().RS1(0) )
       if(testSeq.nonEmpty){
-        for( (addr, instrs) <- testSeq) {
-          iCache.addInstrs(instrs, startAddr = addr)
-        }
         scribe.info(s"test instr: ${instr}")
         doSim(timeout, name = instr.getClass.getSimpleName)
       } else {
@@ -127,13 +119,15 @@ class VortexCoreSingleInstrTestBench(coreGen: =>VortexCore, golden: CoreSimulato
   }
 }
 
-object VortexCoreSingleInstrTestBench extends App {
+object VortexCoreSingleInstrTestbench extends App {
   val gp = GlobalParam()
-  scribe.Logger.root.withMinimumLevel(Level.Trace).replace()
-  val tb = new VortexCoreSingleInstrTestBench(new VortexCore(gp), new CoreSimulator[VortexSimContext](gp, new VortexSimContext(gp), (warpId, context) => new WarpSimulator[VortexSimContext](warpId, context)))
+  scribe.Logger.root.withMinimumLevel(Level.Info).replace()
+  val tb = new VortexCoreSingleInstrTestbench(new VortexCore(gp), new CoreSimulator(new VortexCoreContext(gp)))
   //tb.run(50000)
+  //for(i <- 0 until 5) {
+  //  tb.run(10000, instrs = WSPAWN() :: Nil)
+  //}
   for(i <- 0 until 5) {
     tb.run(50000)
   }
-  //tb.run(10000, instrs = WSPAWN() :: Nil)
 }

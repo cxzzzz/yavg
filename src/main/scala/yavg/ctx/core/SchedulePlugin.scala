@@ -1,0 +1,74 @@
+package yavg.ctx.core
+
+import spinal.core.sim.simFailure
+import yavg.GlobalParam
+import yavg.ctx.StatefulContextPlugin
+import yavg.rtl.core.schedule.{ScheduleService, WarpStatusIf}
+
+import java.util.concurrent.locks.ReentrantLock
+import scala.collection.mutable
+
+class ObservableVar[T](initialValue: T) {
+  private var value: T = initialValue
+  private var listeners: List[T => Unit] = Nil
+
+  def addListener(listener: T => Unit): Unit = {
+    listeners = listener :: listeners
+  }
+
+  def update(newValue: T): Unit = this.synchronized {
+    if (value != newValue) {
+      value = newValue
+    }
+    listeners.foreach(_(value)) // 通知所有监听器
+  }
+
+  def get: T = this.synchronized {
+    value
+  }
+}
+
+class SchedulePlugin(gp:GlobalParam) extends StatefulContextPlugin {
+  val activeWarps = Seq.fill(gp.warpNum){new ObservableVar(false)}
+  val warpPCs = Seq.fill(gp.warpNum){new ObservableVar(0L)}
+  val activeThreads = Seq.fill(gp.warpNum){Seq.fill(gp.threadNumPerWarp){new ObservableVar(false)}}
+  private val isWarpPCsUpdated = mutable.Seq.fill(gp.warpNum){false}
+
+  for(warpId <- 0 until gp.warpNum){
+    warpPCs(warpId).addListener((pc:Long) => {
+      isWarpPCsUpdated(warpId) = true
+    })
+  }
+
+  private val lock = new ReentrantLock()
+  def enter():Unit = lock.lock()
+  def exit():Unit = lock.unlock()
+
+  def `yield`(): Unit = {
+    assert(lock.isLocked)
+    lock.unlock()
+    Thread.`yield`()
+    lock.lock()
+  }
+
+  override def reset(): Unit = {
+    activeWarps.foreach(_.update(false))
+    activeWarps(0).update(true)
+
+    activeThreads.foreach(_.foreach(_.update(false)))
+    activeThreads(0)(0).update(true)
+    warpPCs.foreach(_.update(0L))
+
+    for(warpId <- 0 until gp.warpNum){
+      isWarpPCsUpdated(warpId) = false
+    }
+  }
+
+
+  def tick(warpId:Int):Unit = {
+    if(!isWarpPCsUpdated(warpId)) {
+      warpPCs(warpId).update(warpPCs(warpId).get + gp.xlen / 8)
+    }
+    isWarpPCsUpdated(warpId) = false
+  }
+}

@@ -1,12 +1,17 @@
-package yavg.emu.core
+package yavg.ctx.core
 
 import yavg.GlobalParam
+import yavg.ctx.StatefulContextPlugin
 
 import scala.collection.mutable
 
-class SimtStackEmu[T](gp:GlobalParam) {
+class SimtStackPlugin[T](gp:GlobalParam) extends StatefulContextPlugin{
   val stacks = Array.fill(gp.threadNumPerWarp){
     new mutable.Stack[T]()
+  }
+
+  def reset(): Unit = {
+    stacks.foreach(_.clear())
   }
 
   def getPushPtr(warpId:Int):Int = stacks(warpId).size

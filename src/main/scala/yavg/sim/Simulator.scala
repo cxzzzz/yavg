@@ -1,69 +1,64 @@
 package yavg.sim
 
 import yavg.GlobalParam
-import yavg.isa.{Instruction, InstructionModel, Vortex, VortexSimContext}
-import yavg.sim.WarpSimulator.lock
+import yavg.isa.{Instruction, InstructionModel, Vortex}
+import yavg.ctx.{Context, ICachePlugin}
 
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.concurrent.{Await, Future}
+import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.util.control.Breaks.{break, breakable}
 import scribe._
+import yavg.ctx.core.SchedulePlugin
 
-import scribe._
+import java.util.concurrent.Executors
 
-object WarpSimulator {
-  val lock =  new AnyRef
-}
+class WarpSimulator(val warpId:Int, val ctx: Context) {
 
-class WarpSimulator[SCTX <: BasicSimContext](val warpId:Int, val ctx: SCTX) {
+  val sch = ctx.host[SchedulePlugin]
+  val icache = ctx.host[ICachePlugin]
 
   def tick(): Unit = {
-    val pc = ctx.schedule.warpPCs(warpId).get
-    val instr = ctx.iCache.getInstr(pc).asInstanceOf[InstructionModel[SCTX]]
+    val pc = sch.warpPCs(warpId).get
+    val instr = icache.getInstr(pc).asInstanceOf[InstructionModel]
 
     scribe.debug(s"warp $warpId @0x${pc.toHexString}: ${instr}")
 
     //println(s"warp $warpId @0x${pc.toHexString}: ${instr}")
     instr.sim(warpId)(ctx)
-    ctx.schedule.tick()
+    sch.tick(warpId)
   }
 
-  def run:Future[Unit] = Future{
+  def run() = {
     breakable {
       while (true) {
-        lock.synchronized {
-          val warpActives = ctx.schedule.activeWarps.map(_.get)
-          val warpActive = warpActives(warpId)
-          if (warpActive) {
-            tick()
-          } else {
-            val active = warpActives.reduce(_ | _)
-            if (!active) break()
-          }
-        }
+        sch.enter()
+        val warpActives = sch.activeWarps.map(_.get)
+        if(warpActives(warpId)) tick()
+        sch.exit()
+        if(!warpActives.exists(_ == true)) break()
       }
     }
   }
 }
 
-class CoreSimulator[SCTX <: BasicSimContext](val gp:GlobalParam, val ctx: SCTX, val warpSimulatorGen: (Int, SCTX) => WarpSimulator[SCTX]) {
+class CoreSimulator(val ctx: Context) {
+  val gp = ctx.host[GlobalParam]
   val warps = for(warpId <- 0 until gp.warpNum) yield {
-    warpSimulatorGen(warpId, ctx)
+    new WarpSimulator(warpId, ctx)
   }
-
-  var startupPC:Long = 0
-
-  def setStartupPC(pc:Long):this.type = {
-    startupPC = pc
-    this
-  }
+  println(warps)
 
   def reset():Unit = {
     ctx.reset()
   }
 
-  def run() = {
-    ctx.schedule.warpPCs.foreach(_.update(startupPC))
-    Await.result(Future.sequence(warps.map(_.run)), scala.concurrent.duration.Duration.Inf)
+  def run(pc:Long) = {
+    val sch = ctx.host[SchedulePlugin]
+    sch.warpPCs.foreach(_.update(pc))
+
+    val threadPool = Executors.newFixedThreadPool(gp.warpNum)
+    val ec = ExecutionContext.fromExecutor(threadPool)
+    Await.result(Future.sequence(warps.map(warp=>Future{warp.run()}(ec))), scala.concurrent.duration.Duration.Inf)
+    threadPool.shutdown()
   }
 }

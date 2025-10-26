@@ -1,9 +1,8 @@
 package yavg.isa
 
+import scribe.AnyLogging
 import spinal.core._
 import spinal.lib.logic.Masked
-import spinal.lib.misc.pipeline.Payload
-import yavg.GlobalParam
 import yavg.rtl.lib.MultiRange
 
 import collection.mutable
@@ -79,10 +78,10 @@ class ImmOperandWrapper[IT <: Instruction](operand: ImmOperand, bitRange:MultiRa
   }
 }
 
-
 trait Instruction {
   val uop: SingleDecoding
   val operands = mutable.ArrayBuffer[OperandWrapper[_, _]]()
+  val width: Int
 
   def registerOperand(operand: RegOperand, bitRange:MultiRange): RegOperandWrapper[this.type] = {
     val wrapper = new RegOperandWrapper[this.type](operand, bitRange)(this)
@@ -119,6 +118,34 @@ trait Instruction {
     } else {
       None
     }
+  }
+}
+
+object Instruction {
+  def decode(data: Array[Byte], suppoortedInstrs:Seq[Instruction]): Map[Long, Instruction] = {
+    assert( suppoortedInstrs.map(_.width).distinct.length == 1, s"Instruction width must be the same" )
+    assert( suppoortedInstrs.head.width%8 == 0, s"Instruction width must be aligned to byte" )
+    val instrByte = suppoortedInstrs.head.width/8
+    val decodedInstrs = mutable.Map[Long, Instruction]()
+    var curAddr: Long = 0
+    for(i <- 0 until data.length/instrByte) {
+      var encodedInstr = BigInt(0)
+      for(j <- 0 until instrByte) {
+        encodedInstr = encodedInstr | (BigInt(data(i*instrByte+j) & 0xff) << (j * 8))
+      }
+      val instrs = suppoortedInstrs.map(_.decode(encodedInstr)).filter(_.nonEmpty)
+      instrs.size match {
+        case 0 =>
+          this.logger.warn(s"ICacheEmu: can not decode instr at addr=0x${curAddr.toHexString}, value=0x${encodedInstr.toString(16)}")
+        case 1 => {
+          this.logger.trace(s"ICacheEmu: decode instr at addr=0x${curAddr.toHexString}, instr=${instrs.head.get}")
+          decodedInstrs(curAddr) = instrs.head.get
+        }
+        case _ => throw new Exception(s"ICacheEmu: multiple instr decoded at addr=0x${curAddr.toHexString}")
+      }
+      curAddr = curAddr + instrByte
+    }
+    decodedInstrs.toMap
   }
 }
 
