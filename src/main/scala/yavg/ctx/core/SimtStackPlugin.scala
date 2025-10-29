@@ -6,13 +6,17 @@ import yavg.ctx.StatefulContextPlugin
 import scala.collection.mutable
 
 class SimtStackPlugin[T](gp:GlobalParam) extends StatefulContextPlugin{
-  val stacks = Array.fill(gp.threadNumPerWarp){
+  private val stacks = Array.fill(gp.threadNumPerWarp){
     new mutable.Stack[T]()
   }
 
   def reset(): Unit = {
     stacks.foreach(_.clear())
   }
+
+  def length(warpId:Int) = stacks(warpId).size
+
+  def head(warpId:Int): T = stacks(warpId).head
 
   def getPushPtr(warpId:Int):Int = stacks(warpId).size
 

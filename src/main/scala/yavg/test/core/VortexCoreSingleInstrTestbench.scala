@@ -25,10 +25,10 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
         case _: SPLIT | _: JOIN => {
           Map( 0L ->
             (ORI().RS1(0).IMM((1L << gp.threadNumPerWarp)-1).RD(1) :: TMC().RS1(1) :: InstrRandomizer.sample(ORI()).RD(3) ::
-              InstrRandomizer.sample(SPLIT()).RS1(3).RD(4) :: JAL().RD(0).IMM(3*2) ::
+              InstrRandomizer.sample(SPLIT()).RS1(3) :: JAL().RD(0).IMM(3*2) ::
               XORI().RS1(0).RD(10).IMM(100) :: JAL().RD(0).IMM(2*2) ::
               ORI().RS1(0).RD(10).IMM(200) ::
-              JOIN().RS1(4) :: Nil))
+              JOIN() :: Nil))
         }
       }
       case instr: BType => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr).IMM(8), InstrRandomizer.sample(ORI()))))
@@ -106,11 +106,11 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
     val instrTypes = instrs.map(_.getClass)
     val testInstrs = if (instrs.isEmpty) this.supportedInstrs else this.supportedInstrs.filter(instr => instrTypes.contains(instr.getClass))
     for(instr <- testInstrs){
-
       val testSeq = genTestInstrs(instr)
       this.withInstrs(testSeq, TMC().RS1(0) )
       if(testSeq.nonEmpty){
         scribe.info(s"test instr: ${instr}")
+        scribe.info(s"test seq: ${testSeq}")
         doSim(timeout, name = instr.getClass.getSimpleName)
       } else {
         scribe.warn(s"skip test instr: ${instr}")
@@ -123,11 +123,10 @@ object VortexCoreSingleInstrTestbench extends App {
   val gp = GlobalParam()
   scribe.Logger.root.withMinimumLevel(Level.Info).replace()
   val tb = new VortexCoreSingleInstrTestbench(new VortexCore(gp), new CoreSimulator(new VortexCoreContext(gp)))
-  //tb.run(50000)
-  //for(i <- 0 until 5) {
-  //  tb.run(10000, instrs = WSPAWN() :: Nil)
-  //}
-  for(i <- 0 until 5) {
-    tb.run(50000)
+  for(i <- 0 until 20) {
+    tb.run(100000, instrs = SPLIT() :: Nil)
   }
+  //for(i <- 0 until 5) {
+  //  tb.run(50000)
+  //}
 }

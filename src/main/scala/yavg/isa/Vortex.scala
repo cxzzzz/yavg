@@ -17,7 +17,7 @@ import yavg.ctx.core.{RegFilePlugin, SchedulePlugin, SimtStackPlugin}
 //  val ipdomStack: SimtStackEmu[IPDOMItem]
 //}
 
-case class IPDOMItem(nextPC:Long, nextThreadMask:Seq[Boolean], isLast: Boolean)
+case class IPDOMItem(nextPC:Long, nextThreadMask:Seq[Boolean], isLast: Boolean, cnt:Int)
 
 class VortexCoreContext(val gp:GlobalParam) extends Context {
   host.services.addOne(gp)
@@ -562,7 +562,6 @@ object Vortex extends AreaRoot{
   val SPLIT_IS_NEG = ImmOperand(1)
   case class SPLIT() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
-    val RD = registerOperand(Vortex.RD,  MultiRange(7 to 11))
     val IS_NEG = registerOperand(SPLIT_IS_NEG, MultiRange(20 to 20))
     val uop = SingleDecoding(M"0000000----------000-----0001011")
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
@@ -581,25 +580,24 @@ object Vortex extends AreaRoot{
       val elseMasks = conds.lazyZip(oldThreadMasks).map(!_ && _)
 
       val isDvg = thenMasks.exists(x=>x) && elseMasks.exists(x=>x)
-      val pushPtr = ipdomStack.getPushPtr(warpId)
-      for(i <- 0 until gp.threadNumPerWarp if oldThreadMasks(i)){
-        reg.write(warpId)(i)(RD.addr, pushPtr)
-      }
       val nextPC = sch.warpPCs(warpId).get + gp.instrByte
       if(isDvg){
         ipdomStack.push(warpId,
           IPDOMItem(nextPC = nextPC + gp.instrByte,
-            nextThreadMask = elseMasks, isLast = false))
+            nextThreadMask = elseMasks, isLast = false, cnt = 0))
         sch.warpPCs(warpId).update(nextPC)
         sch.activeThreads(warpId).lazyZip(thenMasks).foreach(_.update(_))
       }else {
+        if(ipdomStack.length(warpId) > 0){
+          val item = ipdomStack.pop(warpId)
+          ipdomStack.push(warpId, item.copy(cnt = item.cnt + 1))
+        }
         sch.warpPCs(warpId).update(if (thenMasks.exists(x => x)) nextPC else nextPC + gp.instrByte)
       }
     }
   }
 
   case class JOIN() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
-    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val uop = SingleDecoding(M"0000000----------001-----0001011")
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       import ctx._
@@ -610,17 +608,22 @@ object Vortex extends AreaRoot{
       val popPtr = ipdomStack.getPopPtr(warpId)
 
       val oldThreadMasks = sch.activeThreads(warpId).map(_.get)
-      val rs1Value = reg.read(warpId)(getLastActiveThreadIndex(oldThreadMasks))(RS1.addr)
-      val isDvg = popPtr == rs1Value
-      if(isDvg){
-        val item = ipdomStack.pop(warpId)
-        if(!item.isLast){
-          ipdomStack.push(warpId, IPDOMItem( nextPC = sch.warpPCs(warpId).get,
-            nextThreadMask = item.nextThreadMask.lazyZip(oldThreadMasks).map(_ || _) , isLast = true))
+      if(ipdomStack.length(warpId) > 0){
+        if(ipdomStack.head(warpId).cnt == 0) { //is dvg
+          val item = ipdomStack.pop(warpId)
+          if(!item.isLast){
+            ipdomStack.push(warpId, IPDOMItem( nextPC = sch.warpPCs(warpId).get,
+              nextThreadMask = item.nextThreadMask.lazyZip(oldThreadMasks).map(_ || _) , isLast = true, cnt = 0))
+          }
+          sch.warpPCs(warpId).update(item.nextPC)
+          sch.activeThreads(warpId).lazyZip(item.nextThreadMask).foreach(_.update(_))
+        } else { // is not dvg
+          val item = ipdomStack.pop(warpId)
+          ipdomStack.push(warpId, item.copy(cnt = item.cnt - 1))
         }
-        sch.warpPCs(warpId).update(item.nextPC)
-        sch.activeThreads(warpId).lazyZip(item.nextThreadMask).foreach(_.update(_))
-      } // else do nothing
+      } else { // stack is empty , do nothing
+        //
+      }
     }
   }
   /*

@@ -4,7 +4,7 @@ import scribe.{LogRecord, Priority}
 import spinal.core.sim._
 import yavg.GlobalParam
 import yavg.rtl.core._
-import yavg.isa.Vortex.{ADD, ADDI, ORI, SUB, TMC, WSPAWN}
+import yavg.isa.Vortex.{ADD, ADDI, JAL, JOIN, ORI, SPLIT, SUB, TMC, WSPAWN, XORI}
 import scribe.message.LoggableMessage
 import scribe.modify.LogModifier
 import scribe._
@@ -183,6 +183,7 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
         val busyMonitor = fork {
           cd.waitSamplingWhere(dut.host[BusyService].getBusy.toBoolean)
           cd.waitSamplingWhere(!dut.host[BusyService].getBusy.toBoolean)
+          cd.waitActiveEdge(5)
           simSuccess()
         }
 
@@ -231,6 +232,7 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
           }
         }
 
+
         busyMonitor.join()
 
         scribe.Logger.resetRoot()
@@ -248,13 +250,19 @@ object CoreTestbench extends App {
     //    SUB().RS1(10).RS2(10).RD(5) ,
     //    TMC().RS1(5) )
     //)
-    Map( 0L -> Seq(
-        ADDI().RS1(0).IMM(142).RD(1),
-        ADDI().RS1(0).IMM(24).RD(2),
-        WSPAWN().RS1(1).RS2(2),
-        ORI().RS1(24).IMM(813).RD(26),
-        TMC().RS1(0)
+    Map(0L -> Seq(
+      ORI().RS1(0).RD(1).IMM(15),
+      TMC().RS1(1),
+      ORI().RS1(29).RD(3).IMM(2336),
+      SPLIT().RS1(3).IS_NEG(0),
+      JAL().RD(0).IMM(6),
+      XORI().RS1(0).RD(10).IMM(100),
+      JAL().RD(0).IMM(4),
+      ORI().RS1(0).RD(10).IMM(200),
+      JOIN(),
+      TMC().RS1(0)
     ))
   )
+
   tb.doSim()
 }

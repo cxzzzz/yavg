@@ -102,7 +102,7 @@ trait Instruction {
 
   def encode(): BigInt = {
     (Seq(uop.key.value) ++ operands.map(_.encode)).combinations(2).foreach{values => assert((values(0) & values(1)) == 0)}
-    uop.key.value | operands.map(_.encode).reduce(_ | _)
+    uop.key.value | operands.map(_.encode).foldLeft(BigInt(0))(_ | _)
   }
 
   override def clone(): this.type = {
