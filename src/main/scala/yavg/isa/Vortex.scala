@@ -571,11 +571,11 @@ object Vortex extends AreaRoot{
       val ipdomStack = ctx.host[SimtStackPlugin[IPDOMItem]]
 
       val oldThreadMasks = sch.activeThreads(warpId).map(_.get)
-      val lastActiveThreadIndex = getLastActiveThreadIndex(oldThreadMasks)
-      val cond = reg.read(warpId)(lastActiveThreadIndex)(RS1.addr)
+
       val conds = for(i <- 0 until gp.threadNumPerWarp) yield {
-        (IS_NEG.value != 0) ^ (((cond >> i) & 1) == 1)
+        (IS_NEG.value != 0) ^ ((reg.read(warpId)(i)(RS1.addr) & 1) == 1)
       }
+
       val thenMasks = conds.lazyZip(oldThreadMasks).map(_ && _)
       val elseMasks = conds.lazyZip(oldThreadMasks).map(!_ && _)
 

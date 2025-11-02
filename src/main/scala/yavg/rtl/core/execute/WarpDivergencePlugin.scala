@@ -85,12 +85,8 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
       }
       this(RD.strb).assignDontCare()
 
-      val lastActiveThreadId =  OHToUInt(OHMasking.last(this(gp.threadMask).asBools))
-      rs1Value := rs1Values(lastActiveThreadId)
-      //rs2Value := rs2Values(lastActiveThreadId)
-
       val notPred = this(Vortex.SPLIT().IS_NEG).asBool
-      val cond = rs1Value.asBools.map(_ ^ notPred).asBits().resize(gp.threadNumPerWarp)
+      val cond = rs1Values.map(_(0) ^ notPred).asBits
       val thenTMask = gp.threadMask & cond
       val elseTMask = gp.threadMask & ~cond
       val hasThen = thenTMask.orR
