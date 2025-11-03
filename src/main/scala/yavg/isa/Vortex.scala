@@ -559,10 +559,9 @@ object Vortex extends AreaRoot{
     }
   }
 
-  val SPLIT_IS_NEG = ImmOperand(1)
   case class SPLIT() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
-    val IS_NEG = registerOperand(SPLIT_IS_NEG, MultiRange(20 to 20))
+    val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
     val uop = SingleDecoding(M"0000000----------000-----0001011")
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
@@ -573,26 +572,33 @@ object Vortex extends AreaRoot{
       val oldThreadMasks = sch.activeThreads(warpId).map(_.get)
 
       val conds = for(i <- 0 until gp.threadNumPerWarp) yield {
-        (IS_NEG.value != 0) ^ ((reg.read(warpId)(i)(RS1.addr) & 1) == 1)
+         (reg.read(warpId)(i)(RS1.addr) & 1) == 1
       }
-
       val thenMasks = conds.lazyZip(oldThreadMasks).map(_ && _)
       val elseMasks = conds.lazyZip(oldThreadMasks).map(!_ && _)
 
+      val lastActiveThreadIndex = getLastActiveThreadIndex(oldThreadMasks)
       val isDvg = thenMasks.exists(x=>x) && elseMasks.exists(x=>x)
       val nextPC = sch.warpPCs(warpId).get + gp.instrByte
+      val elsePC = reg.read(warpId)(lastActiveThreadIndex)(RS2.addr).toLong
+      for(i <- 0 until gp.threadNumPerWarp){
+        if(oldThreadMasks(i)){
+          assert(reg.read(warpId)(i)(RS2.addr) == elsePC, "the branch's else target divaricated")
+        }
+      }
+
       if(isDvg){
         ipdomStack.push(warpId,
-          IPDOMItem(nextPC = nextPC + gp.instrByte,
+          IPDOMItem(nextPC = elsePC,
             nextThreadMask = elseMasks, isLast = false, cnt = 0))
         sch.warpPCs(warpId).update(nextPC)
         sch.activeThreads(warpId).lazyZip(thenMasks).foreach(_.update(_))
-      }else {
+      } else {
         if(ipdomStack.length(warpId) > 0){
           val item = ipdomStack.pop(warpId)
           ipdomStack.push(warpId, item.copy(cnt = item.cnt + 1))
         }
-        sch.warpPCs(warpId).update(if (thenMasks.exists(x => x)) nextPC else nextPC + gp.instrByte)
+        sch.warpPCs(warpId).update(if (thenMasks.exists(x => x)) nextPC else elsePC)
       }
     }
   }

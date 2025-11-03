@@ -254,7 +254,7 @@ object CoreTestbench extends App {
       ORI().RS1(0).RD(1).IMM(15),
       TMC().RS1(1),
       ORI().RS1(29).RD(3).IMM(2336),
-      SPLIT().RS1(3).IS_NEG(0),
+      SPLIT().RS1(3).RS2(28),
       JAL().RD(0).IMM(6),
       XORI().RS1(0).RD(10).IMM(100),
       JAL().RD(0).IMM(4),

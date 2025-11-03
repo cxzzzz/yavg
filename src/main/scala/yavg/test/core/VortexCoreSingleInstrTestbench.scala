@@ -10,6 +10,8 @@ import yavg.sim.{CoreSimulator, WarpSimulator}
 import yavg.test.lib.InstrRandomizer
 import org.scalacheck.Gen
 
+import scala.::
+
 class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) extends CoreTestbench(hwGen, sim) {
 
   val supportedInstrs = compiledHw.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
@@ -24,9 +26,17 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
         //TODO: direct case
         case _: SPLIT | _: JOIN => {
           Map( 0L ->
-            (ORI().RS1(0).IMM((1L << gp.threadNumPerWarp)-1).RD(1) :: TMC().RS1(1) :: InstrRandomizer.sample(ORI()).RD(3) ::
-              InstrRandomizer.sample(SPLIT()).RS1(3) :: JAL().RD(0).IMM(3*2) ::
-              XORI().RS1(0).RD(10).IMM(100) :: JAL().RD(0).IMM(2*2) ::
+            (ORI().RS1(0).IMM((1L << gp.threadNumPerWarp)-1).RD(1) ::
+              TMC().RS1(1) ::
+              CSRRS().RS1(0).IMM(0xCC0).RD(10)::
+              InstrRandomizer.sample(ORI()).RD(3)::
+              AND().RS1(3).RS2(10).RD(3)::
+              InstrRandomizer.sample(ORI()).RD(3)::
+              LUI().RD(4).IMM(0)::
+              ORI().RD(4).IMM(44)::
+              SPLIT().RS1(3).RS2(4) ::
+              XORI().RS1(0).RD(10).IMM(100) ::
+              JAL().RD(0).IMM(2*2) ::
               ORI().RS1(0).RD(10).IMM(200) ::
               JOIN() :: Nil))
         }

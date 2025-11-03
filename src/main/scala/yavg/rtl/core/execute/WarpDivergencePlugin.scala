@@ -5,7 +5,7 @@ import spinal.lib._
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
 import yavg.isa.Vortex
-import yavg.isa.Vortex.{RD, RS1}
+import yavg.isa.Vortex.{RD, RS1, RS2}
 import yavg.rtl.core.issue.IssueService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.lib.StreamStack
@@ -58,11 +58,12 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
 
     val newTMask = Payload(Bits(gp.warpNum bits))
 
-    val rs1Value, rs2Value = Payload(Bits(gp.xlen bits))
+    //val rs1Value, rs2Value = Payload(Bits(gp.xlen bits))
     val op = new opNode.Area {
 
       val rs1Values = Vec((0 until gp.threadNumPerWarp).map(this(RS1.value, _)))
-      //val rs2Values = Vec((0 until gp.threadNumPerWarp).map(this(RS2.value, _)))
+      val rs2Values = Vec((0 until gp.threadNumPerWarp).map(this(RS2.value, _)))
+      val lastActiveThreadId =  OHToUInt(OHMasking.last(this(gp.threadMask).asBools))
 
 
       val stackPush = cloneOf(ipdomStacks(0).io.push)
@@ -85,19 +86,23 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
       }
       this(RD.strb).assignDontCare()
 
-      val notPred = this(Vortex.SPLIT().IS_NEG).asBool
-      val cond = rs1Values.map(_(0) ^ notPred).asBits
+      val cond = rs1Values.map(_(0)).asBits
       val thenTMask = gp.threadMask & cond
       val elseTMask = gp.threadMask & ~cond
       val hasThen = thenTMask.orR
       val hasElse = elseTMask.orR
 
       val thenPC = this(gp.pc) + gp.instrByte
-      val elsePC = this(gp.pc) + gp.instrByte * 2
-
+      val elsePC = rs2Values(lastActiveThreadId).asUInt
 
       switch(this(pre.op)){
         is(OPType.SPLIT) {
+
+          for(i <- 0 until gp.threadNumPerWarp){
+            when(this.isFiring && gp.threadMask(i)){
+              assert(rs2Values(i).asUInt === elsePC, "the branch's else target divaricated")
+            }
+          }
 
           when(hasThen && hasElse) { // create a new item
             stackPush.valid := this.isFiring
