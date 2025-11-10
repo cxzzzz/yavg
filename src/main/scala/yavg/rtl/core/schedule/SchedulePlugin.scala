@@ -3,7 +3,7 @@ package yavg.rtl.core.schedule
 import spinal.core._
 import spinal.lib._
 import spinal.lib.misc.pipeline.Node
-import spinal.lib.misc.plugin.FiberPlugin
+import yavg.rtl.lib.FiberPlugin
 import yavg.GlobalParam
 import yavg.rtl.lib.MaskedExt._
 import yavg.rtl.lib.pipeline.TypedNode

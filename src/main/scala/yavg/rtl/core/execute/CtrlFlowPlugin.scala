@@ -6,8 +6,7 @@ import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
 import yavg.isa.Vortex
 import yavg.isa.Vortex.{IMM_I, IMM_SHIFTI, RD, RS1, RS2}
-import yavg.rtl.core.issue.{IssuePlugin, IssueService}
-import yavg.rtl.core.issue.regfile.WriteBackPayload
+import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 
 class CtrlFlowPlugin(gp:GlobalParam) extends ExecutePlugin{
@@ -32,7 +31,7 @@ class CtrlFlowPlugin(gp:GlobalParam) extends ExecutePlugin{
     add(Vortex.BGE()).decode(op -> OPType.BGE)
     add(Vortex.BGEU()).decode(op -> OPType.BGEU)
 
-    val wbNode = host[IssueService].addWriteBackNode(RD, 0)
+    val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
     val rwNode = host[ScheduleService].addResumeWarpNode()
 
     setup()

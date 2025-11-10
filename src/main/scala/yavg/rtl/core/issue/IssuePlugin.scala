@@ -1,8 +1,6 @@
 package yavg.rtl.core.issue
 
 import spinal.core._
-import spinal.core.fiber.Fiber
-import spinal.lib.{NoData, StreamArbiterFactory, StreamDemux}
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
@@ -17,7 +15,6 @@ import scala.collection.mutable
 import scala.tools.nsc.MainBench.theCompiler.build
 
 trait IssueService extends RegfileService with ScoreboardService with DispatchService{
-  def addWriteBackNode(rd: RegDstOperand, priority: Int): TypedNode[NoPayloadArea]
 }
 
 class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with IssueService with RegfileService {
@@ -25,6 +22,8 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   val scoreboards = for (i <- 0 until gp.warpNum) yield { new WarpScoreboardPlugin(gp.gpRegisterNum).setName(s"scoreboard_$i") }
   val regfiles =  for(i <- 0 until gp.warpNum) yield {new WarpRegfilePlugin(gp.gpRegisterNum, dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp).setName(s"regfile_$i")}
   val dispatch = new DispatchPlugin()
+
+  withPriority( (scoreboards.map(_.priority) ++ regfiles.map(_.priority) :+ dispatch.priority).max + 1 )
 
   addService(scoreboards)
   addService(regfiles)

@@ -1,14 +1,14 @@
 package yavg.test.core
 
 import scribe.{Level, Logger}
+import scribe.file._
 import yavg.GlobalParam
 import yavg.isa.Vortex._
 import yavg.isa.{Instruction, VortexCoreContext}
 import yavg.rtl.core.VortexCore
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.sim.{CoreSimulator, WarpSimulator}
-import yavg.test.lib.InstrRandomizer
-import org.scalacheck.Gen
+
 
 class CoreBinTestbench(hw: =>VortexCore, sim: CoreSimulator) extends CoreTestbench(hw, sim){
 
@@ -34,9 +34,10 @@ class CoreBinTestbench(hw: =>VortexCore, sim: CoreSimulator) extends CoreTestben
 
 object VortexCoreBinTestBench extends App {
   val gp = GlobalParam()
-  scribe.Logger.root.withMinimumLevel(Level.Info).replace()
+  //scribe.Logger.root.withMinimumLevel(Level.Trace).replace()
+  scribe.Logger.root.withMinimumLevel(Level.Info).withHandler(writer=new FileWriter("log.txt")).replace()
   val tb = new CoreBinTestbench(new VortexCore(gp), new CoreSimulator(new VortexCoreContext(gp)))
   //tb.withBinFile("/home/cxzzzz/Programming/compiler/rvcc/rvcc/firmware.bin", 0)
-  tb.withBinFile("/home/cxzzzz/Programming/compiler/yavg/build/output.bin", 0)
-  tb.run(1000000)
+  tb.withBinFile("/home/cxzzzz/Programming/compiler/yavg-runtime/build/output.bin", 0)
+  tb.run(1_000_000_000)
 }

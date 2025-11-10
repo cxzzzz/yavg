@@ -1,0 +1,87 @@
+package yavg.rtl.core.issue.regfile
+
+import spinal.core.{Bits, Vec, assert, log2Up}
+import spinal.lib.misc.pipeline.Node
+import spinal.core.sim._
+import spinal.core._
+import yavg.GlobalParam
+import yavg.isa.{RegDstOperand, RegSrcOperand}
+import yavg.trace.core.RegFileEvent
+import yavg.lib.plugin.Plugin
+import yavg.rtl.lib.FiberPlugin
+import yavg.rtl.lib.pipeline.{NoPayloadArea, TypedNode}
+import yavg.trace.HardTrace
+
+import scala.collection.mutable
+
+class RegfileTracePlugin(gp:GlobalParam) extends FiberPlugin with RegfileService with HardTrace[RegFileEvent]{
+
+  lazy val regfile = host.list[RegfileService with Plugin].filter(_.priority < this.priority).sortBy(_.priority).last
+
+  override def addSrcOperand(src: RegSrcOperand): Unit = {
+    regfile.addSrcOperand(src)
+  }
+
+  override def addDstOperand(dst: RegDstOperand): Unit = {
+    regfile.addDstOperand(dst)
+  }
+
+  val writeBackNodes = mutable.ArrayBuffer[(TypedNode[NoPayloadArea], RegDstOperand)]()
+
+  override def addWriteBackNode(rd: RegDstOperand, priority: Int): TypedNode[NoPayloadArea] = {
+    val node = regfile.addWriteBackNode(rd, priority)
+    node(rd.addr).simPublic()
+    for(i <- 0 until gp.threadNumPerWarp) node(rd.value, i).simPublic()
+    node(rd.strb).simPublic()
+    node(gp.warpId).simPublic()
+    node(gp.threadMask).simPublic()
+    node(gp.pc).simPublic()
+    node.valid.simPublic()
+    node.ready.simPublic()
+    writeBackNodes += Tuple2(node, rd)
+    node
+  }
+
+
+  override def addWriteBackNode(priority: Int) = ???/* = {
+    val node = regfile.addWriteBackNode(priority)
+    node(node.payloads.addr).simPublic()
+    node(node.payloads.value).simPublic()
+    node(node.payloads.strb).simPublic()
+    node(node.payloads.mask).simPublic()
+    node(gp.warpId).simPublic()
+    node(gp.threadMask).simPublic()
+    node(gp.pc).simPublic()
+    node.valid.simPublic()
+    node.ready.simPublic()
+    writeBackNodes += node
+    node
+  }*/
+
+  override def record(): Unit = {
+    reset()
+    for( (node, rd) <- writeBackNodes){
+      fork{
+        while(true){
+          //node.valid.clockDomain.waitSampling()
+          node.valid.clockDomain.waitFallingEdge()
+          if(node.valid.toBoolean && node.ready.toBoolean){
+            for(i <- 0 until gp.threadNumPerWarp){
+              if(node(gp.threadMask).toBooleans(i)){
+                val threadId = node(gp.warpId).toInt * gp.threadNumPerWarp + i
+                val event = new RegFileEvent( threadId, pc = node(gp.pc).toBigInt,
+                  write = true, addr = node(rd.addr).toBigInt, data = node(rd.value, i).toBigInt,
+                  strb = node(rd.strb).toBigInt
+                )
+                add(event)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  override def getRegfileValue = regfile.getRegfileValue
+
+}

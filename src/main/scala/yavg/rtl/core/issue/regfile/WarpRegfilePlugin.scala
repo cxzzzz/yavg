@@ -1,9 +1,8 @@
 package yavg.rtl.core.issue.regfile
 
 import spinal.core._
-import spinal.lib.{Stream, StreamArbiterFactory}
-import spinal.lib.misc.pipeline.{CtrlLink, DirectLink, Link, Node, Payload, StageLink}
-import spinal.lib.misc.plugin.FiberPlugin
+import spinal.lib.misc.pipeline.Node
+import yavg.rtl.lib.FiberPlugin
 import yavg.isa.RegSrcOperand
 import yavg.rtl.lib.pipeline.{ArbiterLink, PayloadArea, TypedNode}
 import yavg.rtl.misc.PipelineService
@@ -17,17 +16,10 @@ case class WriteBackPayload(addrWidth:Int, dataWidth:Int, dataParal:Int) extends
   val mask = Payload(Bits(dataParal bits))
 }
 
-trait WarpRegfileService {
-  def addSrcOperand(src:RegSrcOperand): Unit
-  def addWriteBackNode(priority:Int): TypedNode[WriteBackPayload]
-
-  def getWarpRegfileValue: Vec[Vec[Bits]]
-}
 
 class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:Int) extends FiberPlugin with WarpRegfileService with PipelineService {
 
   val srcs = mutable.LinkedHashSet[RegSrcOperand]()
-
 
   override def addSrcOperand(src: RegSrcOperand): Unit = {
     assert(src.addrWidth == log2Up(registerNum))

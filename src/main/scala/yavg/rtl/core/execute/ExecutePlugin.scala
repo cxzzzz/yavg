@@ -1,16 +1,16 @@
 package yavg.rtl.core.execute
 
 import spinal.lib.misc.pipeline._
-import spinal.lib.misc.plugin.FiberPlugin
 import spinal.core._
 import spinal.lib.Flow
 import yavg.GlobalParam
 import yavg.rtl.core.decode.{DecodeList, DecodeListType, DecoderService, FieldListType}
 import yavg.isa.{ImmOperand, Instruction, MicroOp, RegDstOperand, RegSrcOperand}
-import yavg.rtl.core.issue.IssueService
-import yavg.rtl.core.issue.regfile.WriteBackPayload
+import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.lib.{DefaultLinkedHashMap, MultiRange}
 import yavg.rtl.misc.PipelineService
+import yavg.rtl.lib.FiberPlugin
+import yavg.rtl.core.issue.DispatchService
 
 import scala.collection.mutable
 import scala.collection.mutable.ArrayBuffer
@@ -77,14 +77,15 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
   def setup(): Unit = {
 
     val decode = host[DecoderService]
-    val issue = host[IssueService]
+    val regfile = host[RegfileService]
+    val dispatch = host[DispatchService]
 
     // add SEL
     // to decode
     decode.addMicroOpDecodingDefault(sel, False)
     uops.foreach(uop => decode.addMicroOpDecoding(uop, sel, True))
-    // to issue
-    issue.addExecutor(executor, node => node(sel))
+    // to regfile
+    dispatch.addExecutor(executor, node => node(sel))
 
     // add operands
     val srcOperandSet = regSrcOperands.map(_._2).flatten.map(_._1).toSet
@@ -103,9 +104,9 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
         decode.addMicroOpField(uop, dst.addr, ranges)
       }}
     })
-    // to issue
-    srcOperandSet.foreach(issue.addSrcOperand(_))
-    dstOperandSet.foreach(issue.addDstOperand(_))
+    // to regfile
+    srcOperandSet.foreach(regfile.addSrcOperand(_))
+    dstOperandSet.foreach(regfile.addDstOperand(_))
 
     //add decodings and fields
     decodingDefaults.foreach { case (key, value) => decode.addMicroOpDecodingDefault(key, value) }

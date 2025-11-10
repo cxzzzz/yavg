@@ -138,12 +138,13 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
               stackPop.ready := this.isFiring
               stackPush.valid := this.isFiring
               stackPush.payload.nextThreadMask := stackPop.payload.nextThreadMask | gp.threadMask
-              stackPush.payload.nextPC := gp.pc
+              stackPush.payload.nextPC := gp.pc + gp.instrByte
+              stackPush.payload.cnt := 0
               stackPush.payload.isLast := True
-
-              pre.uwsNode.updateActiveThreads.setOne(gp.warpId)(_ := stackPop.payload.nextThreadMask)
-              pre.uwsNode.updateWarpPcs.setOne(gp.warpId)(_ := stackPop.payload.nextPC)
             }
+
+            pre.uwsNode.updateActiveThreads.setOne(gp.warpId)(_ := stackPop.payload.nextThreadMask)
+            pre.uwsNode.updateWarpPcs.setOne(gp.warpId)(_ := stackPop.payload.nextPC)
           } otherwise {
             stackPush.valid := this.isFiring && !stackEmpty // update only when there are any item in stack
             stackPop.ready :=  stackPush.valid

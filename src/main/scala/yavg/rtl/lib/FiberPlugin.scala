@@ -3,8 +3,9 @@ package yavg.rtl.lib
 import spinal.core.ClassName
 import spinal.lib.misc.plugin
 import spinal.lib.misc.plugin.{Hostable, PluginHost}
+import yavg.lib.plugin.PriorityHostable
 
-class FiberPlugin extends plugin.FiberPlugin {
+class FiberPlugin extends plugin.FiberPlugin with PriorityHostable {
 
   override def setHost(h: PluginHost): Unit = {
     h.addService(this)
@@ -19,9 +20,7 @@ class FiberPlugin extends plugin.FiberPlugin {
       this.setName(ClassName(this))
     }
     hostLock.release()
-    println(s"${this.getName()} setHost")
   }
 
   def addService[T](that: Seq[T]): Unit = that.foreach(addService(_))
 }
-

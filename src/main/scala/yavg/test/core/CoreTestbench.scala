@@ -8,6 +8,7 @@ import yavg.isa.Vortex.{ADD, ADDI, JAL, JOIN, ORI, SPLIT, SUB, TMC, WSPAWN, XORI
 import scribe.message.LoggableMessage
 import scribe.modify.LogModifier
 import scribe._
+import scribe.writer.ConsoleWriter
 import spinal.core.assert
 import spinal.sim.SimManagerContext
 import yavg.ctx.{Context, DCachePlugin, ICachePlugin}
@@ -18,6 +19,7 @@ import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.misc.BusyService
 import yavg.sim.CoreSimulator
+import yavg.trace.{HardTrace, Trace, TraceEvent}
 
 import java.util.concurrent.LinkedBlockingQueue
 
@@ -96,12 +98,13 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
 
         sim.run(startupPC)
 
-        scribe.Logger.root.withModifier(SimLoggerModifier).replace()
+        scribe.Logger.root.withHandler(modifiers = List(SimLoggerModifier)).replace()
         val cd = dut.clockDomain
 
         if (timeout > 0) SimTimeout(timeout)
         dut.clockDomain.forkStimulus(10)
         dut.host[ScheduleService].getBaseDcrsIf.startupPC #= startupPC
+        dut.host.list[HardTrace[_]].foreach(_.record())
 
         val iCacheMonitor = {
           val iCacheIf = dut.fetch.getICacheIf
@@ -181,13 +184,29 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
         }
 
         val busyMonitor = fork {
-          cd.waitSamplingWhere(dut.host[BusyService].getBusy.toBoolean)
-          cd.waitSamplingWhere(!dut.host[BusyService].getBusy.toBoolean)
-          cd.waitActiveEdge(5)
+          val sch = dut.host[ScheduleService]
+          while(sch.getWarpStatusIf.activeWarps.toBooleans.reduce(_ || _)){
+            cd.waitSampling()
+          }
+          cd.waitSampling(100)
+          this.logger.info("sim end")
           simSuccess()
         }
 
         onSimEnd {
+
+          val checkTrace = {
+            val simTraces = sim.ctx.host.list[Trace[_ <: TraceEvent]]
+            //println(simTraces(0).events)
+            val hwTraces = dut.host.list[HardTrace[_ <: TraceEvent]]
+            for((simTrace, hwTrace) <- simTraces zip hwTraces){
+              val diffs = TraceEvent.diff(simTrace.events.toSeq, hwTrace.events.toSeq)
+              for((group, diff) <- diffs){
+                assert(diff.isEmpty, s"found diff in group ${group}: ${diff.mkString(", ")}")
+              }
+            }
+          }
+
           val checkRegfile = {
             val hwRegfileValue = dut.host[RegfileService].getRegfileValue
             val simRegfile = sim.ctx.host[ctx.core.RegFilePlugin]
@@ -230,6 +249,7 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
             }
             this.logger.info("check schedule status pass")
           }
+
         }
 
 

@@ -8,6 +8,7 @@ import yavg.rtl.core.decode.DecodePlugin
 import yavg.rtl.core.execute.{CsrPlugin, CtrlFlowPlugin, ExecutePlugin, IntAluPlugin, LoadStorePlugin, WarpCtrlPlugin, WarpDivergencePlugin}
 import yavg.rtl.core.fetch.FetchPlugin
 import yavg.rtl.core.issue.IssuePlugin
+import yavg.rtl.core.issue.regfile.RegfileTracePlugin
 import yavg.rtl.core.schedule.SchedulePlugin
 import yavg.rtl.lib.FiberPlugin
 import yavg.rtl.misc.{BusyPlugin, FiberComponent, PipelineBuilderPlugin, PipelineService}
@@ -27,6 +28,8 @@ class VortexCore(gp: GlobalParam) extends FiberComponent{
   val busy = new BusyPlugin
   val csr = new  CsrPlugin(gp)
 
+  val regfileTrace = new RegfileTracePlugin(gp).withPriority(100)
+
   val build = new PipelineBuilderPlugin {
     val logic = during build {
       schedule.tailNode >> fetch.headNode
@@ -39,7 +42,7 @@ class VortexCore(gp: GlobalParam) extends FiberComponent{
     }
   }
 
-  host.asHostOf(schedule, fetch, decode, issue, intAlu, warpCtrl, jump, warpDvg, loadStore, csr, build, busy)
+  host.asHostOf(schedule, fetch, decode, issue, intAlu, warpCtrl, jump, warpDvg, loadStore, csr, build, busy, regfileTrace)
 }
 
 object VortexCore extends App {

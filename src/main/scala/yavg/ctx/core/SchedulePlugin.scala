@@ -16,11 +16,11 @@ class ObservableVar[T](initialValue: T) {
     listeners = listener :: listeners
   }
 
-  def update(newValue: T): Unit = this.synchronized {
+  def update(newValue: T, bySelf: Boolean = true): Unit = this.synchronized {
     if (value != newValue) {
       value = newValue
     }
-    listeners.foreach(_(value)) // 通知所有监听器
+    if(bySelf) listeners.foreach(_(value)) // 通知所有监听器
   }
 
   def get: T = this.synchronized {
@@ -33,6 +33,10 @@ class SchedulePlugin(gp:GlobalParam) extends StatefulContextPlugin {
   val warpPCs = Seq.fill(gp.warpNum){new ObservableVar(0L)}
   val activeThreads = Seq.fill(gp.warpNum){Seq.fill(gp.threadNumPerWarp){new ObservableVar(false)}}
   private val isWarpPCsUpdated = mutable.Seq.fill(gp.warpNum){false}
+
+  def setStartupPC(pc:Long) = {
+    warpPCs.foreach(_.update(pc, bySelf = false))
+  }
 
   for(warpId <- 0 until gp.warpNum){
     warpPCs(warpId).addListener((pc:Long) => {

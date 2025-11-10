@@ -3,9 +3,10 @@ package yavg.rtl.core.fetch
 import spinal.core._
 import spinal.lib._
 import spinal.lib.misc.pipeline.{Builder, CtrlLink, ForkLink, JoinLink, Link, Node, Payload, StageLink}
-import spinal.lib.misc.plugin._
+import yavg.lib.plugin._
 import yavg.GlobalParam
 import yavg.rtl.lib.pipeline.ReorderLink
+import yavg.rtl.lib.FiberPlugin
 import spinal.core.HardMap
 import yavg.rtl.misc.{PipelineComponent, PipelineService}
 

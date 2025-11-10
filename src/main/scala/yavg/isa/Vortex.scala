@@ -7,7 +7,7 @@ import yavg.lib.BigIntUtil._
 
 import scala.util.control.Breaks.{break, breakable}
 import yavg.ctx.{Context, DCachePlugin, ICachePlugin}
-import yavg.ctx.core.{RegFilePlugin, SchedulePlugin, SimtStackPlugin}
+import yavg.ctx.core.{RegFilePlugin, RegFileService, RegFileTracePlugin, SchedulePlugin, SimtStackPlugin}
 
 //trait VortexSimContext extends BasicSimContext {
 //
@@ -23,12 +23,13 @@ class VortexCoreContext(val gp:GlobalParam) extends Context {
   host.services.addOne(gp)
   val plugins = List(
     new RegFilePlugin(gp.warpNum, gp.threadNumPerWarp, gp.gpRegisterNum, 32),
+    new RegFileTracePlugin(gp.warpNum, gp.threadNumPerWarp, gp.gpRegisterNum, 32).withPriority(1),
     new SchedulePlugin(gp),
     new SimtStackPlugin[IPDOMItem](gp),
     new ICachePlugin(gp.instrWidth),
     new DCachePlugin()
   )
-  plugins.foreach(host.addService(_))
+  plugins.foreach(_.setHost(host))
 }
 
 object Vortex extends AreaRoot{
@@ -53,7 +54,7 @@ object Vortex extends AreaRoot{
 
     def simOp(rs1: BigInt, rs2: BigInt): BigInt
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val rs2Value = reg.read(warpId)(threadId)(RS2.addr)
       val rdValue = unsigned(simOp(rs1Value, rs2Value), width=32)
@@ -68,7 +69,7 @@ object Vortex extends AreaRoot{
 
     def simOp(rs1: BigInt, imm: BigInt): BigInt
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val rdValue = unsigned(simOp(rs1Value, IMM.value), width=32)
       reg.write(warpId)(threadId)(RD.addr, rdValue)
@@ -175,7 +176,7 @@ object Vortex extends AreaRoot{
 
     def simOp(rs1: BigInt, imm: BigInt): BigInt
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val rdValue = unsigned(simOp(rs1Value, IMM.value), width=32)
       reg.write(warpId)(threadId)(RD.addr, rdValue)
@@ -204,7 +205,7 @@ object Vortex extends AreaRoot{
     val IMM = registerOperand(IMM_L, MultiRange(21 to 30, 20 to 20, 12 to 19, 31 to 31))
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val gp = ctx.host[GlobalParam]
 
       val pc = sch.warpPCs(warpId).get
@@ -225,7 +226,7 @@ object Vortex extends AreaRoot{
     val IMM = registerOperand(IMM_I, MultiRange(20 to 31))
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val gp = ctx.host[GlobalParam]
 
       val pc = sch.warpPCs(warpId).get
@@ -252,7 +253,7 @@ object Vortex extends AreaRoot{
     val uop = SingleDecoding(M"-----------------010-----1110011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val gp = ctx.host[GlobalParam]
 
       assert(RS1.addr == 0, "csrrs only support rs=0")
@@ -270,7 +271,7 @@ object Vortex extends AreaRoot{
     val uop = SingleDecoding(M"-----------------011-----1110011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val gp = ctx.host[GlobalParam]
 
       assert(RS1.addr == 0, "csrrs only support rs=0")
@@ -292,7 +293,7 @@ object Vortex extends AreaRoot{
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
 
       val sch = ctx.host[SchedulePlugin]
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val gp = ctx.host[GlobalParam]
 
       val pc = sch.warpPCs(warpId).get
@@ -350,7 +351,7 @@ object Vortex extends AreaRoot{
   case class LW() extends Load() {
     val uop = SingleDecoding(M"-----------------010-----0000011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val dcache = ctx.host[DCachePlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
@@ -366,7 +367,7 @@ object Vortex extends AreaRoot{
     val uop = SingleDecoding(M"-----------------000-----0000011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
 
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val dcache = ctx.host[DCachePlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
@@ -381,7 +382,7 @@ object Vortex extends AreaRoot{
   case class LBU() extends Load() {
     val uop = SingleDecoding(M"-----------------100-----0000011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val dcache = ctx.host[DCachePlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
@@ -395,7 +396,7 @@ object Vortex extends AreaRoot{
   case class LH() extends Load() {
     val uop = SingleDecoding(M"-----------------001-----0000011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val dcache = ctx.host[DCachePlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
@@ -411,7 +412,7 @@ object Vortex extends AreaRoot{
   case class LHU() extends Load() {
     val uop = SingleDecoding(M"-----------------101-----0000011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context) : Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val dcache = ctx.host[DCachePlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
@@ -432,7 +433,7 @@ object Vortex extends AreaRoot{
   case class SW() extends Store() {
     val uop = SingleDecoding(M"-----------------010-----0100011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val dcache = ctx.host[DCachePlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
@@ -447,7 +448,7 @@ object Vortex extends AreaRoot{
   case class SH() extends Store() {
     val uop = SingleDecoding(M"-----------------001-----0100011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val dcache = ctx.host[DCachePlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
@@ -462,7 +463,7 @@ object Vortex extends AreaRoot{
   case class SB() extends Store() {
     val uop = SingleDecoding(M"-----------------000-----0100011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val dcache = ctx.host[DCachePlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
@@ -479,7 +480,7 @@ object Vortex extends AreaRoot{
     val IMM = registerOperand(IMM_L, MultiRange(12 to 31))
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
 
       val pc = sch.warpPCs(warpId).get
       val newValue = pc + (IMM.value << 12)
@@ -492,7 +493,7 @@ object Vortex extends AreaRoot{
     val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
     val IMM = registerOperand(IMM_L, MultiRange(12 to 31))
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
 
       val newValue = IMM.value << 12
       reg.write(warpId)(threadId)(RD.addr, newValue)
@@ -506,7 +507,7 @@ object Vortex extends AreaRoot{
     val uop = SingleDecoding(M"0000000----------100-----0001011") //TODO: TMC uop
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
 
       val oldTMasks = sch.activeThreads(warpId).map(_.get)
       val lastActiveThreadIndex = getLastActiveThreadIndex(oldTMasks)
@@ -526,7 +527,7 @@ object Vortex extends AreaRoot{
     val uop = SingleDecoding(M"0001000----------100-----0001011")
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val gp = ctx.host[GlobalParam]
 
       val oldTMasks = sch.activeThreads(warpId)
@@ -542,7 +543,7 @@ object Vortex extends AreaRoot{
             for (i <- (0 until gp.warpNum) if i != warpId) {
               if (i < newActiveWarpNum) {
                 sch.activeWarps(i).update(i < newActiveWarpNum)
-                sch.warpPCs(i).update(newPC)
+                sch.warpPCs(i).update(newPC, bySelf = false)
                 for(j <- 0 until gp.threadNumPerWarp){
                   sch.activeThreads(i)(j).update(j == 0)
                 }
@@ -565,7 +566,7 @@ object Vortex extends AreaRoot{
     val uop = SingleDecoding(M"0000000----------000-----0001011")
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val gp = ctx.host[GlobalParam]
       val ipdomStack = ctx.host[SimtStackPlugin[IPDOMItem]]
 
@@ -608,7 +609,7 @@ object Vortex extends AreaRoot{
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       import ctx._
       val sch = ctx.host[SchedulePlugin]
-      val reg = ctx.host[RegFilePlugin]
+      val reg = ctx.host[RegFileService]
       val gp = ctx.host[GlobalParam]
       val ipdomStack = ctx.host[SimtStackPlugin[IPDOMItem]]
       val popPtr = ipdomStack.getPopPtr(warpId)
@@ -618,7 +619,7 @@ object Vortex extends AreaRoot{
         if(ipdomStack.head(warpId).cnt == 0) { //is dvg
           val item = ipdomStack.pop(warpId)
           if(!item.isLast){
-            ipdomStack.push(warpId, IPDOMItem( nextPC = sch.warpPCs(warpId).get,
+            ipdomStack.push(warpId, IPDOMItem( nextPC = sch.warpPCs(warpId).get  + gp.instrByte,
               nextThreadMask = item.nextThreadMask.lazyZip(oldThreadMasks).map(_ || _) , isLast = true, cnt = 0))
           }
           sch.warpPCs(warpId).update(item.nextPC)

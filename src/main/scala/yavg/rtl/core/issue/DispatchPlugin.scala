@@ -1,7 +1,6 @@
 package yavg.rtl.core.issue
 
 import spinal.core._
-import spinal.core.fiber.Retainer
 import spinal.lib.misc.pipeline._
 import yavg.rtl.lib.FiberPlugin
 import yavg.rtl.misc.PipelineService

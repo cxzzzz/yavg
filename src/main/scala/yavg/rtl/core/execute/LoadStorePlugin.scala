@@ -7,7 +7,7 @@ import yavg.GlobalParam
 import yavg.isa.Vortex
 import yavg.isa.Vortex.{IMM_I, RD, RS1, RS2}
 import yavg.rtl.core.fetch.MemBusIf
-import yavg.rtl.core.issue.IssueService
+import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 
 import scala.collection.mutable.ArrayBuffer
@@ -27,7 +27,7 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
   assert(gp.dCacheDataWidth == gp.xlen) // TODO: support different data width
 
   val pre = during setup new Area{
-    val wbNode = host[IssueService].addWriteBackNode(RD, 0)
+    val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
     val rwNode = host[ScheduleService].addResumeWarpNode()
 
     val op = Payload(OPType())

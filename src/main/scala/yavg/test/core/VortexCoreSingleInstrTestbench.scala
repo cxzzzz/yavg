@@ -133,10 +133,10 @@ object VortexCoreSingleInstrTestbench extends App {
   val gp = GlobalParam()
   scribe.Logger.root.withMinimumLevel(Level.Info).replace()
   val tb = new VortexCoreSingleInstrTestbench(new VortexCore(gp), new CoreSimulator(new VortexCoreContext(gp)))
-  for(i <- 0 until 20) {
-    tb.run(100000, instrs = SPLIT() :: Nil)
-  }
-  //for(i <- 0 until 5) {
-  //  tb.run(50000)
+  //for(i <- 0 until 20) {
+  //  tb.run(100000, instrs = SPLIT() :: Nil)
   //}
+  for(i <- 0 until 5) {
+    tb.run(50000)
+  }
 }

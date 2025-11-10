@@ -3,7 +3,7 @@ package yavg.rtl.core.decode
 import spinal.core._
 import spinal.lib.logic.Masked
 import spinal.lib.misc.pipeline.{CtrlLink, DirectLink, Link, Node, Payload, StageLink}
-import spinal.lib.misc.plugin.FiberPlugin
+import yavg.rtl.lib.FiberPlugin
 import yavg.GlobalParam
 import yavg.isa.MicroOp
 import yavg.rtl.lib.MultiRange.BitMultiRangeExt

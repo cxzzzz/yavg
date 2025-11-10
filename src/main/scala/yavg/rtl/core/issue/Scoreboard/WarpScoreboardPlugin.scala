@@ -2,7 +2,7 @@ package yavg.rtl.core.issue.Scoreboard
 
 import spinal.core._
 import spinal.lib.misc.pipeline._
-import spinal.lib.misc.plugin.FiberPlugin
+import yavg.rtl.lib.FiberPlugin
 import yavg.isa.{RegDstOperand, RegSrcOperand}
 import yavg.rtl.lib.pipeline.{NodeExt, TypedNode}
 import yavg.rtl.core.issue.regfile.WriteBackPayload

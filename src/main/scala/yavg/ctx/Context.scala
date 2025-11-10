@@ -1,8 +1,8 @@
 package yavg.ctx
 
-import spinal.lib.misc.plugin.{Plugin, PluginHost}
+import yavg.lib.plugin.{Plugin, PluginHost}
 
-abstract class StatefulContextPlugin {
+abstract class StatefulContextPlugin extends Plugin {
   def reset(): Unit
 }
 

@@ -25,7 +25,11 @@ class ICachePlugin(instrWidth:Int) extends StatefulContextPlugin {
     this
   }
 
-  def getInstr(addr:Long): Instruction = if(mem.contains(addr) || defaultInstr.isEmpty) mem(addr) else defaultInstr.get
+  def getInstr(addr:Long): Instruction = {
+    val instr = if (mem.contains(addr) || defaultInstr.isEmpty) mem(addr) else defaultInstr.get
+    this.logger.trace(s"get instr at addr=0x${addr.toHexString}, instr=${instr}")
+    instr
+  }
 
   private var defaultInstr:Option[Instruction] = None
   def setDefaultInstr(instr:Instruction): this.type = {
@@ -49,9 +53,9 @@ class ICachePlugin(instrWidth:Int) extends StatefulContextPlugin {
       val instrs = suppoortedInstrs.map(_.decode(encodedInstr)).filter(_.nonEmpty)
       instrs.size match {
         case 0 =>
-          this.logger.warn(s"ICacheEmu: can not decode instr at addr=0x${curAddr.toHexString}, value=0x${encodedInstr.toString(16)}")
+          this.logger.warn(s"can not decode instr at addr=0x${curAddr.toHexString}, value=0x${encodedInstr.toString(16)}")
         case 1 => {
-          this.logger.trace(s"ICacheEmu: decode instr at addr=0x${curAddr.toHexString}, instr=${instrs.head.get}")
+          this.logger.trace(s"decode instr at addr=0x${curAddr.toHexString}, instr=${instrs.head.get}")
           addInstrs(Seq(instrs.head.get), curAddr)
         }
         case _ => throw new Exception(s"ICacheEmu: multiple instr decoded at addr=0x${curAddr.toHexString}")

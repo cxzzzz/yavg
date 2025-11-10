@@ -54,7 +54,7 @@ class CoreSimulator(val ctx: Context) {
 
   def run(pc:Long) = {
     val sch = ctx.host[SchedulePlugin]
-    sch.warpPCs.foreach(_.update(pc))
+    sch.setStartupPC(pc)
 
     val threadPool = Executors.newFixedThreadPool(gp.warpNum)
     val ec = ExecutionContext.fromExecutor(threadPool)
