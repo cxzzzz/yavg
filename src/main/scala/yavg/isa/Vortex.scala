@@ -7,7 +7,7 @@ import yavg.lib.BigIntUtil._
 
 import scala.util.control.Breaks.{break, breakable}
 import yavg.ctx.{Context, DCachePlugin, ICachePlugin}
-import yavg.ctx.core.{RegFilePlugin, RegFileService, RegFileTracePlugin, SchedulePlugin, SimtStackPlugin}
+import yavg.ctx.core.{BarrierPlugin, RegFilePlugin, RegFileService, RegFileTracePlugin, SchedulePlugin, SimtStackPlugin}
 
 //trait VortexSimContext extends BasicSimContext {
 //
@@ -630,6 +630,39 @@ object Vortex extends AreaRoot{
         }
       } else { // stack is empty , do nothing
         //
+      }
+    }
+  }
+
+  case class BAR() extends  VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
+    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
+    val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
+    val uop = SingleDecoding(M"0000000----------011-----0001011")
+    override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
+      val sch = ctx.host[SchedulePlugin]
+      val reg = ctx.host[RegFileService]
+      val gp = ctx.host[GlobalParam]
+      val bar = ctx.host[BarrierPlugin]
+
+      val tmasks = sch.activeThreads(warpId)
+      val lastActiveThreadIndex = getLastActiveThreadIndex(tmasks.map(_.get))
+      val barrierId = reg.read(warpId)(lastActiveThreadIndex)(RS1.addr).toInt
+      val size = reg.read(warpId)(lastActiveThreadIndex)(RS2.addr).toInt
+      for(i <- 0 until gp.threadNumPerWarp if tmasks(i).get){
+        assert(barrierId == reg.read(warpId)(i)(RS1.addr), "barrier id divaricated")
+        assert(size == reg.read(warpId)(i)(RS2.addr), "barrier size divaricated")
+      }
+      assert(size <= gp.warpNum, "barrier size overflow")
+      val realSize = if(size == 0) gp.warpNum else size
+      bar.arrive(barrierId, realSize)
+      breakable{
+        while(true){
+          if(bar.isReady(barrierId)){
+            break()
+          } else {
+            sch.`yield`()
+          }
+        }
       }
     }
   }
