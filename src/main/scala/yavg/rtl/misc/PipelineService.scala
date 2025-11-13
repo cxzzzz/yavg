@@ -6,7 +6,7 @@ import spinal.lib.{StreamArbiterFactory, StreamFifo}
 import spinal.lib.misc.pipeline._
 import spinal.lib.misc.plugin.FiberPlugin
 import yavg.rtl.lib.HardMap
-import yavg.rtl.lib.pipeline.{ArbiterLink, DemuxLink, FifoLink, MuxLink, ReorderLink}
+import yavg.rtl.lib.pipeline.{ArbiterLink, CtrlNode, DemuxLink, FifoLink, MuxLink, ReorderLink}
 
 import scala.collection.mutable
 
@@ -19,7 +19,7 @@ trait LinkBuilder {
 
   implicit val linkCollector = new LinkCollector
 
-  implicit class NodeExt(node:Node) {
+  implicit class NodePimper(node:Node) {
     def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDown(node)
     def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUp(node)
 
@@ -27,11 +27,37 @@ trait LinkBuilder {
     def >>(that:Node): Node = node >>DR()>> that
     def <-<(that:Node): Node = node <<S()<< that
     def >->(that:Node): Node = node >>S()>> that
+
+    def <<(that:CtrlNode): Node = node <<DR()<< that
+    def >>(that:CtrlNode): Node = node >>DR()>> that
+    def <-<(that:CtrlNode): Node = node <<S()<< that
+    def >->(that:CtrlNode): Node = node >>S()>> that
+
   }
 
-  implicit class NodeSeqExt(nodeSeq: Seq[Node]) {
+  implicit class CtrlNodePimper(ctrlNode:CtrlNode) {
+    def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDown(ctrlNode.up)
+    def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUp(ctrlNode.down)
+
+    def <<(that:Node): Node = ctrlNode <<DR()<< that
+    def >>(that:Node): Node = ctrlNode >>DR()>> that
+    def <-<(that:Node): Node = ctrlNode <<S()<< that
+    def >->(that:Node): Node = ctrlNode >>S()>> that
+
+    def <<(that:CtrlNode): Node = ctrlNode <<DR()<< that
+    def >>(that:CtrlNode): Node = ctrlNode >>DR()>> that
+    def <-<(that:CtrlNode): Node = ctrlNode <<S()<< that
+    def >->(that:CtrlNode): Node = ctrlNode >>S()>> that
+  }
+
+  implicit class NodeSeqPimper(nodeSeq: Seq[Node]) {
     def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDowns(nodeSeq)
     def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUps(nodeSeq)
+  }
+
+  implicit class CtrlNodeSeqPimper(ctrlNodeSeq: Seq[CtrlNode]) {
+    def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDowns(ctrlNodeSeq.map(_.up))
+    def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUps(ctrlNodeSeq.map(_.down))
   }
 
   trait LinkGenerator[T <: Link] {
@@ -77,6 +103,8 @@ trait LinkBuilder {
     }
 
   }
+  sealed trait DummyImplicit
+  implicit object DummyImplicit extends DummyImplicit
 
   trait DULinkGenerator[T <: Link] extends LinkGenerator[T] {
     def <<(that: Node)(implicit linkCollector: LinkCollector): Node = {
@@ -88,6 +116,19 @@ trait LinkBuilder {
       linkCollector.add(this.setUps(that).buildWithName)
       that
     }
+
+    def <<(that: CtrlNode)(implicit linkCollector: LinkCollector): Node = {
+      linkCollector.add(this.setUp(that.down).buildWithName)
+      linkCollector.add(that)
+      that.up
+    }
+
+    def <<(that: Seq[CtrlNode])(implicit linkCollector: LinkCollector, dummy: DummyImplicit): Seq[Node] = {
+      linkCollector.add(this.setUps(that.map(_.down)).buildWithName)
+      that.foreach(linkCollector.add)
+      that.map(_.up)
+    }
+
   }
 
   trait UDLinkGenerator[T <: Link] extends LinkGenerator[T] {
@@ -99,6 +140,18 @@ trait LinkBuilder {
     def >>(that: Seq[Node])(implicit linkCollector: LinkCollector): Seq[Node] = {
       linkCollector.add(this.setDowns(that).buildWithName)
       that
+    }
+
+    def >>(that: CtrlNode)(implicit linkCollector: LinkCollector): Node = {
+      linkCollector.add(this.setDown(that.up).buildWithName)
+      linkCollector.add(that)
+      that.down
+    }
+
+    def >>(that: Seq[CtrlNode])(implicit linkCollector: LinkCollector, dummy: DummyImplicit): Seq[Node] = {
+      linkCollector.add(this.setDowns(that.map(_.up)).buildWithName)
+      that.foreach(linkCollector.add)
+      that.map(_.down)
     }
   }
 

@@ -40,6 +40,8 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
               ORI().RS1(0).RD(10).IMM(200) ::
               JOIN() :: Nil))
         }
+        case _: BAR => Map()
+
       }
       case instr: BType => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr).IMM(8), InstrRandomizer.sample(ORI()))))
       case _: JAL | _: JALR  => {
@@ -137,6 +139,6 @@ object VortexCoreSingleInstrTestbench extends App {
   //  tb.run(100000, instrs = SPLIT() :: Nil)
   //}
   for(i <- 0 until 5) {
-    tb.run(50000)
+    tb.run(5_000_000)
   }
 }

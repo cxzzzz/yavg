@@ -98,7 +98,7 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
 
         sim.run(startupPC)
 
-        scribe.Logger.root.withHandler(modifiers = List(SimLoggerModifier)).replace()
+        scribe.Logger.root.withModifier(SimLoggerModifier).replace()
         val cd = dut.clockDomain
 
         if (timeout > 0) SimTimeout(timeout)
@@ -185,9 +185,9 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
 
         val busyMonitor = fork {
           val sch = dut.host[ScheduleService]
-          while(sch.getWarpStatusIf.activeWarps.toBooleans.reduce(_ || _)){
-            cd.waitSampling()
-          }
+          cd.waitSampling(10)
+          cd.waitSamplingWhere(sch.getWarpStatusIf.activeWarps.toBooleans.reduce(_ || _))
+          cd.waitSamplingWhere(!sch.getWarpStatusIf.activeWarps.toBooleans.reduce(_ || _))
           cd.waitSampling(100)
           this.logger.info("sim end")
           simSuccess()
