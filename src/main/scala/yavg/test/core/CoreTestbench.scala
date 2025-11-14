@@ -108,13 +108,13 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
 
         val iCacheMonitor = {
           val iCacheIf = dut.fetch.getICacheIf
-          val reqQueue = new LinkedBlockingQueue[Tuple2[Long, BigInt]]()
+          val reqQueue = new LinkedBlockingQueue[Tuple2[Long, Tuple1[BigInt]]]()
           val reqMonitor = fork {
             iCacheIf.req.ready #= true
             while (true) {
               cd.waitSamplingWhere(iCacheIf.req.valid.toBoolean && iCacheIf.req.ready.toBoolean)
               val addr = iCacheIf.req.addr.toLong
-              val tag = iCacheIf.req.tag.toBigInt
+              val tag = Tuple1(iCacheIf.req.tag.wid.toBigInt)
               this.logger.trace(s"recv req: addr=${addr}, tag=${tag}")
               reqQueue.put((addr, tag))
             }
@@ -129,7 +129,7 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
                 this.logger.trace(s"send rsp: addr=${addr}, tag=${tag}, instr=${rspData}, instr.encode=0x${rspData.encode().toString(16)}")
                 iCacheIf.rsp.valid #= true
                 iCacheIf.rsp.data #= rspData.encode()
-                iCacheIf.rsp.tag #= tag
+                iCacheIf.rsp.tag.wid #= tag._1
                 cd.waitSamplingWhere(iCacheIf.rsp.ready.toBoolean)
                 iCacheIf.rsp.valid #= false
               } else {
@@ -143,13 +143,13 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
           val memIf = dut.loadStore.logic.memIf
           val dataByte = memIf(0).req.data.getBitsWidth / 8
           (for (i <- 0 until memIf.size) yield {
-            val reqQueue = new LinkedBlockingQueue[Tuple4[Long, BigInt, Boolean, BigInt]]()
+            val reqQueue = new LinkedBlockingQueue[Tuple4[Long, Tuple1[BigInt], Boolean, BigInt]]()
             val reqMonitor = fork {
               memIf(i).req.ready #= true
               while (true) {
                 cd.waitSamplingWhere(memIf(i).req.valid.toBoolean && memIf(i).req.ready.toBoolean)
                 val addr = memIf(i).req.addr.toLong
-                val tag = memIf(i).req.tag.toBigInt
+                val tag = Tuple1(memIf(i).req.tag.wid.toBigInt)
                 val write = memIf(i).req.write.toBoolean
                 val data = memIf(i).req.data.toBigInt
                 val strb = memIf(i).req.strb.toBigInt
@@ -172,7 +172,7 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
                   this.logger.trace(s"send rsp: addr=${addr}, tag=${tag}, data=0x${rspData.toString(16)}")
                   memIf(i).rsp.valid #= true
                   memIf(i).rsp.data #= rspData
-                  memIf(i).rsp.tag #= tag
+                  memIf(i).rsp.tag.wid #= tag._1
                   cd.waitSamplingWhere(memIf(i).rsp.ready.toBoolean)
                   memIf(i).rsp.valid #= false
                 } else {

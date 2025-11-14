@@ -13,56 +13,31 @@ import scala.collection.mutable
 trait LinkBuilder {
 
   class LinkCollector {
-    val links = mutable.ArrayBuffer[Link]()
+    val links = mutable.Set[Link]()
     def add(link:Link): Unit = links += link
   }
 
   implicit val linkCollector = new LinkCollector
 
-  implicit class NodePimper(node:Node) {
+  implicit class NodePimper(node:NodeBaseApi) {
     def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDown(node)
     def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUp(node)
 
-    def <<(that:Node): Node = node <<DR()<< that
-    def >>(that:Node): Node = node >>DR()>> that
-    def <-<(that:Node): Node = node <<S()<< that
-    def >->(that:Node): Node = node >>S()>> that
-
-    def <<(that:CtrlNode): Node = node <<DR()<< that
-    def >>(that:CtrlNode): Node = node >>DR()>> that
-    def <-<(that:CtrlNode): Node = node <<S()<< that
-    def >->(that:CtrlNode): Node = node >>S()>> that
-
+    def <<(that:NodeBaseApi): NodeBaseApi = node <<DR()<< that
+    def >>(that:NodeBaseApi): NodeBaseApi = node >>DR()>> that
+    def <-<(that:NodeBaseApi): NodeBaseApi = node <<S()<< that
+    def >->(that:NodeBaseApi): NodeBaseApi = node >>S()>> that
   }
 
-  implicit class CtrlNodePimper(ctrlNode:CtrlNode) {
-    def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDown(ctrlNode.up)
-    def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUp(ctrlNode.down)
-
-    def <<(that:Node): Node = ctrlNode <<DR()<< that
-    def >>(that:Node): Node = ctrlNode >>DR()>> that
-    def <-<(that:Node): Node = ctrlNode <<S()<< that
-    def >->(that:Node): Node = ctrlNode >>S()>> that
-
-    def <<(that:CtrlNode): Node = ctrlNode <<DR()<< that
-    def >>(that:CtrlNode): Node = ctrlNode >>DR()>> that
-    def <-<(that:CtrlNode): Node = ctrlNode <<S()<< that
-    def >->(that:CtrlNode): Node = ctrlNode >>S()>> that
-  }
-
-  implicit class NodeSeqPimper(nodeSeq: Seq[Node]) {
+  implicit class NodeSeqPimper(nodeSeq: Seq[NodeBaseApi]) {
     def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDowns(nodeSeq)
     def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUps(nodeSeq)
-  }
-
-  implicit class CtrlNodeSeqPimper(ctrlNodeSeq: Seq[CtrlNode]) {
-    def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDowns(ctrlNodeSeq.map(_.up))
-    def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUps(ctrlNodeSeq.map(_.down))
   }
 
   trait LinkGenerator[T <: Link] {
     var ups: Seq[Node] = null
     var downs: Seq[Node] = null
+    val subLinks = mutable.ArrayBuffer[Link]()
 
     def up: Node = {
       assert(ups.size == 1); ups.head
@@ -72,21 +47,27 @@ trait LinkBuilder {
       assert(downs.size == 1); downs.head
     }
 
-    def setUps(nodes: Seq[Node]): this.type = {
+    def setUps(nodes: Seq[NodeBaseApi]): this.type = {
       assert(ups == null)
-      ups = nodes
+      ups = nodes.map{
+        case n:Node => n
+        case n:CtrlNode => subLinks.addOne(n) ; n.down
+      }
       this
     }
 
-    def setUp(node: Node): this.type = setUps(Seq(node))
+    def setUp(node: NodeBaseApi): this.type = setUps(Seq(node))
 
-    def setDowns(nodes: Seq[Node]): this.type = {
+    def setDowns(nodes: Seq[NodeBaseApi]): this.type = {
       assert(downs == null)
-      downs = nodes
+      downs = nodes.map{
+        case n:Node => n
+        case n:CtrlNode =>  subLinks.addOne(n) ; n.up
+      }
       this
     }
 
-    def setDown(node: Node): this.type = setDowns(Seq(node))
+    def setDown(node: NodeBaseApi): this.type = setDowns(Seq(node))
 
     def build: T
 
@@ -107,51 +88,26 @@ trait LinkBuilder {
   implicit object DummyImplicit extends DummyImplicit
 
   trait DULinkGenerator[T <: Link] extends LinkGenerator[T] {
-    def <<(that: Node)(implicit linkCollector: LinkCollector): Node = {
-      linkCollector.add(this.setUp(that).buildWithName)
+    def <<(that: NodeBaseApi)(implicit linkCollector: LinkCollector): NodeBaseApi = {
+      (this.setUp(that).buildWithName +:this.subLinks).foreach(linkCollector.add)
       that
     }
 
-    def <<(that: Seq[Node])(implicit linkCollector: LinkCollector): Seq[Node] = {
-      linkCollector.add(this.setUps(that).buildWithName)
+    def <<(that: Seq[NodeBaseApi])(implicit linkCollector: LinkCollector): Seq[NodeBaseApi] = {
+      (this.setUps(that).buildWithName +: this.subLinks).foreach(linkCollector.add)
       that
     }
-
-    def <<(that: CtrlNode)(implicit linkCollector: LinkCollector): Node = {
-      linkCollector.add(this.setUp(that.down).buildWithName)
-      linkCollector.add(that)
-      that.up
-    }
-
-    def <<(that: Seq[CtrlNode])(implicit linkCollector: LinkCollector, dummy: DummyImplicit): Seq[Node] = {
-      linkCollector.add(this.setUps(that.map(_.down)).buildWithName)
-      that.foreach(linkCollector.add)
-      that.map(_.up)
-    }
-
   }
 
   trait UDLinkGenerator[T <: Link] extends LinkGenerator[T] {
-    def >>(that: Node)(implicit linkCollector: LinkCollector): Node = {
-      linkCollector.add(this.setDown(that).buildWithName)
+    def >>(that: NodeBaseApi)(implicit linkCollector: LinkCollector): NodeBaseApi = {
+      (this.setDown(that).buildWithName +: this.subLinks).foreach(linkCollector.add)
       that
     }
 
-    def >>(that: Seq[Node])(implicit linkCollector: LinkCollector): Seq[Node] = {
-      linkCollector.add(this.setDowns(that).buildWithName)
+    def >>(that: Seq[NodeBaseApi])(implicit linkCollector: LinkCollector): Seq[NodeBaseApi] = {
+      (this.setDowns(that).buildWithName +: this.subLinks).foreach(linkCollector.add)
       that
-    }
-
-    def >>(that: CtrlNode)(implicit linkCollector: LinkCollector): Node = {
-      linkCollector.add(this.setDown(that.up).buildWithName)
-      linkCollector.add(that)
-      that.down
-    }
-
-    def >>(that: Seq[CtrlNode])(implicit linkCollector: LinkCollector, dummy: DummyImplicit): Seq[Node] = {
-      linkCollector.add(this.setDowns(that.map(_.up)).buildWithName)
-      that.foreach(linkCollector.add)
-      that.map(_.down)
     }
   }
 
@@ -203,8 +159,8 @@ trait PipelineService extends LinkBuilder {
 
   def getLinks() : Seq[Link] = linkCollector.links.toSeq
 
-  def headNodes : Seq[Node]
-  def tailNodes : Seq[Node]
+  def headNodes : Seq[NodeBaseApi]
+  def tailNodes : Seq[NodeBaseApi]
   def headNode = {
     assert(headNodes.size == 1)
     headNodes.head
@@ -214,8 +170,8 @@ trait PipelineService extends LinkBuilder {
     tailNodes.head
   }
 
-  def outNodes: Seq[Node] = ???
-  def inNodes: Seq[Node] = ???
+  def outNodes: Seq[NodeBaseApi] = ???
+  def inNodes: Seq[NodeBaseApi] = ???
 
 }
 

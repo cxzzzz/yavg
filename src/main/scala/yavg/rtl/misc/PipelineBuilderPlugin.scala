@@ -15,6 +15,7 @@ class PipelineBuilderPlugin extends FiberPlugin with PipelineService {
     Fiber.awaitCheck()
     val pipelines = host.list[PipelineService]
     val links = pipelines.flatMap(_.getLinks())
+      .toSet.toSeq // to avoid duplicates
     Builder(links)
   }
 }

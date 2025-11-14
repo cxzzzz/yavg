@@ -12,14 +12,18 @@ import yavg.rtl.core.schedule.ScheduleService
 
 import scala.collection.mutable.ArrayBuffer
 
+case class LoadStoreMemFlags() extends Bundle{
+  val fence = Bool()
+}
+
+case class LoadStoreMemTag(warpNum:Int) extends Bundle{
+  val fence = Bool()
+  val wid = UInt(log2Up(warpNum) bits)
+}
+
 class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
   def headNodes() = Seq(logic.inNode)
   def tailNodes() = Seq[Node]()
-
-  case class MemTag() extends Bundle {
-    val wid = UInt(log2Up(gp.warpNum) bits)
-    val uuid = UInt(gp.uuidWidth bits)
-  }
 
   object OPType extends SpinalEnum{
     val NONE, LD, ST = newElement()
@@ -49,7 +53,7 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
 
   val logic = during build new Area{
     val memIf = Vec.fill(gp.threadNumPerWarp){master(MemBusIf(dataWidth = gp.xlen , addrWidth = gp.dCacheAddrWidth,
-      flagsWidth = 3, tagWidth = MemTag().getBitsWidth)) }
+      flagsGen = new LoadStoreMemFlags(), tagGen = new LoadStoreMemTag(gp.warpNum)))}
 
     val inNode, reqNode, reorderInNode, reorderOutNode, rspNode ,joinNode, outNode = Node()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(gp.warpNum) bits)
@@ -71,10 +75,9 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
     val immExt = Payload(SInt(gp.xlen bits))
     val addrOffset = Payload(UInt(log2Up(gp.xlen/8) bits))
     val addr = Payload(UInt(gp.xlen bits))
-    val memTag = MemTag()
+    val memTag = new LoadStoreMemTag(gp.warpNum)
     val in_ = new inNode.Area{
       immExt := this(IMM_I.value).asSInt.resize(gp.xlen)
-      memTag.uuid := 0
       memTag.wid := gp.warpId
 
       for(i <- 0 until gp.threadNumPerWarp) {
@@ -102,9 +105,10 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
           this.driveTo(memReq)((req, node)=> {
             req.addr := ((this(addr,i) >> log2Up(memByte)) << log2Up(memByte)).resized
             req.data := this(RS2.value, i) |<< (this(addrOffset, i) * 8)
-            req.flags := 0
+            req.flags.fence := False
             req.strb := strbPre |<< this(addrOffset, i)
-            req.tag := memTag.asBits
+            req.tag.fence := False
+            req.tag.wid := gp.warpId
             req.write := pre.op === OPType.ST
           })
 
@@ -124,7 +128,7 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
 
     for(i <- 0 until gp.threadNumPerWarp){
       val memRsp = memIf(i).rsp
-      val memTag = memRsp.tag.as(MemTag())
+      val memTag = memRsp.tag
       memRsp.ready := rspDataBufValid(memTag.wid)(i) === False
       when(memRsp.fire){
         rspDataBufValid(memTag.wid)(i) := True
