@@ -41,6 +41,7 @@ class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScorebo
   override def headNodes(): Seq[Node] = Seq(logic.inNode)
   override def tailNodes(): Seq[Node] = Seq(logic.outNode)
 
+  //TODO: fix war
   val logic = during build new Area{
 
     val inNode, checkRawNode, checkRawOutNode, outNode = new Node()
