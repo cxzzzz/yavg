@@ -52,6 +52,7 @@ class SchedulePlugin(gp:GlobalParam) extends StatefulContextPlugin {
     assert(lock.isLocked)
     lock.unlock()
     Thread.`yield`()
+    Thread.sleep(10)
     lock.lock()
   }
 

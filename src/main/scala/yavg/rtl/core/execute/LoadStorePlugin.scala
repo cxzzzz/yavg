@@ -9,6 +9,7 @@ import yavg.isa.Vortex.{IMM_I, RD, RS1, RS2}
 import yavg.rtl.core.fetch.MemBusIf
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
+import yavg.rtl.lib.pipeline.CtrlNode
 
 import scala.collection.mutable.ArrayBuffer
 
@@ -26,13 +27,13 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
   def tailNodes() = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, LD, ST = newElement()
+    val NONE, LD, ST, FENCE = newElement()
   }
   assert(gp.dCacheDataWidth == gp.xlen) // TODO: support different data width
 
   val pre = during setup new Area{
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
-    val rwNode = host[ScheduleService].addResumeWarpNode()
+    val rwNode, fenceRwNode = host[ScheduleService].addResumeWarpNode()
 
     val op = Payload(OPType())
     val dataSize = Payload(UInt(log2Up((gp.xlen / 8) + 1) bits))
@@ -47,7 +48,8 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
     add(Vortex.SH()).decode(op -> OPType.ST, dataSize -> U(2))
     add(Vortex.SB()).decode(op -> OPType.ST, dataSize -> U(1))
 
-    rwNode(rwNode.updatePC).setIdle()
+    add(Vortex.FENCE()).decode(op -> OPType.FENCE, dataSize -> U(0))
+
     setup()
   }
 
@@ -55,15 +57,18 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
     val memIf = Vec.fill(gp.threadNumPerWarp){master(MemBusIf(dataWidth = gp.xlen , addrWidth = gp.dCacheAddrWidth,
       flagsGen = new LoadStoreMemFlags(), tagGen = new LoadStoreMemTag(gp.warpNum)))}
 
-    val inNode, reqNode, reorderInNode, reorderOutNode, rspNode ,joinNode, outNode = Node()
+    val inNode, reqNode, reorderInNode, reorderOutNode, rspNode ,joinNode, outNode, preRwNode, preFenceRwNode = CtrlNode()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(gp.warpNum) bits)
     val reqForkNodes = Seq.fill(gp.threadNumPerWarp){Node()}
 
-    inNode >> FK(true) >> Seq(reorderInNode, reqNode)
+    inNode >> FK(true) >> Seq(reorderInNode, reqNode, preRwNode)
+    preRwNode >> pre.rwNode
+
     reqNode >> FK(false) >> reqForkNodes
     reorderInNode >>R(gp.warpNum)(reorderInAddr, reorderOutAddr)>> reorderOutNode
     Seq(reorderOutNode, rspNode) >>J()>> joinNode
-    joinNode >-> outNode >>FK(false)>> Seq(pre.wbNode, pre.rwNode)
+    joinNode >-> outNode >>FK(false)>> Seq(pre.wbNode, preFenceRwNode)
+    preFenceRwNode >> pre.fenceRwNode
 
     val rspDataBuf = Vec.fill(gp.warpNum){Vec.fill(gp.threadNumPerWarp){Reg(Bits(gp.xlen bits))}}
     val rspDataBufValid = Vec.fill(gp.warpNum){Vec.fill(gp.threadNumPerWarp){Reg(Bool()) init False}}
@@ -89,6 +94,11 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
       }
     }
 
+    val preRw = new preRwNode.Area{
+      pre.rwNode.updatePC.setIdle()
+      terminateWhen(pre.op === OPType.FENCE)
+    }
+
     for(i <- 0 until gp.threadNumPerWarp){
       val reqForkNode = reqForkNodes(i)
       val memReq = memIf(i).req
@@ -103,13 +113,23 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
 
         when(gp.threadMask(i)){
           this.driveTo(memReq)((req, node)=> {
-            req.addr := ((this(addr,i) >> log2Up(memByte)) << log2Up(memByte)).resized
-            req.data := this(RS2.value, i) |<< (this(addrOffset, i) * 8)
-            req.flags.fence := False
-            req.strb := strbPre |<< this(addrOffset, i)
-            req.tag.fence := False
-            req.tag.wid := gp.warpId
-            req.write := pre.op === OPType.ST
+            when(pre.op === OPType.FENCE){
+              req.addr := 0
+              req.data := 0
+              req.strb := 0
+              req.flags.fence := True
+              req.tag.fence := True
+              req.tag.wid := gp.warpId
+              req.write := False
+            } otherwise {
+              req.addr := ((this (addr, i) >> log2Up(memByte)) << log2Up(memByte)).resized
+              req.data := this (RS2.value, i) |<< (this (addrOffset, i) * 8)
+              req.flags.fence := False
+              req.strb := strbPre |<< this (addrOffset, i)
+              req.tag.fence := False
+              req.tag.wid := gp.warpId
+              req.write := pre.op === OPType.ST
+            }
           })
 
           when(memReq.fire && memReq.write){
@@ -170,6 +190,11 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
           }
         }
       }
+    }
+
+    val preFenceRw = new preFenceRwNode.Area{
+      pre.fenceRwNode.updatePC.setIdle()
+      terminateWhen(pre.op =/= OPType.FENCE)
     }
   }
 }

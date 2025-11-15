@@ -17,11 +17,12 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
   val supportedInstrs = compiledHw.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
 
   def genTestInstrs(instr:Instruction): Map[Long, Seq[Instruction]] = {
+    val activeWarpNum = Gen.choose(1, gp.warpNum).sample.get
     instr match {
-      case instr: WarpCtrlInstr => instr match {
-        case instr: WSPAWN => Map( 0L -> (InstrRandomizer.sample(ADDI()).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12<<1) ::
+      case instr: WarpCtrlInstr => {instr match {
+        case instr: WSPAWN => Map( 0L -> (ADDI().RS1(0).RD(1).IMM(activeWarpNum) :: ADDI().RS1(0).RD(2).IMM(12) ::
           WSPAWN().RS1(1).RS2(2) :: InstrRandomizer.sample(ORI()) :: Nil))
-        case instr: TMC => Map( 0L -> (InstrRandomizer.sample(ADDI()).RS1(0).RD(1) +: ADDI().RS1(0).RD(2).IMM(12<<1) +:
+        case instr: TMC => Map( 0L -> (ADDI().RS1(0).RD(1).IMM(activeWarpNum)  +: ADDI().RS1(0).RD(2).IMM(12) +:
           WSPAWN().RS1(1).RS2(2) +: genRegInitInstrs() :+ InstrRandomizer.sample(TMC()) :+ InstrRandomizer.sample(ORI())))
         //TODO: direct case
         case _: SPLIT | _: JOIN => {
@@ -40,9 +41,16 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
               ORI().RS1(0).RD(10).IMM(200) ::
               JOIN() :: Nil))
         }
-        case _: BAR => Map()
-
-      }
+        case _: BAR => {
+          val barrierId = Gen.choose(1, gp.warpNum/2 - 1).sample.get
+          val warpNumPerBarrier = Gen.choose(2, gp.warpNum).sample.get
+          val barrierGroupNum = Gen.choose(1, gp.warpNum/warpNumPerBarrier).sample.get
+          val activeWarpNum = warpNumPerBarrier * barrierGroupNum
+          Map(
+            0L -> (ADDI().RS1(0).RD(1).IMM(activeWarpNum) :: ADDI().RS1(0).RD(2).IMM(12) ::
+              WSPAWN().RS1(1).RS2(2) :: ADDI().RS1(0).RD(5).IMM(barrierId) :: ADDI().RS1(0).RD(6).IMM(warpNumPerBarrier) :: BAR().RS1(5).RS2(6) :: InstrRandomizer.sample(ORI()) :: Nil))
+        }
+      }}
       case instr: BType => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr).IMM(8), InstrRandomizer.sample(ORI()))))
       case _: JAL | _: JALR  => {
         val jImm = instr match {
@@ -55,7 +63,7 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
         }
         val activeWarpNum = Gen.choose(1, gp.warpNum).sample.get
         val jalInstrs: Seq[Instruction] =
-          (ADDI().IMM(activeWarpNum).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12<<1) :: WSPAWN().RS1(1).RS2(2) :: Nil) ++ genRegInitInstrs() ++ (InstrRandomizer.sample(TMC()) :: jInstr :: Nil)
+          (ADDI().IMM(activeWarpNum).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12) :: WSPAWN().RS1(1).RS2(2) :: Nil) ++ genRegInitInstrs() ++ (InstrRandomizer.sample(TMC()) :: jInstr :: Nil)
 
         Map(0L -> jalInstrs,
           (jalInstrs.length *4 - 4 + jImm*2).toLong -> (InstrRandomizer.sample(ORI())::Nil),
@@ -136,7 +144,7 @@ object VortexCoreSingleInstrTestbench extends App {
   scribe.Logger.root.withMinimumLevel(Level.Info).replace()
   val tb = new VortexCoreSingleInstrTestbench(new VortexCore(gp), new CoreSimulator(new VortexCoreContext(gp)))
   //for(i <- 0 until 20) {
-  //  tb.run(100000, instrs = SPLIT() :: Nil)
+  //  tb.run(100000, instrs = BAR() :: Nil)
   //}
   for(i <- 0 until 5) {
     tb.run(5_000_000)

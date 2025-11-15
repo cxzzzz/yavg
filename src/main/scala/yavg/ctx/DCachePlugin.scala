@@ -17,7 +17,7 @@ class DCachePlugin extends StatefulContextPlugin {
   val defaultValueMap: Long=>Int = _.toInt & 0xff
 
   def read(addr:Long , byte:Int, checkAlign:Boolean = true):BigInt = {
-    if(checkAlign) assert(addr % byte == 0)
+    if(checkAlign) assert(byte == 0 || addr % byte == 0)
     var data: BigInt = 0
     for(i <- byte-1 to 0 by -1) {
       data = (data << 8) + mem.getOrElse[Int](addr + i, defaultValueMap(addr + i))

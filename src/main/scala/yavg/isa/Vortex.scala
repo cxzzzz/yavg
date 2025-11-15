@@ -27,7 +27,8 @@ class VortexCoreContext(val gp:GlobalParam) extends Context {
     new SchedulePlugin(gp),
     new SimtStackPlugin[IPDOMItem](gp),
     new ICachePlugin(gp.instrWidth),
-    new DCachePlugin()
+    new DCachePlugin(),
+    new BarrierPlugin(gp.warpNum/2),
   )
   plugins.foreach(_.setHost(host))
 }
@@ -474,6 +475,16 @@ object Vortex extends AreaRoot{
     }
   }
 
+  case class FENCE() extends VortexInstr with ThreadIndependentInstructionModel {
+    val uop = SingleDecoding(M"000011111111-----000-----0001111")
+    override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
+      // do nothing because memory order of simulation is sequential
+      // read addr 0 to make sure trace is the same as  hardware
+      val dcache = ctx.host[DCachePlugin]
+      dcache.read(0, 0)
+    }
+  }
+
   case class AUIPC() extends VortexInstr with ThreadIndependentInstructionModel {
     val uop = SingleDecoding(M"-------------------------0010111")
     val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
@@ -533,8 +544,10 @@ object Vortex extends AreaRoot{
       val oldTMasks = sch.activeThreads(warpId)
       val lastActiveThreadIndex = getLastActiveThreadIndex(oldTMasks.map(_.get))
 
-      val newActiveWarpNum = mask(reg.read(warpId)(lastActiveThreadIndex)(RS1.addr), width = log2Up(gp.warpNum)).toInt
-      val newPC = mask(reg.read(warpId)(lastActiveThreadIndex)(RS2.addr) >> 1, width = gp.pcWidth).toLong
+      val newActiveWarpNum = reg.read(warpId)(lastActiveThreadIndex)(RS1.addr)
+      assert(newActiveWarpNum <= gp.warpNum, s"new warpNum ${newActiveWarpNum} must be less than ${gp.warpNum}")
+
+      val newPC = mask(reg.read(warpId)(lastActiveThreadIndex)(RS2.addr), width = gp.pcWidth).toLong
 
       breakable {
         while (true) {
@@ -637,7 +650,7 @@ object Vortex extends AreaRoot{
   case class BAR() extends  VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
     val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
     val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
-    val uop = SingleDecoding(M"0000000----------011-----0001011")
+    val uop = SingleDecoding(M"0000000----------011000000001011")
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
       val reg = ctx.host[RegFileService]
@@ -653,11 +666,12 @@ object Vortex extends AreaRoot{
         assert(size == reg.read(warpId)(i)(RS2.addr), "barrier size divaricated")
       }
       assert(size <= gp.warpNum, "barrier size overflow")
-      val realSize = if(size == 0) gp.warpNum else size
-      bar.arrive(barrierId, realSize)
+      assert(size > 0, "barrier size must > 0")
+      bar.arrive(barrierId, size)
       breakable{
         while(true){
           if(bar.isReady(barrierId)){
+            bar.depart(barrierId)
             break()
           } else {
             sch.`yield`()

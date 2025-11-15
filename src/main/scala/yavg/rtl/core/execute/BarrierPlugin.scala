@@ -34,12 +34,15 @@ class BarrierPlugin(gp:GlobalParam, barrierNum:Int) extends ExecutePlugin {
       val rs1Values = Vec((0 until gp.threadNumPerWarp).map(this(RS1.value, _)))
       val rs2Values = Vec((0 until gp.threadNumPerWarp).map(this(RS2.value, _)))
       val lastActiveThreadId =  OHToUInt(OHMasking.last(this(gp.threadMask).asBools))
-      barrierId := rs1Values(lastActiveThreadId).asUInt.resize(log2Up(barrierNum))
-      barrierSize := rs2Values(lastActiveThreadId).asUInt.resize(log2Up(gp.warpNum + 1))
+      val rs1Value = rs1Values(lastActiveThreadId)
+      val rs2Value = rs2Values(lastActiveThreadId)
+      barrierId := rs1Value.asUInt.resize(log2Up(barrierNum))
+      barrierSize := rs2Value.asUInt.resize(log2Up(gp.warpNum + 1))
 
       when(this.isFiring){
-        assert(RS1.value.asUInt < barrierNum)
-        assert(RS2.value.asUInt <= gp.warpNum )
+        assert(rs1Value.asUInt < barrierNum, f"Barrier id must be less than barrier num ${barrierNum}")
+        assert(rs2Value.asUInt <= gp.warpNum, f"Barrier size must be less than warp num ${gp.warpNum}")
+        assert(rs2Value.asUInt > 0, "Barrier size must be greater than 0")
         barrierCnts(barrierId) := barrierCnts(barrierId) + 1
         barrierMasks(barrierId)(gp.warpId) := True
       }

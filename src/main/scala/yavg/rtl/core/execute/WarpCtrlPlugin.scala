@@ -58,8 +58,13 @@ class WarpCtrlPlugin (gp:GlobalParam) extends ExecutePlugin  {
       link.haltWhen(activeWarpNum =/= 1)
       pre.wspawnUwsNode.payloads.clearAll(this)
 
-      val newActiveWarpMask = ((U(1) << rs1Value(0 until log2Up(gp.warpNum)).asUInt) - 1).asBits
-      val newPC = (rs2Value >> 1).asUInt
+      val newActiveWarpNum = rs1Value.asUInt
+      when(this.isFiring){
+        assert(newActiveWarpNum <= gp.warpNum, "newActiveWarpNum must less than gp.warpNum")
+      }
+
+      val newActiveWarpMask = ((U(1) << newActiveWarpNum(0 until log2Up(gp.warpNum+1))) - 1).asBits
+      val newPC = rs2Value.asUInt
       for(i <- 0 until gp.warpNum){
         when(gp.warpId =/= i){
           pre.wspawnUwsNode.updateActiveWarps.setOne(i)(_ := newActiveWarpMask(i))
