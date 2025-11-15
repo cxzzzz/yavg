@@ -37,7 +37,6 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
     add(Vortex.JOIN()).decode(op -> OPType.JOIN)
     //add(Vortex.PRED()).decode(op -> OPType.PRED)
 
-    val rwNode = host[ScheduleService].addResumeWarpNode()
     val uwsNode = host[ScheduleService].addUpdateWarpStatusNode()
     val warpStatusIf = host[ScheduleService].getWarpStatusIf
 
@@ -56,7 +55,7 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
     val inNode, outNode = new Node
     val opNode = new CtrlNode
 
-    inNode >> opNode >-> outNode >>FK(synchronous = false)>> Seq(pre.uwsNode, pre.rwNode)
+    inNode >> opNode >-> outNode >> pre.uwsNode
 
     val newTMask = Payload(Bits(gp.warpNum bits))
 
@@ -86,7 +85,6 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
 
       stackPop.setBlocked()
       pre.uwsNode.payloads.clearAll(this.down)
-      pre.rwNode.payloads.updatePC.setIdle()
 
 
       for(i <- 0 until gp.threadNumPerWarp){
@@ -136,13 +134,13 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
             }
             translateFromStream(stackPop)(_=>())
           }
-          pre.rwNode.updatePC.valid := True
-          pre.rwNode.updatePC.payload := Mux[UInt](hasThen, thenPC, elsePC)
+          pre.uwsNode.updateWarpPcs.setOne(gp.warpId)(_ := Mux[UInt](hasThen, thenPC, elsePC))
           pre.uwsNode.updateActiveThreads.setOne(gp.warpId)(_ := Mux[Bits](hasThen, thenTMask, elseTMask))
         }
 
         is(OPType.JOIN) {
-          when(!stackEmpty && stackPop.cnt === 0){ // real div branch
+          when(this.isFiring){assert(!stackEmpty, "stack empty")}
+          when(stackPop.cnt === 0){ // real div branch
             when(stackPop.payload.isLast){ // pop , continue(not update pc)
               translateFromStream(stackPop)(_=>())
             } otherwise { // if !pop.last ,then re push , goto else branch(update pc)
@@ -158,7 +156,7 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
             }
             pre.uwsNode.updateActiveThreads.setOne(gp.warpId)(_ := stackPop.payload.nextThreadMask)
             pre.uwsNode.updateWarpPcs.setOne(gp.warpId)(_ := stackPop.payload.nextPC)
-          } elsewhen(!stackEmpty) { // update only when there are any item in stack
+          } otherwise { // update only when there are any item in stack
             translateFromStream(stackPop)(_=>())
             translateIntoFlow(stackPushFlow){
               (item) => {
@@ -169,6 +167,8 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
           }
         }
       }
+
+      pre.uwsNode.updateStalledWarps.setOne(gp.warpId)(_ := False)
     }
   }
 
