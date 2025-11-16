@@ -133,7 +133,7 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
             }
           }
 
-          when(stackOccupancy =/= rdPtr) { // isDvg
+          when(stackOccupancy =/= rdPtr && rdPtr.asSInt >= 0) { // isDvg
             when(this.isFiring){
               assert(rdPtr + 1 === stackOccupancy)
             }

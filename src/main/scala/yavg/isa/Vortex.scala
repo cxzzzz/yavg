@@ -634,11 +634,12 @@ object Vortex extends AreaRoot{
       val oldThreadMasks = sch.activeThreads(warpId).map(_.get)
       val lastActiveThreadIndex = getLastActiveThreadIndex(oldThreadMasks)
       val ptr = reg.read(warpId)(lastActiveThreadIndex)(RS1.addr).toInt
+
       for(i <- 0 until gp.threadNumPerWarp if oldThreadMasks(i)){
-        assert(reg.read(warpId)(i)(RS1.addr) == ptr, "the branch's join target divaricated")
+        assert(reg.read(warpId)(i)(RS1.addr).toInt == ptr, "the branch's join target divaricated")
       }
 
-      if(ptr != ipdomStack.length(warpId)){ // is dvg
+      if(ptr != ipdomStack.length(warpId) && ptr >= 0){ // is dvg
         val item = ipdomStack.pop(warpId)
         if(!item.isLast){
           ipdomStack.push(warpId, IPDOMItem(nextPC = 0,
