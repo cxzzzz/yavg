@@ -8,32 +8,29 @@ class StreamStack[T <: Data](dataGen: =>T, depth:Int) extends Component {
   val io = new Bundle {
     val push = slave Stream(dataGen)
     val pop = master Stream(dataGen)
-    val popPtr = out UInt(log2Up(depth) bits)
-    val pushPtr = out UInt(log2Up(depth) bits)
-    val empty, full = out Bool()
+    val occupancy = out UInt(log2Up(depth+1) bits)
+    val availability = out UInt (log2Up(depth + 1) bits)
   }
 
   val stack = Reg(Vec.fill(depth)(dataGen))
 
-  val pushPtr,popPtr =UInt(log2Up(depth) bits)
-  val ptr = Reg(SInt(log2Up(depth) + 1 bits)) init(-1)
+  val pushPtr,popPtr =UInt(log2Up(depth+1) bits)
+  //val ptr = Reg(SInt(log2Up(depth) + 1 bits)) init(-1)
 
-  io.empty := ptr < 0
-  io.full := (ptr === depth - 1) && !io.pop.ready
-  popPtr := ptr.asUInt.resized
-  pushPtr := (ptr - io.pop.fire.asUInt.intoSInt + 1).asUInt.resized
-  io.pushPtr := pushPtr
-  io.popPtr := popPtr
+  popPtr.setAsReg() init popPtr.getAllTrue
+  popPtr := popPtr - io.pop.fire.asUInt + io.push.fire.asUInt
 
-  io.pop.valid := !io.empty
-  io.pop.payload := stack(io.popPtr)
+  pushPtr := popPtr + 1 - io.pop.fire.asUInt
 
-  io.push.ready := !io.full
+  io.occupancy := popPtr + 1
+  io.availability := (depth - 1) - popPtr
+
+  io.pop.valid := popPtr =/= popPtr.getAllTrue
+  io.pop.payload := stack(popPtr.resized)
+
+  io.push.ready := pushPtr < depth // allow push when stack is full and pop
   when(io.push.fire){
-    stack(pushPtr) := io.push.payload
+    stack(pushPtr.resized) := io.push.payload
   }
 
-  when(io.push.fire || io.pop.fire){
-    ptr := ptr - io.pop.fire.asUInt.intoSInt + io.push.fire.asUInt.intoSInt
-  }
 }

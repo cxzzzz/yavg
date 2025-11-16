@@ -9,6 +9,7 @@ import yavg.rtl.core.execute.ExecutePlugin
 import yavg.sim.{CoreSimulator, WarpSimulator}
 import yavg.test.lib.InstrRandomizer
 import org.scalacheck.Gen
+import scribe.file.FileWriter
 
 import scala.::
 
@@ -29,17 +30,16 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
           Map( 0L ->
             (ORI().RS1(0).IMM((1L << gp.threadNumPerWarp)-1).RD(1) ::
               TMC().RS1(1) ::
-              CSRRS().RS1(0).IMM(0xCC0).RD(10)::
+              CSRRS().RS1(0).IMM(0xCC0).RD(10)::    // thread id
               InstrRandomizer.sample(ORI()).RD(3)::
               AND().RS1(3).RS2(10).RD(3)::
-              InstrRandomizer.sample(ORI()).RD(3)::
-              LUI().RD(4).IMM(0)::
-              ORI().RD(4).IMM(44)::
-              SPLIT().RS1(3).RS2(4) ::
+              InstrRandomizer.sample(ORI()).RD(3):: // random cond value
+              ADDI().RD(4).RS1(0).IMM(10*4)::
+              SPLIT().RS1(3).RS2(4).RD(11) ::
               XORI().RS1(0).RD(10).IMM(100) ::
               JAL().RD(0).IMM(2*2) ::
               ORI().RS1(0).RD(10).IMM(200) ::
-              JOIN() :: Nil))
+              JOIN().RS1(11) :: Nil))
         }
         case _: BAR => {
           val barrierId = Gen.choose(1, gp.warpNum/2 - 1).sample.get
@@ -141,10 +141,10 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
 
 object VortexCoreSingleInstrTestbench extends App {
   val gp = GlobalParam()
-  scribe.Logger.root.withMinimumLevel(Level.Info).replace()
+  scribe.Logger.root.withMinimumLevel(Level.Info).withHandler(writer=new FileWriter("log.txt")).replace()
   val tb = new VortexCoreSingleInstrTestbench(new VortexCore(gp), new CoreSimulator(new VortexCoreContext(gp)))
   //for(i <- 0 until 20) {
-  //  tb.run(100000, instrs = BAR() :: Nil)
+  //  tb.run(1_000_000, instrs = SPLIT() :: Nil)
   //}
   for(i <- 0 until 5) {
     tb.run(5_000_000)

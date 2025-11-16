@@ -10,8 +10,8 @@ import yavg.rtl.core.schedule.ScheduleService
 
 class WarpCtrlPlugin (gp:GlobalParam) extends ExecutePlugin  {
 
-  def headNodes() = Seq(logic.inNode)
-  def tailNodes() = Seq[Node]()
+  def headNodes = Seq(logic.inNode)
+  def tailNodes = Seq[Node]()
 
   object OPType extends SpinalEnum{
     val NONE, TMC, WSPAWN = newElement()
@@ -36,6 +36,7 @@ class WarpCtrlPlugin (gp:GlobalParam) extends ExecutePlugin  {
 
     val inNode, opNode, opPipeNode = new Node()
     val wspawnCtrlNode, wspawnOutNode, defaultOutNode = new Node()
+
 
     inNode >> opNode >-> opPipeNode >>DM((opPipeNode(pre.op) === OPType.WSPAWN).asUInt)>> Seq(defaultOutNode, wspawnCtrlNode)
     defaultOutNode >>FK(synchronous = true)>> Seq(pre.defaultUwsNode, pre.defaultRwNode)
