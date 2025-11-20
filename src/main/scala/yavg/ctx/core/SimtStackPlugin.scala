@@ -18,9 +18,9 @@ class SimtStackPlugin[T](gp:GlobalParam) extends StatefulContextPlugin{
 
   def head(warpId:Int): T = stacks(warpId).head
 
-  def getPushPtr(warpId:Int):Int = stacks(warpId).size
+  //def getPushPtr(warpId:Int):Int = stacks(warpId).size
 
-  def getPopPtr(warpId:Int):Int = stacks(warpId).size - 1
+  //def getPopPtr(warpId:Int):Int = stacks(warpId).size - 1
 
   def pop(warpId:Int): T = {
     stacks(warpId).pop()

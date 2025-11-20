@@ -89,13 +89,11 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
       val hasThen = thenTMask.orR
       val hasElse = elseTMask.orR
 
-      val thenPC = this(gp.pc) + gp.instrByte
       val elsePC = rs2Values(lastActiveThreadIdx).asUInt
 
       switch(this(pre.op)) {
 
         is(OPType.SPLIT) {
-
           for (i <- 0 until gp.threadNumPerWarp) {
             when(this.isValid && gp.threadMask(i)) {
               assert(rs2Values(i).asUInt === elsePC, "the branch's else target divaricated")
@@ -110,7 +108,7 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
           when(hasThen && hasElse) { // create a new item
             translateIntoFlow(stackPushFlow) {
               (item) => {
-                item.nextPC := elsePC
+                item.nextPC := gp.pc + gp.instrByte
                 item.isLast := False
                 item.nextThreadMask := elseTMask
               }
@@ -119,23 +117,21 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
               assert(stackPush.fire, "stack push failed")
             }
           }
-          pre.uwsNode.updateWarpPcs.setOne(gp.warpId)(_ := Mux[UInt](hasThen, thenPC, elsePC))
+          pre.uwsNode.updateWarpPcs.setOne(gp.warpId)(_ := gp.pc + gp.instrByte)
           pre.uwsNode.updateActiveThreads.setOne(gp.warpId)(_ := Mux[Bits](hasThen, thenTMask, elseTMask))
         }
 
         is(OPType.JOIN) {
           val rdPtr = rs1Values(lastActiveThreadIdx).asUInt
-          when(this.isFiring){
-            for(i <- 0 until gp.threadNumPerWarp){
-              when(gp.threadMask(i)){
-                assert(rs1Values(i).asUInt === rdPtr, "the branch's join target divaricated")
-              }
-            }
-          }
 
-          when(stackOccupancy =/= rdPtr && rdPtr.asSInt >= 0) { // isDvg
-            when(this.isFiring){
+          when(stackOccupancy =/= rdPtr) { // isDvg
+            when(this.isFiring) {
               assert(rdPtr + 1 === stackOccupancy)
+              for (i <- 0 until gp.threadNumPerWarp) {
+                when(gp.threadMask(i)) {
+                  assert(rs1Values(i).asUInt === rdPtr, "the branch's join target divaricated")
+                }
+              }
             }
             translateFromStream(stackPop)(popitem => {
               when(!popitem.isLast) {
