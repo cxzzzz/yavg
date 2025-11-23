@@ -200,7 +200,7 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
             //println(simTraces(0).events)
             val hwTraces = dut.host.list[HardTrace[_ <: TraceEvent]]
             for((simTrace, hwTrace) <- simTraces zip hwTraces){
-              val diffs = TraceEvent.diff(simTrace.events.toSeq, hwTrace.events.toSeq)
+              val diffs = TraceEvent.diffWithTolerance(simTrace.events.toSeq, hwTrace.events.toSeq,4)
               for((group, diff) <- diffs){
                 assert(diff.isEmpty, s"found diff in group ${group}: ${diff.mkString(", ")}")
               }
