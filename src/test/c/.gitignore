@@ -1,0 +1,16 @@
+# Build directories
+build/
+dist/
+
+# for projects that use SCons for building: http://http://www.scons.org/
+.sconsign.dblite
+
+# When scons configure fails, SCons outputs these
+config.log
+.sconf_temp
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+.Python

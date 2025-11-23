@@ -1,0 +1,8 @@
+import build
+import glob
+import os
+
+env = Environment(ENV = os.environ)
+env['PROJECT'] = 'shared_memory_reduction'
+build.Init(env)
+build.Build(env)
