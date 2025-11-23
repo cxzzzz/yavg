@@ -63,13 +63,15 @@ class RegfileTracePlugin(gp:GlobalParam) extends FiberPlugin with RegfileService
     for( (node, rd) <- writeBackNodes){
       fork{
         while(true){
-          //node.valid.clockDomain.waitSampling()
-          node.valid.clockDomain.waitFallingEdge()
+          node.valid.clockDomain.waitSampling()
           if(node.valid.toBoolean && node.ready.toBoolean){
+            val threadMasks = node(gp.threadMask).toBooleans
+            val warpId = node(gp.warpId).toInt
+            val pc = node(gp.pc).toBigInt
             for(i <- 0 until gp.threadNumPerWarp){
-              if(node(gp.threadMask).toBooleans(i)){
-                val threadId = node(gp.warpId).toInt * gp.threadNumPerWarp + i
-                val event = new RegFileEvent( threadId, pc = node(gp.pc).toBigInt,
+              if(threadMasks(i)){
+                val threadId = warpId * gp.threadNumPerWarp + i
+                val event = new RegFileEvent( threadId, pc = pc,
                   write = true, addr = node(rd.addr).toBigInt, data = node(rd.value, i).toBigInt,
                   strb = node(rd.strb).toBigInt
                 )
