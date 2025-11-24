@@ -96,7 +96,7 @@ def CreateCToIRBuilder(env):
     builder = Builder(
         action=[
             f"$CLANG $IR_FLAGS -S -emit-llvm $SOURCE -o ${{TARGET.base}}.tmp.ll",
-            f"$OPT -S ${{TARGET.base}}.tmp.ll -o ${{TARGET.base}}.ll -load $CLANG_LIB_PATH/LLVMHello.so --bugpoint-enable-legacy-pm -gpgpu-branch-instrumentation ",
+            f"$OPT -S ${{TARGET.base}}.tmp.ll -o ${{TARGET.base}}.ll -load $CLANG_LIB_PATH/LLVMYAVG.so --bugpoint-enable-legacy-pm -structurizecfg  -gpgpu-branch-instrumentation" # -print-after-all" 
         ]
         ,suffix = '.ll',
         src_suffix = '.c',

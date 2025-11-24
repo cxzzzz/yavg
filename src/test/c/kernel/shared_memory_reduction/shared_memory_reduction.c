@@ -1,11 +1,11 @@
 #include "yavg.h"
+#include "yavg_print.h"
 
-
-int putchar(char c){
-    volatile char* a = (char *)0xfe000000;
-    *a = c;
-    return (int)c;
-}
+//int putchar(char c){
+//    volatile char* a = (char *)0xfe000000;
+//    *a = c;
+//    return (int)c;
+//}
 
 int printk_hex(int hex){
     char* str = "0123456789abcdef";
@@ -85,23 +85,19 @@ int d_partial_sums[1];
 void shared_memory_reduction_kernel_test(){
     int sum = 0;
     if(threadIdx.x == 0){
-        printk(">>>>>>> shared_memory_reduction_kernel_test >>>>>>>\n");
+        printf(">>>>>>> shared_memory_reduction_kernel_test >>>>>>>\n");
         for(int i=0;i<n;i++){
             d_data[i] = i;
         }
-        printk("calcu sum of d_data[0~n-1]\n");
-        printk("golden sum is: ");
+        printf("calcu sum of d_data[0~%d]\n",n-1);
         sum = (0+n-1)*n/2;
-        printk_hex(sum);
-        printk("\n");
+        printf("golden sum is: %d\n",sum);
     }     
     __syncthreads();
     shared_memory_reduction_kernel_v2(d_data, d_partial_sums, n);
     __syncthreads();
     if(threadIdx.x == 0){
-        printk("real sum is: ");
-        printk_hex(d_partial_sums[0]);
-        printk("\n");
+        printf("real sum is: %d\n",d_partial_sums[0]);
 
         if(d_partial_sums[0] == sum){
             printk("shared_memory_reduction_kernel_test PASSED\n");

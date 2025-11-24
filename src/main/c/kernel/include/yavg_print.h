@@ -1,4 +1,5 @@
 
 int putchar(char c);
-void puts(const char *str);
-//void printf(const char *fmt, ...);
+int puts(const char *str);
+int putint(int num, int base);
+int printf(const char *fmt, ...);

@@ -120,7 +120,7 @@ object Vortex extends AreaRoot{
 
   case class MUL() extends RType {
     val uop = SingleDecoding(M"0000001----------000-----0110011")
-    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = (rs1 * rs2) & 0xffffffffL
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = (signed(rs1, width=32) * signed(rs2, width=32)) & 0xffffffffL
   }
 
   case class MULH() extends RType {
@@ -136,6 +136,40 @@ object Vortex extends AreaRoot{
   case class MULHU() extends RType {
     val uop = SingleDecoding(M"0000001----------011-----0110011")
     override def simOp(rs1: BigInt, rs2: BigInt): BigInt = ((unsigned(rs1, width=32) * unsigned(rs2, width=32)) >> 32) & 0xffffffffL
+  }
+
+  case class DIV() extends RType {
+    val uop = SingleDecoding(M"0000001----------100-----0110011")
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = {
+      if(rs2 == 0) throw new Exception("Division by zero") //0xffffffffL // unknown behavior, overflow
+      else if(rs1 == 0x80000000L && rs2 == -1) throw new Exception("Overflow") //0xffffffffL // unknown behavior, overflow
+      else (signed(rs1, width=32) / signed(rs2, width=32)) & 0xffffffffL
+    }
+  }
+
+  case class DIVU() extends RType {
+    val uop = SingleDecoding(M"0000001----------101-----0110011")
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = {
+      if(rs2 == 0) 0xffffffffL // unknown behavior, overflow
+      else (rs1 / rs2) & 0xffffffffL
+    }
+  }
+
+  case class REM() extends RType {
+    val uop = SingleDecoding(M"0000001----------110-----0110011")
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = {
+      if(rs2 == 0) throw new Exception("Division by zero") //0xffffffffL // unknown behavior, overflow
+      else if(rs1 == 0x80000000L && rs2 == -1) throw new Exception("Overflow") //0xffffffffL // unknown behavior, overflow
+      else (signed(rs1, width=32) % signed(rs2, width=32)) & 0xffffffffL
+    }
+  }
+
+  case class REMU() extends RType {
+    val uop = SingleDecoding(M"0000001----------111-----0110011")
+    override def simOp(rs1: BigInt, rs2: BigInt): BigInt = {
+      if(rs2 == 0) 0xffffffffL // unknown behavior, overflow
+      else (rs1 % rs2) & 0xffffffffL
+    }
   }
 
 
