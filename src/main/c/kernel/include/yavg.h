@@ -5,18 +5,15 @@
 //#define __global__ __attribute__((section(".global"))) static 
 #define __shared__ __attribute__((section(".shared"))) static
 #define __local__ __thread __attribute__((section(".local"))) 
+#define __global__ 
+#define __device__
 
 typedef struct {
-    unsigned int x;
-} ThreadIdx;
+    unsigned int x, y, z;
+} dim3;
 
-extern __local__ ThreadIdx threadIdx;
-
-typedef struct {
-    unsigned int x;
-} BlockDim;
-
-extern BlockDim blockDim;
+extern __local__ dim3 threadIdx;
+extern dim3 blockDim;
 
 int yavg_thread_id_in_warp();
 int yavg_thread_id();
@@ -24,6 +21,6 @@ int yavg_warp_id();
 
 void __syncthreads();
 
-#define LAUNCH_KERNEL(kernel_name, thread_num) \
-    BlockDim blockDim = {.x = thread_num}; \
+#define LAUNCH_KERNEL(kernel_name, block_dim) \
+    dim3 blockDim = block_dim; \
     void main() { kernel_name(); }

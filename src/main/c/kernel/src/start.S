@@ -63,6 +63,11 @@ _init_bss_2:
 
     la t0, blockDim  // 
     lw s3, 0(t0) // blockDim.x
+    lw s4, 4(t0) // blockDim.y
+    lw s5, 8(t0) // blockDim.z
+    mul s3, s3, s4 // blockDim.x * blockDim.y
+    mul s3, s3, s5 // blockDim.x * blockDim.y * blockDim.z
+
     addi s2, s3, THREAD_NUM_PER_WARP - 1
     srl s2, s2, LOG2_THREAD_NUM_PER_WARP  // div_ceil(blockDim , THREAD_NUM_PER_WARP)
 
@@ -77,6 +82,11 @@ _warp_start:
     // 启动新的warp以后，重新加载blockDim(第一次加载只加载到了warp 0)
     la t0, blockDim  // 
     lw s3, 0(t0) // blockDim.x
+    lw s4, 4(t0) // blockDim.y
+    lw s5, 8(t0) // blockDim.z
+    mul s3, s3, s4 // blockDim.x * blockDim.y
+    mul s3, s3, s5 // blockDim.x * blockDim.y * blockDim.z
+
     addi s2, s3, THREAD_NUM_PER_WARP - 1
     srl s2, s2, LOG2_THREAD_NUM_PER_WARP  // div_ceil(blockDim , THREAD_NUM_PER_WARP)
 

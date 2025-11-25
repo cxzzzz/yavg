@@ -4,7 +4,7 @@
 #define STR_HELPER(x) #x
 #define TO_STR(x) STR_HELPER(x)
 
-__local__ ThreadIdx threadIdx;
+__local__ dim3 threadIdx;
 
 inline int yavg_thread_id_in_warp(){
     int result;
@@ -47,13 +47,15 @@ static inline void yavg_barrier(int barrier_id, int warp_num){
 
 void yavg_init(){
     int threadId = yavg_thread_id();
-    threadIdx.x = threadId;
+    threadIdx.x = threadId % blockDim.x;
+    threadIdx.y = (threadId / blockDim.x) % blockDim.y;
+    threadIdx.z = threadId / (blockDim.x * blockDim.y);
 }
 
 inline void __syncthreads(){
     asm volatile (
         "fence iorw, iorw" ::: "memory"
     );
-    int activeWarpNum = (blockDim.x + THREAD_NUM_PER_WARP - 1) >> LOG2_THREAD_NUM_PER_WARP;
+    int activeWarpNum = (blockDim.x * blockDim.y * blockDim.z + THREAD_NUM_PER_WARP - 1) >> LOG2_THREAD_NUM_PER_WARP;
     yavg_barrier(0, activeWarpNum);
 }
