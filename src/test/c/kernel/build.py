@@ -4,7 +4,7 @@ import os
 import glob
 
 def Init(env):
-    env['ROOT_DIR'] = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../../../'))
+    env['ROOT_DIR'] = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../../'))
 
     env['TOOLCHAIN_PATH'] = os.environ.get('TOOLCHAIN_PATH', '')
     env['CLANG'] = os.path.join(env['TOOLCHAIN_PATH'], 'clang')
