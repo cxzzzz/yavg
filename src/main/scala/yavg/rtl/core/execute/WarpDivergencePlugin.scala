@@ -101,11 +101,12 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
           }
 
           RD.strb.setAll()
+          val isDvg = hasThen && hasElse
           for(i<- 0 until gp.threadNumPerWarp){
-            this(RD.value,i) := stackOccupancy.asBits.resized
+            this(RD.value,i) := isDvg.asBits.resized
           }
 
-          when(hasThen && hasElse) { // create a new item
+          when(isDvg) { // create a new item
             translateIntoFlow(stackPushFlow) {
               (item) => {
                 item.nextPC := gp.pc + gp.instrByte
@@ -122,17 +123,16 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
         }
 
         is(OPType.JOIN) {
-          val rdPtr = rs1Values(lastActiveThreadIdx).asUInt
-
-          when(stackOccupancy =/= rdPtr) { // isDvg
-            when(this.isFiring) {
-              assert(rdPtr + 1 === stackOccupancy)
-              for (i <- 0 until gp.threadNumPerWarp) {
-                when(gp.threadMask(i)) {
-                  assert(rs1Values(i).asUInt === rdPtr, "the branch's join target divaricated")
-                }
+          val isDvg = rs1Values(lastActiveThreadIdx)(0)
+          when(this.isFiring) {
+            for (i <- 0 until gp.threadNumPerWarp) {
+              when(gp.threadMask(i)) {
+                assert(rs1Values(i)(0) === isDvg, "the branch's join target divaricated")
               }
             }
+          }
+
+          when(isDvg) { // isDvg
             translateFromStream(stackPop)(popitem => {
               when(!popitem.isLast) {
                 translateIntoFlow(stackPushFlow)(pushitem => {

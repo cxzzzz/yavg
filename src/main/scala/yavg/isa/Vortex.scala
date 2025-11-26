@@ -636,10 +636,8 @@ object Vortex extends AreaRoot{
         }
       }
 
-
-      val ptr = ipdomStack.length(warpId)
       for(i <- 0 until gp.threadNumPerWarp if oldThreadMasks(i)){
-        reg.write(warpId)(i)(RD.addr, ptr)
+        reg.write(warpId)(i)(RD.addr, if(isDvg) 1 else 0)
       }
 
       if(isDvg){
@@ -665,13 +663,12 @@ object Vortex extends AreaRoot{
 
       val oldThreadMasks = sch.activeThreads(warpId).map(_.get)
       val lastActiveThreadIndex = getLastActiveThreadIndex(oldThreadMasks)
-      val ptr = reg.read(warpId)(lastActiveThreadIndex)(RS1.addr).toInt
+      val isDvg = reg.read(warpId)(lastActiveThreadIndex)(RS1.addr) != 0
       val pc = sch.warpPCs(warpId).get
 
-      if(ptr != ipdomLength){ // is dvg
-        assert(ptr + 1 == ipdomLength , "the branch's join target divaricated")
+      if(isDvg){ // is dvg
         for(i <- 0 until gp.threadNumPerWarp if oldThreadMasks(i)){
-          assert(reg.read(warpId)(i)(RS1.addr).toInt == ptr, "the branch's join target divaricated")
+          assert((reg.read(warpId)(i)(RS1.addr) != 0) == isDvg, "the branch's join target divaricated")
         }
         val item = ipdomStack.pop(warpId)
         if(!item.isLast){
