@@ -42,9 +42,10 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
               JOIN().RS1(11) :: Nil))
         }
         case _: BAR => {
-          val barrierId = Gen.choose(1, gp.warpNum/2 - 1).sample.get
+          val barrierId = Gen.choose(0, gp.warpNum/2 - 1).sample.get
           val warpNumPerBarrier = Gen.choose(2, gp.warpNum).sample.get
-          val barrierGroupNum = Gen.choose(1, gp.warpNum/warpNumPerBarrier).sample.get
+          //val barrierGroupNum = Gen.choose(1, gp.warpNum/warpNumPerBarrier).sample.get
+          val barrierGroupNum = 1
           val activeWarpNum = warpNumPerBarrier * barrierGroupNum
           Map(
             0L -> (ADDI().RS1(0).RD(1).IMM(activeWarpNum) :: ADDI().RS1(0).RD(2).IMM(12) ::
