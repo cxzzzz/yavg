@@ -31,11 +31,11 @@ class DispatchPlugin extends FiberPlugin with PipelineService with DispatchServi
     val inLink = new DirectLink(inNode, forkInNode)
     val forkLink = new ForkLink(forkInNode, forkOutNodes)
 
-    inNode >> forkInNode >>FK()>> forkOutNodes
+    inNode >> forkInNode >>ForkL()>> forkOutNodes
 
     (forkOutNodes, filterNodes, outNodes).zipped.zipWithIndex foreach {
       case ((forkOutNode, filterNode, outNode), idx) =>
-        forkOutNode >>C()>> filterNode >-> outNode
+        forkOutNode >>CtrlL()>> filterNode >-> outNode
 
         val executor = executorConds.keys.toSeq(idx)
         val cond = executorConds(executor)

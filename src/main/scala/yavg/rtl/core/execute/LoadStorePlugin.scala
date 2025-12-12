@@ -61,13 +61,13 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
     val reorderInAddr, reorderOutAddr = UInt(log2Up(gp.warpNum) bits)
     val reqForkNodes = Seq.fill(gp.threadNumPerWarp){Node()}
 
-    inNode >> FK(true) >> Seq(reorderInNode, reqNode, preRwNode)
+    inNode >> ForkL(true) >> Seq(reorderInNode, reqNode, preRwNode)
     preRwNode >> pre.rwNode
 
-    reqNode >> FK(false) >> reqForkNodes
-    reorderInNode >>R(gp.warpNum)(reorderInAddr, reorderOutAddr)>> reorderOutNode
-    Seq(reorderOutNode, rspNode) >>J()>> joinNode
-    joinNode >-> outNode >>FK(false)>> Seq(pre.wbNode, preFenceRwNode)
+    reqNode >> ForkL(false) >> reqForkNodes
+    reorderInNode >>ReorderL(gp.warpNum)(reorderInAddr, reorderOutAddr)>> reorderOutNode
+    Seq(reorderOutNode, rspNode) >>JoinL()>> joinNode
+    joinNode >-> outNode >>ForkL(false)>> Seq(pre.wbNode, preFenceRwNode)
     preFenceRwNode >> pre.fenceRwNode
 
     val rspDataBuf = Vec.fill(gp.warpNum){Vec.fill(gp.threadNumPerWarp){Reg(Bits(gp.xlen bits))}}

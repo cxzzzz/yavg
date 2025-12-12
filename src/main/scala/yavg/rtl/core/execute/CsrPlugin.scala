@@ -36,7 +36,7 @@ class CsrPlugin(gp:GlobalParam) extends ExecutePlugin{
     val inNode, opNode, outNode = new Node()
     inNode >> opNode >-> outNode
     //TODO: should use FK(synchronous = true)
-    outNode >> FK(synchronous = false) >> Seq(pre.wbNode, pre.rwNode)
+    outNode >> ForkL(synchronous = false) >> Seq(pre.wbNode, pre.rwNode)
 
     val op = new opNode.Area{
       when(this.isFiring){

@@ -41,7 +41,7 @@ class CtrlFlowPlugin(gp:GlobalParam) extends ExecutePlugin{
     val inNode, opNode, outNode = new Node()
 
     inNode >> opNode >-> outNode
-    outNode >>FK(synchronous = false) >> Seq(pre.wbNode, pre.rwNode)
+    outNode >>ForkL(synchronous = false) >> Seq(pre.wbNode, pre.rwNode)
 
     val op = new opNode.Area {
       val lastActiveThreadId = OHToUInt(OHMasking.last(this (gp.threadMask).asBools))

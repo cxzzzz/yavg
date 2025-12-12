@@ -48,7 +48,7 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
     val register = Vec.fill(registerNum){Vec.fill(dataParal){Reg(Bits(dataWidth bits)) init 0}}
 
     val wbNode = (new Node)
-    wbPriorities.toSeq.sortBy(_._2).map(_._1) >>A()>> wbNode
+    wbPriorities.toSeq.sortBy(_._2).map(_._1) >>ArbiterL()>> wbNode
     val wbLogic = new wbNode.Area{
       when(isFiring && wbPayload.addr =/=0){
         for(i <- 0 until dataParal){

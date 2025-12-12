@@ -39,7 +39,7 @@ class BitmapWarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpS
   val logic = during build new Area{
 
     val inNode, checkRawNode, checkRawOutNode, outNode = new Node()
-    inNode >> checkRawNode >>C()>> checkRawOutNode >-> outNode
+    inNode >> checkRawNode >>CtrlL()>> checkRawOutNode >-> outNode
 
     val inUse = Reg(Bits(registerNum bits)) init 0
     val checkRaw = new checkRawNode.Area{

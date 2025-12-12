@@ -38,9 +38,9 @@ class WarpCtrlPlugin (gp:GlobalParam) extends ExecutePlugin  {
     val wspawnCtrlNode, wspawnOutNode, defaultOutNode = new Node()
 
 
-    inNode >> opNode >-> opPipeNode >>DM((opPipeNode(pre.op) === OPType.WSPAWN).asUInt)>> Seq(defaultOutNode, wspawnCtrlNode)
-    defaultOutNode >>FK(synchronous = true)>> Seq(pre.defaultUwsNode, pre.defaultRwNode)
-    wspawnCtrlNode >>C()>> wspawnOutNode  >>FK(synchronous = true)>> Seq(pre.wspawnUwsNode, pre.wspawnRwNode)
+    inNode >> opNode >-> opPipeNode >>DemuxL((opPipeNode(pre.op) === OPType.WSPAWN).asUInt)>> Seq(defaultOutNode, wspawnCtrlNode)
+    defaultOutNode >>ForkL(synchronous = true)>> Seq(pre.defaultUwsNode, pre.defaultRwNode)
+    wspawnCtrlNode >>CtrlL()>> wspawnOutNode  >>ForkL(synchronous = true)>> Seq(pre.wspawnUwsNode, pre.wspawnRwNode)
 
     val rs1Value, rs2Value = Payload(Bits(gp.xlen bits))
 

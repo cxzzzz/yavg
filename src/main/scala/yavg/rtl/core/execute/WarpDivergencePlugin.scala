@@ -52,7 +52,7 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
     val inNode, outNode = new Node
     val opNode = new CtrlNode
 
-    inNode >> opNode >-> outNode >>FK(false)>> Seq(pre.uwsNode, pre.wbNode)
+    inNode >> opNode >-> outNode >>ForkL(false)>> Seq(pre.uwsNode, pre.wbNode)
 
     //val rs1Value, rs2Value = Payload(Bits(gp.xlen bits))
     val op = new opNode.Area {

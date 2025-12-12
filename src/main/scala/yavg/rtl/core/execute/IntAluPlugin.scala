@@ -76,7 +76,7 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     val wbNode = pre.wbNode
     val rwNode = pre.rwNode
 
-    inNode >> FK(synchronous = false)>> Seq(opNode, rwNode)
+    inNode >> ForkL(synchronous = false)>> Seq(opNode, rwNode)
     opNode >> aluNode >-> wbNode
 
     val RS2Value = Payload(Bits(32 bits))

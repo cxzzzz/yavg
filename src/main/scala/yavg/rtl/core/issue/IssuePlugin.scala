@@ -55,7 +55,7 @@ class IssuePlugin(gp:GlobalParam, scoreboardGen: =>  FiberPlugin with PipelineSe
       }
     }
 
-    wbNode >>DM(wbNode(gp.warpId))>> wbDemuxNodes
+    wbNode >>DemuxL(wbNode(gp.warpId))>> wbDemuxNodes
     wbNodes.append(wbNode)
     wbNode
   }
@@ -63,7 +63,7 @@ class IssuePlugin(gp:GlobalParam, scoreboardGen: =>  FiberPlugin with PipelineSe
   override def addWriteBackNode(rd: RegDstOperand, priority: Int): TypedNode[NoPayloadArea] = {
     val postWbNode = this.addWriteBackNode(priority)
     val wbNode = new TypedNode(NoPayloadArea())
-    wbNode >>C()>>  postWbNode
+    wbNode >>CtrlL()>>  postWbNode
     wbNode.down.asInstanceOf[CtrlLink].throwWhen(!wbNode(rd.valid))
     wbNode(postWbNode.addr) := wbNode(rd.addr)
     wbNode(postWbNode.value) := Vec((0 until gp.threadNumPerWarp).map(wbNode(rd.value, _)))
@@ -87,9 +87,9 @@ class IssuePlugin(gp:GlobalParam, scoreboardGen: =>  FiberPlugin with PipelineSe
 
   val logic = during build new Area{
     val inNode = new Node
-    inNode >>DM(inNode(gp.warpId))>> scoreboards.map(_.headNode)
+    inNode >>DemuxL(inNode(gp.warpId))>> scoreboards.map(_.headNode)
     (scoreboards zip regfiles).foreach{ case (scoreboard, regfile) => scoreboard.tailNode >> regfile.headNode }
-    regfiles.map(_.tailNode)  >>A()>> dispatch.headNode
+    regfiles.map(_.tailNode)  >>ArbiterL()>> dispatch.headNode
     val outNodes = dispatch.tailNodes
 
   }

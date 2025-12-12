@@ -23,10 +23,10 @@ trait LinkBuilder {
     def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDown(node)
     def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUp(node)
 
-    def <<(that:NodeBaseApi): NodeBaseApi = node <<DR()<< that
-    def >>(that:NodeBaseApi): NodeBaseApi = node >>DR()>> that
-    def <-<(that:NodeBaseApi): NodeBaseApi = node <<S()<< that
-    def >->(that:NodeBaseApi): NodeBaseApi = node >>S()>> that
+    def <<(that:NodeBaseApi): NodeBaseApi = node <<DirectL()<< that
+    def >>(that:NodeBaseApi): NodeBaseApi = node >>DirectL()>> that
+    def <-<(that:NodeBaseApi): NodeBaseApi = node <<StageL()<< that
+    def >->(that:NodeBaseApi): NodeBaseApi = node >>StageL()>> that
   }
 
   implicit class NodeSeqPimper(nodeSeq: Seq[NodeBaseApi]) {
@@ -113,43 +113,42 @@ trait LinkBuilder {
 
   trait BIDirectionLinkGenerator[T <: Link] extends DULinkGenerator[T] with UDLinkGenerator[T]
 
-  case class DR() extends BIDirectionLinkGenerator[DirectLink] {
+  case class DirectL() extends BIDirectionLinkGenerator[DirectLink] {
     def build = DirectLink(up, down)
   }
 
-  case class S() extends BIDirectionLinkGenerator[StageLink] {
+  case class StageL() extends BIDirectionLinkGenerator[StageLink] {
     def build = StageLink(up, down)
   }
 
-  case class FK(synchronous: Boolean = false) extends BIDirectionLinkGenerator[ForkLink] {
+  case class ForkL(synchronous: Boolean = false) extends BIDirectionLinkGenerator[ForkLink] {
     def build = ForkLink(up, downs, synchronous = synchronous)
   }
 
-  case class J() extends BIDirectionLinkGenerator[JoinLink] {
-    def build = JoinLink(ups, down)
+  case class JoinL() extends BIDirectionLinkGenerator[JoinLink] { def build = JoinLink(ups, down)
   }
 
-  case class DM(select:UInt) extends BIDirectionLinkGenerator[DemuxLink] {
+  case class DemuxL(select:UInt) extends BIDirectionLinkGenerator[DemuxLink] {
     def build = DemuxLink(up, downs)(select)
   }
 
-  case class M(select:UInt) extends BIDirectionLinkGenerator[MuxLink] {
+  case class MuxL(select:UInt) extends BIDirectionLinkGenerator[MuxLink] {
     def build = MuxLink(ups, down)(select)
   }
 
-  case class A(arbiterFactory: Option[StreamArbiterFactory]=None) extends BIDirectionLinkGenerator[ArbiterLink] {
+  case class ArbiterL(arbiterFactory: Option[StreamArbiterFactory]=None) extends BIDirectionLinkGenerator[ArbiterLink] {
     def build = ArbiterLink(arbiterFactory)(ups, down)
   }
 
-  case class FF(depth:Int,fifoGen:Option[(Int,HardMap)=>StreamFifo[HardMap]]=None) extends BIDirectionLinkGenerator[FifoLink] {
+  case class FifoL(depth:Int, fifoGen:Option[(Int,HardMap)=>StreamFifo[HardMap]]=None) extends BIDirectionLinkGenerator[FifoLink] {
     def build = FifoLink(depth,fifoGen)(up, down)
   }
 
-  case class R(depth:Int)(upSelect:UInt,downSelect:UInt) extends BIDirectionLinkGenerator[ReorderLink] {
+  case class ReorderL(depth:Int)(upSelect:UInt, downSelect:UInt) extends BIDirectionLinkGenerator[ReorderLink] {
     def build = ReorderLink(depth)(up, down)(upSelect, downSelect)
   }
 
-  case class C() extends BIDirectionLinkGenerator[CtrlLink]{
+  case class CtrlL() extends BIDirectionLinkGenerator[CtrlLink]{
     override def build = CtrlLink(up, down)
   }
 

@@ -36,7 +36,7 @@ class FetchPlugin(gp:GlobalParam) extends FiberPlugin with FetchService with Pip
 
     val inNode, reorderInNode, reorderOutNode, outNode = CtrlNode()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(warpNum) bits)
-    inNode >> reorderInNode >>R(warpNum)(reorderInAddr, reorderOutAddr)>> reorderOutNode >-> outNode
+    inNode >> reorderInNode >>ReorderL(warpNum)(reorderInAddr, reorderOutAddr)>> reorderOutNode >-> outNode
 
     val in = new inNode.Area{
       translateIntoStream(iCacheIf.req){
