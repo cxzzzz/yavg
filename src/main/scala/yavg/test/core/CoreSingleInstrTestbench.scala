@@ -2,18 +2,20 @@ package yavg.test.core
 
 import scribe.{Level, Logger}
 import yavg.GlobalParam
-import yavg.isa.Vortex._
-import yavg.isa.{Instruction, VortexCoreContext}
-import yavg.rtl.core.VortexCore
+import yavg.isa.Yavg._
+import yavg.isa.{Instruction, YavgCoreContext}
+import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.sim.{CoreSimulator, WarpSimulator}
 import yavg.test.lib.InstrRandomizer
 import org.scalacheck.Gen
 import scribe.file.FileWriter
+import yavg.rtl.core.issue.scoreboard.{BitmapWarpScoreboardPlugin, EntryBasedWarpScoreboardPlugin}
+import yavg.rtl.core.issue.{IssuePlugin, IssueService}
 
 import scala.::
 
-class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) extends CoreTestbench(hwGen, sim) {
+class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends CoreTestbench(hwGen, sim) {
 
   val supportedInstrs = compiledHw.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
 
@@ -140,14 +142,15 @@ class VortexCoreSingleInstrTestbench(hwGen: =>VortexCore, sim: CoreSimulator) ex
   }
 }
 
-object VortexCoreSingleInstrTestbench extends App {
+object CoreSingleInstrTestbench extends App {
   val gp = GlobalParam()
   scribe.Logger.root.withMinimumLevel(Level.Info).withHandler(writer=new FileWriter("log.txt")).replace()
-  val tb = new VortexCoreSingleInstrTestbench(new VortexCore(gp), new CoreSimulator(new VortexCoreContext(gp)))
+  val tb = new CoreSingleInstrTestbench(YavgCore.default(gp).replacePlugin[IssueService](new IssuePlugin(gp, new EntryBasedWarpScoreboardPlugin(gp, 8))),
+    new CoreSimulator(new YavgCoreContext(gp)))
   //for(i <- 0 until 20) {
   //  tb.run(1_000_000, instrs = SPLIT() :: Nil)
   //}
   for(i <- 0 until 5) {
-    tb.run(5_000_000)
+    tb.run(8_000_000)
   }
 }

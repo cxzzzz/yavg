@@ -4,8 +4,8 @@ import spinal.core._
 import spinal.lib.{OHMasking, OHToUInt}
 import spinal.lib.misc.pipeline.{CtrlLink, Node, Payload}
 import yavg.GlobalParam
-import yavg.isa.Vortex
-import yavg.isa.Vortex.{RS1, RS2}
+import yavg.isa.Yavg
+import yavg.isa.Yavg.{RS1, RS2}
 import yavg.rtl.core.schedule.ScheduleService
 
 class BarrierPlugin(gp:GlobalParam, barrierNum:Int) extends ExecutePlugin {
@@ -13,7 +13,7 @@ class BarrierPlugin(gp:GlobalParam, barrierNum:Int) extends ExecutePlugin {
   def tailNodes() = Seq[Node]()
 
   val pre = during setup new Area{
-    add(Vortex.BAR()).decode()
+    add(Yavg.BAR()).decode()
     val uwsNode = host[ScheduleService].addUpdateWarpStatusNode()
 
     setup()

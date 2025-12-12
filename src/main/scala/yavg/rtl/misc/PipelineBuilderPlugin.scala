@@ -2,7 +2,7 @@ package yavg.rtl.misc
 
 import spinal.core.fiber.Fiber
 import spinal.lib.misc.pipeline.{Builder, Node}
-import spinal.lib.misc.plugin.FiberPlugin
+import yavg.rtl.lib.FiberPlugin
 
 class PipelineBuilderPlugin extends FiberPlugin with PipelineService {
 
@@ -11,7 +11,7 @@ class PipelineBuilderPlugin extends FiberPlugin with PipelineService {
   override def outNodes: Seq[Node] = ???
   override def inNodes: Seq[Node] = ???
 
-  val buildLink = Fiber.patch {
+  val buildLink = during patch {
     Fiber.awaitCheck()
     val pipelines = host.list[PipelineService]
     val links = pipelines.flatMap(_.getLinks())

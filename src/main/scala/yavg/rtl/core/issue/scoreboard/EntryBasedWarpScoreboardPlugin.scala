@@ -1,0 +1,94 @@
+package yavg.rtl.core.issue.scoreboard
+
+import spinal.core._
+import spinal.lib.{Flow, OHMasking, OHToUInt}
+import spinal.lib.misc.pipeline._
+import yavg.GlobalParam
+import yavg.isa.{RegDstOperand, RegSrcOperand}
+import yavg.rtl.core.issue.regfile.WriteBackPayload
+import yavg.rtl.lib.FiberPlugin
+import yavg.rtl.lib.pipeline.{CtrlNode, TypedNode}
+import yavg.rtl.misc.PipelineService
+
+import scala.collection.mutable
+
+class EntryBasedWarpScoreboardPlugin(gp: GlobalParam, entryNum: Int, threadGranulity: Boolean = true) extends FiberPlugin with WarpScoreboardService with PipelineService {
+
+  assert(threadGranulity, "only thread granulity is supported now")
+
+  val srcs = mutable.LinkedHashSet[RegSrcOperand]()
+  val dsts = mutable.LinkedHashSet[RegDstOperand]()
+
+  val wbNodes = mutable.ArrayBuffer[TypedNode[WriteBackPayload]]()
+
+  override def addSrcOperand(src: RegSrcOperand): Unit = {
+    assert(src.addrWidth == log2Up(gp.gpRegisterNum))
+    srcs.add(src)
+  }
+
+  override def addDstOperand(dst: RegDstOperand): Unit = {
+    assert(dst.addrWidth == log2Up(gp.gpRegisterNum))
+    dsts.add(dst)
+  }
+
+  override def addWriteBackNode(node: TypedNode[WriteBackPayload]): Unit = {
+    assert (node.payloads.addrWidth == log2Up(gp.gpRegisterNum))
+    wbNodes.append(node)
+  }
+
+  override def headNodes = Seq(logic.inNode)
+  override def tailNodes = Seq(logic.outNode)
+
+  case class WriteEntry() extends Bundle{
+    val addr = UInt(log2Up(gp.gpRegisterNum) bits)
+    val threadMask = Bits(gp.threadNumPerWarp bits)
+  }
+
+  //TODO: fix war
+  val logic = during build new Area{
+
+    val writeEntryTable = Vec.fill(entryNum){Reg(WriteEntry())}
+    val writeEntryValids = Vec.fill(entryNum){Reg(Bool()) init False}
+    assert(dsts.size == 1, "only one dst operand is supported now")
+    val emptyEntryIdx = OHToUInt(OHMasking.first(writeEntryValids))
+    val writeEntryFull = writeEntryValids.reduce(_ && _)
+    val dst = dsts.head
+
+    val inNode, checkRawNode, checkRawOutNode, outNode = new CtrlNode()
+    inNode >> checkRawNode >-> outNode
+
+    val checkRaw = new checkRawNode.Area{
+
+      val raw = (for(src <- srcs) yield {
+        val srcRaw = src.valid && (for(entryIdx <- 0 until entryNum)yield{
+          val entry = writeEntryTable(entryIdx)
+          val entryValid = writeEntryValids(entryIdx)
+          entryValid && entry.addr === src.addr && (entry.threadMask & gp.threadMask).orR
+        }).reduce(_ || _)
+        srcRaw
+      }).reduce(_ || _)
+      haltWhen(raw || writeEntryFull)
+
+      when(this.isFiring) {
+        when(dst.valid){
+          writeEntryValids(emptyEntryIdx) := True
+          writeEntryTable(emptyEntryIdx).addr := dst.addr
+          writeEntryTable(emptyEntryIdx).threadMask := gp.threadMask
+        }
+      }
+    }
+
+    for(entryIdx <- 0 until entryNum){
+      val entry = writeEntryTable(entryIdx)
+      for(wbNode <- wbNodes){
+        when(wbNode.isFiring && writeEntryValids(entryIdx)){
+          import wbNode._
+          when(wbNode.payloads.addr === entry.addr && (gp.threadMask & entry.threadMask). orR){
+            assert(gp.threadMask === entry.threadMask, "thread mask mismatch")
+            writeEntryValids(entryIdx) := False
+          }
+        }
+      }
+    }
+  }
+}

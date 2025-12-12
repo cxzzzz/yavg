@@ -4,8 +4,8 @@ import spinal.core._
 import spinal.lib.{OHMasking, OHToUInt}
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.isa.Vortex
-import yavg.isa.Vortex.{IMM_I, IMM_SHIFTI, RD, RS1, RS2}
+import yavg.isa.Yavg
+import yavg.isa.Yavg.{IMM_I, IMM_SHIFTI, RD, RS1, RS2}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.core.schedule.ScheduleService
@@ -23,8 +23,8 @@ class CsrPlugin(gp:GlobalParam) extends ExecutePlugin{
     val op = Payload(OPType())
     decodeDefault(op -> OPType.NONE)
 
-    add(Vortex.CSRRS()).decode(op -> OPType.CSRRS)
-    add(Vortex.CSRRC()).decode(op -> OPType.CSRRC)
+    add(Yavg.CSRRS()).decode(op -> OPType.CSRRS)
+    add(Yavg.CSRRC()).decode(op -> OPType.CSRRC)
 
     val wbNode = host[RegfileService].addWriteBackNode(RD, 1)
     val rwNode = host[ScheduleService].addResumeWarpNode()

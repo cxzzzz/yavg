@@ -1,7 +1,7 @@
 package yavg.sim
 
 import yavg.GlobalParam
-import yavg.isa.{Instruction, InstructionModel, Vortex}
+import yavg.isa.{Instruction, InstructionModel, Yavg}
 import yavg.ctx.{Context, ICachePlugin}
 
 import scala.concurrent.ExecutionContext.Implicits.global

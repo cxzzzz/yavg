@@ -4,8 +4,8 @@ import spinal.core._
 import spinal.lib.{OHMasking, OHToUInt}
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.isa.Vortex
-import yavg.isa.Vortex.{IMM_I, IMM_SHIFTI, RD, RS1, RS2}
+import yavg.isa.Yavg
+import yavg.isa.Yavg.{IMM_I, IMM_SHIFTI, RD, RS1, RS2}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 
@@ -21,15 +21,15 @@ class CtrlFlowPlugin(gp:GlobalParam) extends ExecutePlugin{
   val pre = during setup new Area {
     val op = Payload(OPType())
     decodeDefault(op -> OPType.NONE)
-    add(Vortex.JAL()).decode(op -> OPType.JAL)
-    add(Vortex.JALR()).decode(op -> OPType.JALR)
+    add(Yavg.JAL()).decode(op -> OPType.JAL)
+    add(Yavg.JALR()).decode(op -> OPType.JALR)
 
-    add(Vortex.BEQ()).decode(op -> OPType.BEQ)
-    add(Vortex.BNE()).decode(op -> OPType.BNE)
-    add(Vortex.BLT()).decode(op -> OPType.BLT)
-    add(Vortex.BLTU()).decode(op -> OPType.BLTU)
-    add(Vortex.BGE()).decode(op -> OPType.BGE)
-    add(Vortex.BGEU()).decode(op -> OPType.BGEU)
+    add(Yavg.BEQ()).decode(op -> OPType.BEQ)
+    add(Yavg.BNE()).decode(op -> OPType.BNE)
+    add(Yavg.BLT()).decode(op -> OPType.BLT)
+    add(Yavg.BLTU()).decode(op -> OPType.BLTU)
+    add(Yavg.BGE()).decode(op -> OPType.BGE)
+    add(Yavg.BGEU()).decode(op -> OPType.BGEU)
 
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
     val rwNode = host[ScheduleService].addResumeWarpNode()
@@ -56,11 +56,11 @@ class CtrlFlowPlugin(gp:GlobalParam) extends ExecutePlugin{
 
       switch(this(pre.op)){
         is(OPType.JAL){
-          newPC := (gp.pc.intoSInt + this(Vortex.JAL().IMM).asSInt * 2).asUInt.resized
+          newPC := (gp.pc.intoSInt + this(Yavg.JAL().IMM).asSInt * 2).asUInt.resized
           updatePC := True
         }
         is(OPType.JALR){
-          newPC := (rs1Value.asSInt + this(Vortex.JALR().IMM).asSInt).asUInt.resized
+          newPC := (rs1Value.asSInt + this(Yavg.JALR().IMM).asSInt).asUInt.resized
           updatePC := True
         }
 

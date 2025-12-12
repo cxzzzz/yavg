@@ -35,14 +35,14 @@ class WarpRegfilePlugin(val registerNum:Int, val dataWidth:Int, val dataParal:In
     wbInNode
   }
 
-  override def headNodes(): Seq[Node] = Seq(logic.inNode)
-  override def tailNodes(): Seq[Node] = Seq(logic.outNode)
+  override def headNodes: Seq[Node] = Seq(logic.inNode)
+  override def tailNodes: Seq[Node] = Seq(logic.outNode)
 
-  val regfileValue = Vec.fill(dataParal){Vec.fill(registerNum)(Bits(dataWidth bits))}
-  override def getWarpRegfileValue: Vec[Vec[Bits]] = regfileValue
-
+  override def getWarpRegfileValue: Vec[Vec[Bits]] = logic.regfileValue
 
   val logic = during build new Area {
+    val regfileValue = Vec.fill(dataParal){Vec.fill(registerNum)(Bits(dataWidth bits))}
+
     //val register = Mem.fill(registerNum){Vec.fill(dataParal){Bits(dataWidth bits)}}
     //register.init(Seq.fill(registerNum){Vec.fill(dataParal){B(0)}})
     val register = Vec.fill(registerNum){Vec.fill(dataParal){Reg(Bits(dataWidth bits)) init 0}}

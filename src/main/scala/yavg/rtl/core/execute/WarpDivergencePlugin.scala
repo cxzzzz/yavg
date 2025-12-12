@@ -4,8 +4,8 @@ import spinal.core._
 import spinal.lib._
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.isa.Vortex
-import yavg.isa.Vortex.{RD, RS1, RS2}
+import yavg.isa.Yavg
+import yavg.isa.Yavg.{RD, RS1, RS2}
 import yavg.rtl.core.issue.IssueService
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
@@ -33,8 +33,8 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
     val op = Payload(OPType())
 
     decodeDefault(op -> OPType.NONE)
-    add(Vortex.SPLIT()).decode(op -> OPType.SPLIT)
-    add(Vortex.JOIN()).decode(op -> OPType.JOIN)
+    add(Yavg.SPLIT()).decode(op -> OPType.SPLIT)
+    add(Yavg.JOIN()).decode(op -> OPType.JOIN)
     //add(Vortex.PRED()).decode(op -> OPType.PRED)
 
     val uwsNode = host[ScheduleService].addUpdateWarpStatusNode()

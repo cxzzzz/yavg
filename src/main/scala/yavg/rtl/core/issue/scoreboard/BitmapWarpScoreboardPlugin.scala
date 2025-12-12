@@ -1,4 +1,4 @@
-package yavg.rtl.core.issue.Scoreboard
+package yavg.rtl.core.issue.scoreboard
 
 import spinal.core._
 import spinal.lib.misc.pipeline._
@@ -10,13 +10,7 @@ import yavg.rtl.misc.PipelineService
 
 import scala.collection.mutable
 
-trait WarpScoreboardService {
-  def addSrcOperand(src: RegSrcOperand): Unit
-  def addDstOperand(dst: RegDstOperand): Unit
-  def addWriteBackNode(node:TypedNode[WriteBackPayload]): Unit
-}
-
-class WarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScoreboardService with PipelineService {
+class BitmapWarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScoreboardService with PipelineService {
 
   val srcs = mutable.LinkedHashSet[RegSrcOperand]()
   val dsts = mutable.LinkedHashSet[RegDstOperand]()

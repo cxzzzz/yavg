@@ -3,15 +3,15 @@ package yavg.test.core
 import scribe.{Level, Logger}
 import scribe.file._
 import yavg.GlobalParam
-import yavg.isa.Vortex._
-import yavg.isa.{Instruction, VortexCoreContext}
-import yavg.rtl.core.VortexCore
+import yavg.isa.Yavg._
+import yavg.isa.{Instruction, YavgCoreContext}
+import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.ExecutePlugin
-import yavg.sim.{CoreSimulator}
+import yavg.sim.CoreSimulator
 import scopt.OParser
 
 
-class CoreBinTestbench(hw: =>VortexCore, sim: CoreSimulator) extends CoreTestbench(hw, sim){
+class CoreBinTestbench(hw: =>YavgCore, sim: CoreSimulator) extends CoreTestbench(hw, sim){
 
   def withBinFile(binFile: String, addr:Long) = {
 
@@ -65,7 +65,7 @@ object VortexCoreBinTestBench extends App {
     case Some(config) =>
       val gp = GlobalParam()
       scribe.Logger.root.withMinimumLevel(config.logLevel).withHandler(writer=new FileWriter("log.txt")).replace()
-      val tb = new CoreBinTestbench(new VortexCore(gp), new CoreSimulator(new VortexCoreContext(gp)))
+      val tb = new CoreBinTestbench(YavgCore.default(gp), new CoreSimulator(new YavgCoreContext(gp)))
       tb.withBinFile(config.binFile, config.addr)
       tb.run(config.timeout)
     case _ =>

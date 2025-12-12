@@ -4,8 +4,8 @@ import spinal.core._
 import spinal.lib.{Flow, OHMasking, OHMux, OHToUInt, master}
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.isa.Vortex
-import yavg.isa.Vortex.{IMM_I, RD, RS1, RS2}
+import yavg.isa.Yavg
+import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
 import yavg.rtl.core.fetch.MemBusIf
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
@@ -39,16 +39,16 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
     val dataSize = Payload(UInt(log2Up((gp.xlen / 8) + 1) bits))
     val signed = Payload(Bool())
 
-    add(Vortex.LW()).decode(op -> OPType.LD, dataSize -> U(4), signed-> True)
-    add(Vortex.LH()).decode(op -> OPType.LD, dataSize -> U(2), signed-> True)
-    add(Vortex.LB()).decode(op -> OPType.LD, dataSize -> U(1), signed-> True)
-    add(Vortex.LHU()).decode(op -> OPType.LD, dataSize -> U(2), signed-> False)
-    add(Vortex.LBU()).decode(op -> OPType.LD, dataSize -> U(1), signed-> False)
-    add(Vortex.SW()).decode(op -> OPType.ST, dataSize -> U(4))
-    add(Vortex.SH()).decode(op -> OPType.ST, dataSize -> U(2))
-    add(Vortex.SB()).decode(op -> OPType.ST, dataSize -> U(1))
+    add(Yavg.LW()).decode(op -> OPType.LD, dataSize -> U(4), signed-> True)
+    add(Yavg.LH()).decode(op -> OPType.LD, dataSize -> U(2), signed-> True)
+    add(Yavg.LB()).decode(op -> OPType.LD, dataSize -> U(1), signed-> True)
+    add(Yavg.LHU()).decode(op -> OPType.LD, dataSize -> U(2), signed-> False)
+    add(Yavg.LBU()).decode(op -> OPType.LD, dataSize -> U(1), signed-> False)
+    add(Yavg.SW()).decode(op -> OPType.ST, dataSize -> U(4))
+    add(Yavg.SH()).decode(op -> OPType.ST, dataSize -> U(2))
+    add(Yavg.SB()).decode(op -> OPType.ST, dataSize -> U(1))
 
-    add(Vortex.FENCE()).decode(op -> OPType.FENCE, dataSize -> U(0))
+    add(Yavg.FENCE()).decode(op -> OPType.FENCE, dataSize -> U(0))
 
     setup()
   }

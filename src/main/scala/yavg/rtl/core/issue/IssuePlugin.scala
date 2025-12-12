@@ -4,8 +4,8 @@ import spinal.core._
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
-import yavg.rtl.lib.pipeline.{DemuxLink, TypedNode, NoPayloadArea}
-import yavg.rtl.core.issue.Scoreboard.{ScoreboardService, WarpScoreboardPlugin}
+import yavg.rtl.lib.pipeline.{DemuxLink, NoPayloadArea, TypedNode}
+import yavg.rtl.core.issue.scoreboard.{BitmapWarpScoreboardPlugin, ScoreboardService, WarpScoreboardService}
 import yavg.rtl.core.issue.regfile.{RegfileService, WarpRegfilePlugin, WriteBackPayload}
 import yavg.rtl.lib.FiberPlugin
 import yavg.rtl.misc.PipelineService
@@ -17,9 +17,9 @@ import scala.tools.nsc.MainBench.theCompiler.build
 trait IssueService extends RegfileService with ScoreboardService with DispatchService{
 }
 
-class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with IssueService with RegfileService {
+class IssuePlugin(gp:GlobalParam, scoreboardGen: =>  FiberPlugin with PipelineService with WarpScoreboardService) extends FiberPlugin with PipelineService with IssueService{
 
-  val scoreboards = for (i <- 0 until gp.warpNum) yield { new WarpScoreboardPlugin(gp.gpRegisterNum).setName(s"scoreboard_$i") }
+  val scoreboards = for (i <- 0 until gp.warpNum) yield { scoreboardGen.setName(s"scoreboard_$i") }
   val regfiles =  for(i <- 0 until gp.warpNum) yield {new WarpRegfilePlugin(gp.gpRegisterNum, dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp).setName(s"regfile_$i")}
   val dispatch = new DispatchPlugin()
 
@@ -29,8 +29,8 @@ class IssuePlugin(gp:GlobalParam) extends FiberPlugin with PipelineService with 
   addService(regfiles)
   addService(dispatch)
 
-  override def headNodes(): Seq[Node] = Seq(logic.inNode)
-  override def tailNodes(): Seq[Node] = logic.outNodes
+  override def headNodes: Seq[Node] = Seq(logic.inNode)
+  override def tailNodes: Seq[Node] = logic.outNodes
 
   override def addSrcOperand(src: RegSrcOperand): Unit = {
     regfiles.foreach(_.addSrcOperand(src))

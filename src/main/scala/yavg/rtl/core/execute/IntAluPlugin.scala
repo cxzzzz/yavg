@@ -3,8 +3,8 @@ package yavg.rtl.core.execute
 import spinal.core._
 import spinal.lib.misc.pipeline._
 import yavg.GlobalParam
-import yavg.isa.Vortex
-import yavg.isa.Vortex.{IMM_I, IMM_L, IMM_SHIFTI, RD, RS1, RS2}
+import yavg.isa.Yavg
+import yavg.isa.Yavg.{IMM_I, IMM_L, IMM_SHIFTI, RD, RS1, RS2}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 
@@ -30,40 +30,40 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     decodeDefault(intOp -> OPType.NONE)
     decodeDefault(isImm -> False)
     decodeDefault(isShiftImm -> False)
-    add(Vortex.ADD()).decode(intOp -> OPType.ADD, isImm -> False)
-    add(Vortex.SUB()).decode(intOp -> OPType.SUB, isImm -> False)
-    add(Vortex.SLL()).decode(intOp -> OPType.SLL, isImm -> False)
-    add(Vortex.SLT()).decode(intOp -> OPType.SLT, isImm -> False)
-    add(Vortex.SLTU()).decode(intOp -> OPType.SLTU, isImm -> False)
-    add(Vortex.SRL()).decode(intOp -> OPType.SRL, isImm -> False)
-    add(Vortex.SRA()).decode(intOp -> OPType.SRA, isImm -> False)
-    add(Vortex.XOR()).decode(intOp -> OPType.XOR, isImm -> False)
-    add(Vortex.OR()).decode(intOp -> OPType.OR, isImm -> False)
-    add(Vortex.AND()).decode(intOp -> OPType.AND, isImm -> False)
+    add(Yavg.ADD()).decode(intOp -> OPType.ADD, isImm -> False)
+    add(Yavg.SUB()).decode(intOp -> OPType.SUB, isImm -> False)
+    add(Yavg.SLL()).decode(intOp -> OPType.SLL, isImm -> False)
+    add(Yavg.SLT()).decode(intOp -> OPType.SLT, isImm -> False)
+    add(Yavg.SLTU()).decode(intOp -> OPType.SLTU, isImm -> False)
+    add(Yavg.SRL()).decode(intOp -> OPType.SRL, isImm -> False)
+    add(Yavg.SRA()).decode(intOp -> OPType.SRA, isImm -> False)
+    add(Yavg.XOR()).decode(intOp -> OPType.XOR, isImm -> False)
+    add(Yavg.OR()).decode(intOp -> OPType.OR, isImm -> False)
+    add(Yavg.AND()).decode(intOp -> OPType.AND, isImm -> False)
 
-    add(Vortex.MUL()).decode(intOp -> OPType.MUL, isImm -> False)
-    add(Vortex.MULH()).decode(intOp -> OPType.MULH, isImm -> False)
-    add(Vortex.MULHSU()).decode(intOp -> OPType.MULHSU, isImm -> False)
-    add(Vortex.MULHU()).decode(intOp -> OPType.MULHU, isImm -> False)
+    add(Yavg.MUL()).decode(intOp -> OPType.MUL, isImm -> False)
+    add(Yavg.MULH()).decode(intOp -> OPType.MULH, isImm -> False)
+    add(Yavg.MULHSU()).decode(intOp -> OPType.MULHSU, isImm -> False)
+    add(Yavg.MULHU()).decode(intOp -> OPType.MULHU, isImm -> False)
 
-    add(Vortex.DIV()).decode(intOp -> OPType.DIV, isImm -> False)
-    add(Vortex.REM()).decode(intOp -> OPType.REM, isImm -> False)
-    add(Vortex.DIVU()).decode(intOp -> OPType.DIVU, isImm -> False)
-    add(Vortex.REMU()).decode(intOp -> OPType.REMU, isImm -> False)
+    add(Yavg.DIV()).decode(intOp -> OPType.DIV, isImm -> False)
+    add(Yavg.REM()).decode(intOp -> OPType.REM, isImm -> False)
+    add(Yavg.DIVU()).decode(intOp -> OPType.DIVU, isImm -> False)
+    add(Yavg.REMU()).decode(intOp -> OPType.REMU, isImm -> False)
 
 
-    add(Vortex.ADDI()).decode(intOp -> OPType.ADD, isImm -> True)
-    add(Vortex.XORI()).decode(intOp -> OPType.XOR, isImm -> True)
-    add(Vortex.ORI()).decode(intOp -> OPType.OR, isImm -> True)
-    add(Vortex.ANDI()).decode(intOp -> OPType.AND, isImm -> True)
-    add(Vortex.SLTI()).decode(intOp -> OPType.SLT, isImm -> True)
-    add(Vortex.SLTIU()).decode(intOp -> OPType.SLTU, isImm -> True)
-    add(Vortex.SLLI()).decode(intOp -> OPType.SLL , isImm -> True, isShiftImm -> True)
-    add(Vortex.SRLI()).decode(intOp -> OPType.SRL, isImm -> True, isShiftImm -> True)
-    add(Vortex.SRAI()).decode(intOp -> OPType.SRA, isImm -> True, isShiftImm -> True)
+    add(Yavg.ADDI()).decode(intOp -> OPType.ADD, isImm -> True)
+    add(Yavg.XORI()).decode(intOp -> OPType.XOR, isImm -> True)
+    add(Yavg.ORI()).decode(intOp -> OPType.OR, isImm -> True)
+    add(Yavg.ANDI()).decode(intOp -> OPType.AND, isImm -> True)
+    add(Yavg.SLTI()).decode(intOp -> OPType.SLT, isImm -> True)
+    add(Yavg.SLTIU()).decode(intOp -> OPType.SLTU, isImm -> True)
+    add(Yavg.SLLI()).decode(intOp -> OPType.SLL , isImm -> True, isShiftImm -> True)
+    add(Yavg.SRLI()).decode(intOp -> OPType.SRL, isImm -> True, isShiftImm -> True)
+    add(Yavg.SRAI()).decode(intOp -> OPType.SRA, isImm -> True, isShiftImm -> True)
 
-    add(Vortex.LUI()).decode(intOp -> OPType.LUI, addPC -> False)
-    add(Vortex.AUIPC()).decode(intOp -> OPType.LUI, addPC -> True)
+    add(Yavg.LUI()).decode(intOp -> OPType.LUI, addPC -> False)
+    add(Yavg.AUIPC()).decode(intOp -> OPType.LUI, addPC -> True)
 
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
     val rwNode = host[ScheduleService].addResumeWarpNode()

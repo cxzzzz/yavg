@@ -4,17 +4,20 @@ import scribe.{LogRecord, Priority}
 import spinal.core.sim._
 import yavg.GlobalParam
 import yavg.rtl.core._
-import yavg.isa.Vortex.{ADD, ADDI, JAL, JOIN, ORI, SPLIT, SUB, TMC, WSPAWN, XORI}
+import yavg.isa.Yavg.{ADD, ADDI, JAL, JOIN, ORI, SPLIT, SUB, TMC, WSPAWN, XORI}
 import scribe.message.LoggableMessage
 import scribe.modify.LogModifier
 import scribe._
 import scribe.writer.ConsoleWriter
 import spinal.core.assert
+import spinal.core.fiber.Fiber
 import spinal.sim.SimManagerContext
 import yavg.ctx.{Context, DCachePlugin, ICachePlugin}
 import yavg.ctx
-import yavg.isa.{Instruction, VortexCoreContext}
-import yavg.rtl.core.VortexCore
+import yavg.isa.{Instruction, YavgCoreContext}
+import yavg.rtl.core.YavgCore
+import yavg.rtl.core.execute.LoadStorePlugin
+import yavg.rtl.core.fetch.{FetchPlugin, FetchService}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.misc.BusyService
@@ -40,15 +43,17 @@ object SimLoggerModifier extends LogModifier {
 }
 
 
-class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
+class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
   val gp = sim.ctx.host[GlobalParam]
   val iCache = new ICachePlugin(gp.instrWidth)
   val dCache = new DCachePlugin()
 
   val compiledHw = SpinalSimConfig().withVcdWave.compile{
     val hw = hwGen
-    hw.host[RegfileService].getRegfileValue.simPublic()
-    hw.host[ScheduleService].getWarpStatusIf.simPublic()
+    Fiber.patch {
+      hw.host[RegfileService].getRegfileValue.simPublic()
+      hw.host[ScheduleService].getWarpStatusIf.simPublic()
+    }
     hw
   }
 
@@ -107,7 +112,7 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
         dut.host.list[HardTrace[_]].foreach(_.record())
 
         val iCacheMonitor = {
-          val iCacheIf = dut.fetch.getICacheIf
+          val iCacheIf = dut[FetchService].getICacheIf
           val reqQueue = new LinkedBlockingQueue[Tuple2[Long, Tuple1[BigInt]]]()
           val reqMonitor = fork {
             iCacheIf.req.ready #= true
@@ -140,7 +145,7 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
         }
 
         val dCacheMonitor = {
-          val memIf = dut.loadStore.logic.memIf
+          val memIf = dut[LoadStorePlugin].logic.memIf
           val dataByte = memIf(0).req.data.getBitsWidth / 8
           (for (i <- 0 until memIf.size) yield {
             val reqQueue = new LinkedBlockingQueue[Tuple4[Long, Tuple1[BigInt], Boolean, BigInt]]()
@@ -263,7 +268,7 @@ class CoreTestbench(hwGen: => VortexCore, sim:CoreSimulator) {
 
 object CoreTestbench extends App {
   val gp = GlobalParam()
-  val tb = new CoreTestbench(new VortexCore(gp), new CoreSimulator(new VortexCoreContext(gp))).withStartupPC(0).withInstrs(
+  val tb = new CoreTestbench(YavgCore.default(gp), new CoreSimulator(new YavgCoreContext(gp))).withStartupPC(0).withInstrs(
     //Map( 0L ->
     //  Seq(
     //    ADDI().RS1(0).IMM(1).RD(1),

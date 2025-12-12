@@ -25,9 +25,7 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     node
   }
 
-
-  val warpStatusIf = new WarpStatusIf(gp)
-  override def getWarpStatusIf = warpStatusIf
+  override def getWarpStatusIf = pre.warpStatusIf
 
   val resumeWarpNodeArray = mutable.ArrayBuffer[TypedNode[ResumeWarpPayload]]()
   override def addResumeWarpNode() = {
@@ -36,16 +34,21 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     node
   }
 
-  override def getBaseDcrsIf: BaseDcrs = io.baseDcrs
+  override def getBaseDcrsIf: BaseDcrs = logic.io.baseDcrs
 
-  override def headNodes(): Seq[Node] = Seq()
-  override def tailNodes(): Seq[Node] = Seq(logic.outNode)
+  override def headNodes: Seq[Node] = Seq()
+  override def tailNodes: Seq[Node] = Seq(logic.outNode)
 
-  val io = new Bundle {
-    val baseDcrs = BaseDcrs(gp.xlen).asInput()
+  val pre = during setup new Area{
+    val warpStatusIf = new WarpStatusIf(gp)
   }
 
   val logic = during build new Area {
+
+
+    val io = new Bundle {
+      val baseDcrs = BaseDcrs(gp.xlen).asInput()
+    }
 
     //configuration
 
@@ -92,10 +95,10 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
     }
 
 
-    warpStatusIf.activeWarps := activeWarps
-    warpStatusIf.warpPCs := warpPCs
-    warpStatusIf.stalledWarps := stalledWarps
-    warpStatusIf.activeThreads := activeThreads
+    pre.warpStatusIf.activeWarps := activeWarps
+    pre.warpStatusIf.warpPCs := warpPCs
+    pre.warpStatusIf.stalledWarps := stalledWarps
+    pre.warpStatusIf.activeThreads := activeThreads
 
 
     val readyWarps = activeWarps & ~stalledWarps

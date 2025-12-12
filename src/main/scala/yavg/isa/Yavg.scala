@@ -19,7 +19,7 @@ import yavg.ctx.core.{BarrierPlugin, RegFilePlugin, RegFileService, RegFileTrace
 
 case class IPDOMItem(nextPC:Long, nextThreadMask:Seq[Boolean], isLast: Boolean)
 
-class VortexCoreContext(val gp:GlobalParam) extends Context {
+class YavgCoreContext(val gp:GlobalParam) extends Context {
   host.services.addOne(gp)
   val plugins = List(
     new RegFilePlugin(gp.warpNum, gp.threadNumPerWarp, gp.gpRegisterNum, 32),
@@ -33,7 +33,7 @@ class VortexCoreContext(val gp:GlobalParam) extends Context {
   plugins.foreach(_.setHost(host))
 }
 
-object Vortex extends AreaRoot{
+object Yavg extends AreaRoot{
   val RS1 = RegSrcOperand(dataWidth = 32, addrWidth = 5)
   val RS2 = RegSrcOperand(dataWidth = 32, addrWidth = 5)
   val IMM_I = ImmOperand(dataWidth = 12)
@@ -49,9 +49,9 @@ object Vortex extends AreaRoot{
 
 
   abstract class RType extends VortexInstr with ThreadIndependentInstructionModel {
-    val RS1 = registerOperand(Vortex.RS1, MultiRange(15 to 19))
-    val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
-    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val RS1 = registerOperand(Yavg.RS1, MultiRange(15 to 19))
+    val RS2 = registerOperand(Yavg.RS2,  MultiRange(20 to 24))
+    val RD = registerOperand(Yavg.RD, MultiRange(7 to 11))
 
     def simOp(rs1: BigInt, rs2: BigInt): BigInt
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
@@ -64,9 +64,9 @@ object Vortex extends AreaRoot{
   }
 
   abstract class IType extends VortexInstr with ThreadIndependentInstructionModel {
-    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
-    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
-    val IMM = registerOperand(Vortex.IMM_I, MultiRange(20 to 31))
+    val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
+    val RD = registerOperand(Yavg.RD, MultiRange(7 to 11))
+    val IMM = registerOperand(Yavg.IMM_I, MultiRange(20 to 31))
 
     def simOp(rs1: BigInt, imm: BigInt): BigInt
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
@@ -205,8 +205,8 @@ object Vortex extends AreaRoot{
 
   val IMM_SHIFTI = ImmOperand(5)
   abstract class ShiftIType extends VortexInstr with ThreadIndependentInstructionModel {
-    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
-    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
+    val RD = registerOperand(Yavg.RD, MultiRange(7 to 11))
     val IMM = registerOperand(IMM_SHIFTI, MultiRange(20 to 24))
 
     def simOp(rs1: BigInt, imm: BigInt): BigInt
@@ -236,7 +236,7 @@ object Vortex extends AreaRoot{
 
   case class JAL() extends VortexInstr with WarpIndependentInstructionModel {
     val uop = SingleDecoding(M"-------------------------1101111")
-    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val RD = registerOperand(Yavg.RD, MultiRange(7 to 11))
     val IMM = registerOperand(IMM_L, MultiRange(21 to 30, 20 to 20, 12 to 19, 31 to 31))
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
@@ -256,8 +256,8 @@ object Vortex extends AreaRoot{
 
   case class JALR() extends VortexInstr with WarpIndependentInstructionModel {
     val uop = SingleDecoding(M"-----------------000-----1100111")
-    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
-    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
+    val RD = registerOperand(Yavg.RD, MultiRange(7 to 11))
     val IMM = registerOperand(IMM_I, MultiRange(20 to 31))
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
@@ -321,8 +321,8 @@ object Vortex extends AreaRoot{
   }
 
   abstract class BType extends VortexInstr with WarpIndependentInstructionModel {
-    val RS1 = registerOperand(Vortex.RS1, MultiRange(15 to 19))
-    val RS2 = registerOperand(Vortex.RS2, MultiRange(20 to 24))
+    val RS1 = registerOperand(Yavg.RS1, MultiRange(15 to 19))
+    val RS2 = registerOperand(Yavg.RS2, MultiRange(20 to 24))
     val IMM = registerOperand(IMM_I, MultiRange(8 to 11, 25 to 30, 7 to 7, 31 to 31))
     def branchOp(rs1:BigInt, rs2:BigInt) : Boolean
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
@@ -378,8 +378,8 @@ object Vortex extends AreaRoot{
   }
 
   abstract class Load() extends VortexInstr with ThreadIndependentInstructionModel{
-    val RS1 = registerOperand(Vortex.RS1, MultiRange(15 to 19))
-    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val RS1 = registerOperand(Yavg.RS1, MultiRange(15 to 19))
+    val RD = registerOperand(Yavg.RD, MultiRange(7 to 11))
     val IMM = registerOperand(IMM_I, MultiRange(20 to 31))
   }
 
@@ -460,8 +460,8 @@ object Vortex extends AreaRoot{
   }
 
   abstract class Store() extends VortexInstr with ThreadIndependentInstructionModel{
-    val RS1 = registerOperand(Vortex.RS1, MultiRange(15 to 19))
-    val RS2 = registerOperand(Vortex.RS2, MultiRange(20 to 24))
+    val RS1 = registerOperand(Yavg.RS1, MultiRange(15 to 19))
+    val RS2 = registerOperand(Yavg.RS2, MultiRange(20 to 24))
     val IMM = registerOperand(IMM_I, MultiRange(Seq(7 to 11, 25 to 31)))
   }
 
@@ -521,7 +521,7 @@ object Vortex extends AreaRoot{
 
   case class AUIPC() extends VortexInstr with ThreadIndependentInstructionModel {
     val uop = SingleDecoding(M"-------------------------0010111")
-    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val RD = registerOperand(Yavg.RD, MultiRange(7 to 11))
     val IMM = registerOperand(IMM_L, MultiRange(12 to 31))
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
@@ -535,7 +535,7 @@ object Vortex extends AreaRoot{
 
   case class LUI() extends VortexInstr with ThreadIndependentInstructionModel {
     val uop = SingleDecoding(M"-------------------------0110111")
-    val RD = registerOperand(Vortex.RD, MultiRange(7 to 11))
+    val RD = registerOperand(Yavg.RD, MultiRange(7 to 11))
     val IMM = registerOperand(IMM_L, MultiRange(12 to 31))
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
@@ -548,7 +548,7 @@ object Vortex extends AreaRoot{
   def getLastActiveThreadIndex(threadMasks: Seq[Boolean]): Int = threadMasks.lastIndexWhere(x=>x) max 0
 
   case class TMC() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
-    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
+    val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
     val uop = SingleDecoding(M"0000000----------100-----0001011") //TODO: TMC uop
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
@@ -567,8 +567,8 @@ object Vortex extends AreaRoot{
   }
 
   case class WSPAWN() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
-    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
-    val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
+    val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
+    val RS2 = registerOperand(Yavg.RS2,  MultiRange(20 to 24))
     val uop = SingleDecoding(M"0001000----------100-----0001011")
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
@@ -608,9 +608,9 @@ object Vortex extends AreaRoot{
   }
 
   case class SPLIT() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
-    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
-    val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
-    val RD = registerOperand(Vortex.RD,  MultiRange(7 to 11))
+    val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
+    val RS2 = registerOperand(Yavg.RS2,  MultiRange(20 to 24))
+    val RD = registerOperand(Yavg.RD,  MultiRange(7 to 11))
     val uop = SingleDecoding(M"0000000----------000-----0001011")
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
@@ -652,7 +652,7 @@ object Vortex extends AreaRoot{
 
   case class JOIN() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
     val uop = SingleDecoding(M"0000000----------001-----0001011")
-    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
+    val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       import ctx._
       val sch = ctx.host[SchedulePlugin]
@@ -682,8 +682,8 @@ object Vortex extends AreaRoot{
   }
 
   case class BAR() extends  VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
-    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
-    val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
+    val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
+    val RS2 = registerOperand(Yavg.RS2,  MultiRange(20 to 24))
     val uop = SingleDecoding(M"0000000----------011000000001011")
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]

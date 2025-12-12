@@ -7,8 +7,44 @@ import scala.reflect.ClassTag
 
 class PluginHost extends plugin.PluginHost {
 
-  override def apply[T: ClassTag]: T = {
+  def remove[T: ClassTag](): Seq[T] = {
+    val plugins = list[T]
+    for(plugin <- plugins){
+      val index = services.indexOf(plugin) 
+      services.remove(index)
+    }
+    plugins.toSeq
+  }
 
+  def removeService[T](service:T){
+    val index = services.indexOf(service)
+    assert(index >= 0, s"Remove $service failed, not found")
+    services.remove(index)
+  }
+
+  def resetHostOf[T <: Plugin](services: T*): Unit = {
+    for(service <- services){
+      service.resetHost()
+    }
+  }
+
+  def replace[T: ClassTag](newService: T): Unit = {
+    val oldPlugins = list[T]
+    assert(oldPlugins.length == 1, s"Replace with $newService failed, found ${oldPlugins.length} plugins of type ${implicitly[ClassTag[T]].runtimeClass.getName}")
+    val oldPlugin = oldPlugins.head
+    if(oldPlugin.isInstanceOf[Plugin]){
+      oldPlugin.asInstanceOf[Plugin].resetHost()
+    } else {
+      removeService[T](oldPlugin)
+    }
+    if(newService.isInstanceOf[Plugin]){
+      newService.asInstanceOf[Plugin].setHost(this)
+    } else {
+      addService(newService)
+    }
+  }
+
+  override def apply[T: ClassTag]: T = {
     val plugins = list[T]
     val pluginsWithPriority = plugins.map(p => (p, p match {
       case p: PriorityHostable => p.priority
