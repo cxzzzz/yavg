@@ -9,14 +9,14 @@ import scribe.message.LoggableMessage
 import scribe.modify.LogModifier
 import scribe._
 import scribe.writer.ConsoleWriter
-import spinal.core.assert
+import spinal.core.{Bits, assert}
 import spinal.core.fiber.Fiber
 import spinal.sim.SimManagerContext
 import yavg.ctx.{Context, DCachePlugin, ICachePlugin}
 import yavg.ctx
 import yavg.isa.{Instruction, YavgCoreContext}
 import yavg.rtl.core.YavgCore
-import yavg.rtl.core.execute.LoadStorePlugin
+import yavg.rtl.core.execute.loadstore.LoadStoreService
 import yavg.rtl.core.fetch.{FetchPlugin, FetchService}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
@@ -145,16 +145,16 @@ class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
         }
 
         val dCacheMonitor = {
-          val memIf = dut[LoadStorePlugin].logic.memIf
+          val memIf = dut[LoadStoreService[_]].memIf
           val dataByte = memIf(0).req.data.getBitsWidth / 8
           (for (i <- 0 until memIf.size) yield {
-            val reqQueue = new LinkedBlockingQueue[Tuple4[Long, Tuple1[BigInt], Boolean, BigInt]]()
+            val reqQueue = new LinkedBlockingQueue[Tuple4[Long, BigInt, Boolean, BigInt]]()
             val reqMonitor = fork {
               memIf(i).req.ready #= true
               while (true) {
                 cd.waitSamplingWhere(memIf(i).req.valid.toBoolean && memIf(i).req.ready.toBoolean)
                 val addr = memIf(i).req.addr.toLong
-                val tag = Tuple1(memIf(i).req.tag.wid.toBigInt)
+                val tag = memIf(i).req.tag.toBigInt
                 val write = memIf(i).req.write.toBoolean
                 val data = memIf(i).req.data.toBigInt
                 val strb = memIf(i).req.strb.toBigInt
@@ -177,7 +177,7 @@ class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
                   this.logger.trace(s"send rsp: addr=${addr}, tag=${tag}, data=0x${rspData.toString(16)}")
                   memIf(i).rsp.valid #= true
                   memIf(i).rsp.data #= rspData
-                  memIf(i).rsp.tag.wid #= tag._1
+                  memIf(i).rsp.tag #= tag
                   cd.waitSamplingWhere(memIf(i).rsp.ready.toBoolean)
                   memIf(i).rsp.valid #= false
                 } else {

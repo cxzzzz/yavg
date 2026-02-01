@@ -5,7 +5,8 @@ import spinal.core.fiber.Fiber
 import spinal.lib.misc.pipeline.Node
 import yavg.GlobalParam
 import yavg.rtl.core.decode.{DecodePlugin, DecoderService}
-import yavg.rtl.core.execute.{BarrierPlugin, CsrPlugin, CtrlFlowPlugin, ExecutePlugin, IntAluPlugin, LoadStorePlugin, WarpCtrlPlugin, WarpDivergencePlugin}
+import yavg.rtl.core.execute.loadstore.SimpleLoadStorePlugin
+import yavg.rtl.core.execute.{BarrierPlugin, CsrPlugin, CtrlFlowPlugin, ExecutePlugin, IntAluPlugin, WarpCtrlPlugin, WarpDivergencePlugin}
 import yavg.rtl.core.fetch.{FetchPlugin, FetchService}
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
 import yavg.rtl.core.issue.regfile.RegfileTracePlugin
@@ -50,7 +51,7 @@ object YavgCore {
     core.addPlugin(new WarpCtrlPlugin(gp))
     core.addPlugin(new CtrlFlowPlugin(gp))
     core.addPlugin(new WarpDivergencePlugin(gp))
-    core.addPlugin(new LoadStorePlugin(gp))
+    core.addPlugin(new SimpleLoadStorePlugin(gp))
     core.addPlugin(new CsrPlugin(gp))
     core.addPlugin(new BarrierPlugin(gp, gp.warpNum / 2))
 

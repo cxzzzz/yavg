@@ -1,30 +1,25 @@
-package yavg.rtl.core.execute
+package yavg.rtl.core.execute.loadstore
 
 import spinal.core._
-import spinal.lib.{Flow, OHMasking, OHMux, OHToUInt, master}
 import spinal.lib.misc.pipeline._
+import spinal.lib.{OHMasking, OHToUInt, master}
 import yavg.GlobalParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
+import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.fetch.MemBusIf
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.lib.pipeline.CtrlNode
 
-import scala.collection.mutable.ArrayBuffer
-
-case class LoadStoreMemFlags() extends Bundle{
-  val fence = Bool()
-}
-
-case class LoadStoreMemTag(warpNum:Int) extends Bundle{
+case class SimpleLoadStoreMemTag(warpNum:Int) extends Bundle{
   val fence = Bool()
   val wid = UInt(log2Up(warpNum) bits)
 }
 
-class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
-  def headNodes() = Seq(logic.inNode)
-  def tailNodes() = Seq[Node]()
+class SimpleLoadStorePlugin(gp:GlobalParam) extends ExecutePlugin with LoadStoreService[LoadStoreMemFlags] {
+  def headNodes = Seq(logic.inNode)
+  def tailNodes = Seq[Node]()
 
   object OPType extends SpinalEnum{
     val NONE, LD, ST, FENCE = newElement()
@@ -53,9 +48,12 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
     setup()
   }
 
+
+  def memIf = logic.memIf
+
   val logic = during build new Area{
     val memIf = Vec.fill(gp.threadNumPerWarp){master(MemBusIf(dataWidth = gp.xlen , addrWidth = gp.dCacheAddrWidth,
-      flagsGen = new LoadStoreMemFlags(), tagGen = new LoadStoreMemTag(gp.warpNum)))}
+      flagsGen = new LoadStoreMemFlags(), tagGen = Bits((new SimpleLoadStoreMemTag(gp.warpNum)).getBitsWidth bits)))}
 
     val inNode, reqNode, reorderInNode, reorderOutNode, rspNode ,joinNode, outNode, preRwNode, preFenceRwNode = CtrlNode()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(gp.warpNum) bits)
@@ -80,7 +78,7 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
     val immExt = Payload(SInt(gp.xlen bits))
     val addrOffset = Payload(UInt(log2Up(gp.xlen/8) bits))
     val addr = Payload(UInt(gp.xlen bits))
-    val memTag = new LoadStoreMemTag(gp.warpNum)
+    val memTag = new SimpleLoadStoreMemTag(gp.warpNum)
     val in_ = new inNode.Area{
       immExt := this(IMM_I.value).asSInt.resize(gp.xlen)
       memTag.wid := gp.warpId
@@ -112,22 +110,26 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
         //val addrOffsetMask = (pre.dataSize - 1).resize(log2Up(gp.xlen/8))
 
         when(gp.threadMask(i)){
+          val reqTag = new SimpleLoadStoreMemTag(gp.warpNum)
           this.driveTo(memReq)((req, node)=> {
             when(pre.op === OPType.FENCE){
               req.addr := 0
               req.data := 0
               req.strb := 0
               req.flags.fence := True
-              req.tag.fence := True
-              req.tag.wid := gp.warpId
+
+              reqTag.fence := True
+              reqTag.wid := gp.warpId
+              req.tag := reqTag.asBits
               req.write := False
             } otherwise {
               req.addr := ((this (addr, i) >> log2Up(memByte)) << log2Up(memByte)).resized
               req.data := this (RS2.value, i) |<< (this (addrOffset, i) * 8)
               req.flags.fence := False
               req.strb := strbPre |<< this (addrOffset, i)
-              req.tag.fence := False
-              req.tag.wid := gp.warpId
+              reqTag.fence := False
+              reqTag.wid := gp.warpId
+              req.tag := reqTag.asBits
               req.write := pre.op === OPType.ST
             }
           })
@@ -148,7 +150,9 @@ class LoadStorePlugin (gp:GlobalParam) extends ExecutePlugin {
 
     for(i <- 0 until gp.threadNumPerWarp){
       val memRsp = memIf(i).rsp
-      val memTag = memRsp.tag
+      val memTag = new SimpleLoadStoreMemTag(gp.warpNum)
+      memTag.assignFromBits(memRsp.tag)
+
       memRsp.ready := rspDataBufValid(memTag.wid)(i) === False
       when(memRsp.fire){
         rspDataBufValid(memTag.wid)(i) := True
