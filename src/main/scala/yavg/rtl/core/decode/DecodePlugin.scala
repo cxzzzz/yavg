@@ -4,16 +4,16 @@ import spinal.core._
 import spinal.lib.logic.Masked
 import spinal.lib.misc.pipeline.{CtrlLink, DirectLink, Link, Node, Payload, StageLink}
 import yavg.rtl.lib.FiberPlugin
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.MicroOp
 import yavg.rtl.lib.MultiRange.BitMultiRangeExt
 import yavg.rtl.lib.{DecodingSpec, MultiRange}
 import yavg.rtl.misc.PipelineService
 import scala.collection.mutable
 
-class DecodePlugin(gp: GlobalParam) extends FiberPlugin with DecoderService with PipelineService {
+class DecodePlugin(cp: YavgCoreParam) extends FiberPlugin with DecoderService with PipelineService {
 
-  import gp._
+  import cp._
 
   val decodingSpecs = mutable.LinkedHashMap[Payload[_ <: BaseType], DecodingSpec[_ <: BaseType]]()
   def getDecodingSpec(key: Payload[_ <: BaseType]) = decodingSpecs.getOrElseUpdate(key, new DecodingSpec(key))

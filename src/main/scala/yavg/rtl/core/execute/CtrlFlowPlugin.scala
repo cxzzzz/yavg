@@ -3,13 +3,13 @@ package yavg.rtl.core.execute
 import spinal.core._
 import spinal.lib.{OHMasking, OHToUInt}
 import spinal.lib.misc.pipeline._
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{IMM_I, IMM_SHIFTI, RD, RS1, RS2}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 
-class CtrlFlowPlugin(gp:GlobalParam) extends ExecutePlugin{
+class CtrlFlowPlugin(cp:YavgCoreParam) extends ExecutePlugin{
 
   def headNodes() = Seq(logic.inNode)
   def tailNodes() = Seq[Node]()
@@ -44,19 +44,19 @@ class CtrlFlowPlugin(gp:GlobalParam) extends ExecutePlugin{
     outNode >>ForkL(synchronous = false) >> Seq(pre.wbNode, pre.rwNode)
 
     val op = new opNode.Area {
-      val lastActiveThreadId = OHToUInt(OHMasking.last(this (gp.threadMask).asBools))
-      val rs1Values = Vec((0 until gp.threadNumPerWarp).map(this(RS1.value, _)))
+      val lastActiveThreadId = OHToUInt(OHMasking.last(this (cp.threadMask).asBools))
+      val rs1Values = Vec((0 until cp.threadNumPerWarp).map(this(RS1.value, _)))
       val rs1Value = rs1Values(lastActiveThreadId)
 
-      val rs2Values = Vec((0 until gp.threadNumPerWarp).map(this(RS2.value, _)))
+      val rs2Values = Vec((0 until cp.threadNumPerWarp).map(this(RS2.value, _)))
       val rs2Value = rs2Values(lastActiveThreadId)
 
-      val newPC = UInt(gp.pcWidth bits).assignDontCare()
+      val newPC = UInt(cp.pcWidth bits).assignDontCare()
       val updatePC = Bool()
 
       switch(this(pre.op)){
         is(OPType.JAL){
-          newPC := (gp.pc.intoSInt + this(Yavg.JAL().IMM).asSInt * 2).asUInt.resized
+          newPC := (cp.pc.intoSInt + this(Yavg.JAL().IMM).asSInt * 2).asUInt.resized
           updatePC := True
         }
         is(OPType.JALR){
@@ -65,7 +65,7 @@ class CtrlFlowPlugin(gp:GlobalParam) extends ExecutePlugin{
         }
 
         default{
-          newPC := (gp.pc.intoSInt + this(IMM_I.value).asSInt * 2).asUInt.resized
+          newPC := (cp.pc.intoSInt + this(IMM_I.value).asSInt * 2).asUInt.resized
           switch(this(pre.op)){
             is(OPType.BEQ){
               updatePC := rs1Value === rs2Value
@@ -95,11 +95,11 @@ class CtrlFlowPlugin(gp:GlobalParam) extends ExecutePlugin{
       pre.rwNode.updatePC.valid := updatePC
 
       when(this.valid){
-        assert(newPC % gp.instrByte === 0, "Jump PC must be aligned to 4 bytes")
+        assert(newPC % cp.instrByte === 0, "Jump PC must be aligned to 4 bytes")
       }
 
-      for (i <- 0 until gp.threadNumPerWarp) {
-        this(RD.value, i) := (gp.pc + gp.instrByte).asBits
+      for (i <- 0 until cp.threadNumPerWarp) {
+        this(RD.value, i) := (cp.pc + cp.instrByte).asBits
       }
       RD.strb.setAll()
 

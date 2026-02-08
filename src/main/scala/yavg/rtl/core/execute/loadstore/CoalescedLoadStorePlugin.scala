@@ -3,13 +3,13 @@ package yavg.rtl.core.execute.loadstore
 import spinal.core._
 import spinal.lib.{Flow, OHMasking, OHToUInt, Stream, boolPimped, master}
 import spinal.lib.misc.pipeline.{Node, Payload}
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
 import yavg.rtl.core.execute.ExecutePlugin
-import yavg.rtl.lib.{MemBus, MemBusConfig}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
+import yavg.rtl.lib.mem.{CoreMemBus, CoreMemBusConfig}
 import yavg.rtl.lib.pipeline.CtrlNode
 
 case class CoalescedLoadStoreMemTag(bufDepth:Int, threadNumPerWarp:Int, dCacheDataWidth:Int) extends Bundle{
@@ -18,7 +18,7 @@ case class CoalescedLoadStoreMemTag(bufDepth:Int, threadNumPerWarp:Int, dCacheDa
   val threadMap = Vec.fill(threadNumPerWarp){Flow(UInt(log2Up(dCacheDataWidth/8) bits))}
 }
 
-class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends ExecutePlugin with LoadStoreService[LoadStoreMemFlags] {
+class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int) extends ExecutePlugin with LoadStoreService[LoadStoreMemFlags] {
   def headNodes = Seq(logic.inNode)
   def tailNodes = Seq[Node]()
 
@@ -27,13 +27,13 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
   }
 
   val pre = during setup new Area{
-    assert(((gp.dCacheDataWidth % gp.xlen) == 0) && isPow2(gp.dCacheDataWidth / gp.xlen))
+    assert(((cp.dCacheDataWidth % cp.xlen) == 0) && isPow2(cp.dCacheDataWidth / cp.xlen))
 
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
     val rwNode = host[ScheduleService].addResumeWarpNode()
 
     val op = Payload(OPType())
-    val dataSize = Payload(UInt(log2Up((gp.xlen / 8) + 1) bits))
+    val dataSize = Payload(UInt(log2Up((cp.xlen / 8) + 1) bits))
     val signed = Payload(Bool())
 
     add(Yavg.LW()).decode(op -> OPType.LD, dataSize -> U(4), signed-> True)
@@ -54,10 +54,10 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
   def memIf = logic.memIf
 
   val logic = during build new Area{
-    def memTagGen = new CoalescedLoadStoreMemTag(rspBufSize, gp.threadNumPerWarp, gp.dCacheDataWidth)
-    val memIf = Vec.fill(1){master(MemBus(MemBusConfig(
-      dataWidth = gp.dCacheDataWidth,
-      addrWidth = gp.addrWidth,
+    def memTagGen = new CoalescedLoadStoreMemTag(rspBufSize, cp.threadNumPerWarp, cp.dCacheDataWidth)
+    val memIf = Vec.fill(1){master(CoreMemBus(CoreMemBusConfig(
+      dataWidth = cp.dCacheDataWidth,
+      addrWidth = cp.addrWidth,
       flagsGen = new LoadStoreMemFlags(),
       tagGen = Bits(memTagGen.getBitsWidth bit)
     )))}
@@ -72,28 +72,28 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
     coalesceNode >> ForkL(true) >> Seq(reqNode, reorderInNode)
     reorderInNode >>ReorderL(rspBufSize)(reorderInAddr, reorderOutAddr)>> reorderOutNode >> outNode >-> pre.wbNode
 
-    val immExt = Payload(SInt(gp.xlen bits))
-    val addrOffsetInCache = Payload(UInt(log2Up(gp.dCacheDataWidth/8) bits))
-    //val addrInCache = Payload(UInt(log2Up(gp.dCacheAddrWidth) bits))
-    val addr = Payload(UInt(gp.xlen bits))
-    val reqAddr = Payload(UInt(gp.addrWidth bits))
-    val reqStrb = Payload(Bits(gp.dCacheDataWidth/8 bits))
-    val reqData = Payload(Bits(gp.dCacheDataWidth bits))
-    val reqThreadMap = Payload(Vec.fill(gp.threadNumPerWarp){Flow(UInt(log2Up(gp.dCacheDataWidth/8) bits))})
+    val immExt = Payload(SInt(cp.xlen bits))
+    val addrOffsetInCache = Payload(UInt(log2Up(cp.dCacheDataWidth/8) bits))
+    //val addrInCache = Payload(UInt(log2Up(cp.dCacheAddrWidth) bits))
+    val addr = Payload(UInt(cp.xlen bits))
+    val reqAddr = Payload(UInt(cp.addrWidth bits))
+    val reqStrb = Payload(Bits(cp.dCacheDataWidth/8 bits))
+    val reqData = Payload(Bits(cp.dCacheDataWidth bits))
+    val reqThreadMap = Payload(Vec.fill(cp.threadNumPerWarp){Flow(UInt(log2Up(cp.dCacheDataWidth/8) bits))})
 
     val isFirstReq, isLastReq = Payload(Bool())
 
     val in_ = new inNode.Area{
-      immExt := this(IMM_I.value).asSInt.resize(gp.xlen)
+      immExt := this(IMM_I.value).asSInt.resize(cp.xlen)
 
-      val strbPre = ((U(1) << pre.dataSize) - 1).asBits.resize(gp.dCacheDataWidth/8)
-      for(i <- 0 until gp.threadNumPerWarp) {
+      val strbPre = ((U(1) << pre.dataSize) - 1).asBits.resize(cp.dCacheDataWidth/8)
+      for(i <- 0 until cp.threadNumPerWarp) {
         this(addr, i) := (this(RS1.value, i).asUInt.intoSInt + immExt).asUInt.resized
-        this(addrOffsetInCache, i) := this(addr,i)(0 until log2Up(gp.dCacheDataWidth/8))
-        this(reqAddr, i) := this(addr, i)(log2Up(gp.dCacheDataWidth/8) until gp.addrWidth) << log2Up(gp.dCacheDataWidth/8)
+        this(addrOffsetInCache, i) := this(addr,i)(0 until log2Up(cp.dCacheDataWidth/8))
+        this(reqAddr, i) := this(addr, i)(log2Up(cp.dCacheDataWidth/8) until cp.addrWidth) << log2Up(cp.dCacheDataWidth/8)
         this(reqStrb,i) := (strbPre |<< this(addrOffsetInCache, i))
         this(reqData, i) := (this(RS2.value, i) << (8 * this(addrOffsetInCache, i))).resized
-        when(this.isFiring && gp.threadMask(i)){
+        when(this.isFiring && cp.threadMask(i)){
           assert(this(addrOffsetInCache, i) % pre.dataSize === 0)
         }
       }
@@ -105,15 +105,15 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
     }
 
     val coalesce = new coalesceNode.Area {
-      val coalescedMask = Reg(Bits(gp.threadNumPerWarp bits)) init 0
-      val firstReqIndex = OHToUInt(OHMasking.first(gp.threadMask & (~coalescedMask)))
+      val coalescedMask = Reg(Bits(cp.threadNumPerWarp bits)) init 0
+      val firstReqIndex = OHToUInt(OHMasking.first(cp.threadMask & (~coalescedMask)))
 
-      reqAddr := Vec((0 until gp.threadNumPerWarp).map(this(reqAddr, _)))(firstReqIndex)
-      val hitMask = Vec((0 until gp.threadNumPerWarp).map(this(reqAddr, _) === reqAddr)).asBits & gp.threadMask
+      reqAddr := Vec((0 until cp.threadNumPerWarp).map(this(reqAddr, _)))(firstReqIndex)
+      val hitMask = Vec((0 until cp.threadNumPerWarp).map(this(reqAddr, _) === reqAddr)).asBits & cp.threadMask
 
-      reqStrb := (0 until gp.threadNumPerWarp).map(i => Mux[Bits](hitMask(i), this(reqStrb, i), 0)).reduce(_ | _)
-      reqData := (0 until gp.threadNumPerWarp).map(i => Mux[Bits](hitMask(i), this(reqData, i), 0)).reduce(_ | _)
-      for(i <- 0 until gp.threadNumPerWarp){
+      reqStrb := (0 until cp.threadNumPerWarp).map(i => Mux[Bits](hitMask(i), this(reqStrb, i), 0)).reduce(_ | _)
+      reqData := (0 until cp.threadNumPerWarp).map(i => Mux[Bits](hitMask(i), this(reqData, i), 0)).reduce(_ | _)
+      for(i <- 0 until cp.threadNumPerWarp){
         reqThreadMap(i).valid := hitMask(i)
         reqThreadMap(i).payload := this(addrOffsetInCache, i)
       }
@@ -123,7 +123,7 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
       }
 
       isFirstReq := coalescedMask === 0
-      isLastReq := (hitMask | coalescedMask) === gp.threadMask
+      isLastReq := (hitMask | coalescedMask) === cp.threadMask
       when(this.down.isFiring){
         when(isLastReq){
           coalescedMask := 0
@@ -139,11 +139,11 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
         val IDLE, WAIT_DATA, VALID = newElement()
       }
       val state = Vec.fill(rspBufSize){Reg(State()) init State.IDLE}
-      val data = new Mem(Vec.fill(gp.threadNumPerWarp){Bits(gp.xlen bits)}, rspBufSize)
-      val threadMask = Vec.fill(rspBufSize){Reg(Bits(gp.threadNumPerWarp bits)) init 0}
+      val data = new Mem(Vec.fill(cp.threadNumPerWarp){Bits(cp.xlen bits)}, rspBufSize)
+      val threadMask = Vec.fill(rspBufSize){Reg(Bits(cp.threadNumPerWarp bits)) init 0}
 
       class PushPayload extends Bundle {
-        val threadMask = Bits(gp.threadNumPerWarp bits)
+        val threadMask = Bits(cp.threadNumPerWarp bits)
         val bufIdx = UInt(log2Up(rspBufSize) bits)
       }
       val push = new Stream(new PushPayload)
@@ -156,7 +156,7 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
 
 
       class PopPayload extends Bundle {
-        val data = Vec.fill(gp.threadNumPerWarp){Bits(gp.xlen bits)}
+        val data = Vec.fill(cp.threadNumPerWarp){Bits(cp.xlen bits)}
         val bufIdx = UInt(log2Up(rspBufSize) bits)
       }
       val pop = new Stream(new PopPayload)
@@ -169,8 +169,8 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
       }
 
       class UpdatePayload extends Bundle {
-        val threadMask = Bits(gp.threadNumPerWarp bits)
-        val data = Vec.fill(gp.threadNumPerWarp){Bits(gp.xlen bits)}
+        val threadMask = Bits(cp.threadNumPerWarp bits)
+        val data = Vec.fill(cp.threadNumPerWarp){Bits(cp.xlen bits)}
         val bufIdx = UInt(log2Up(rspBufSize) bits)
       }
       val update = new Flow(new UpdatePayload)
@@ -195,10 +195,10 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
 
       translateIntoStream(memIf(0).req){
         dst=>{
-          dst.strb := reqStrb
+          dst.mask := reqStrb
           dst.data := reqData
           dst.write := pre.op === OPType.ST
-          dst.addr := reqAddr
+          dst.address := reqAddr
           dst.tag := reqTag.asBits
           dst.flags.fence := pre.op === OPType.FENCE
         }
@@ -209,7 +209,7 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
       haltWhen(isFirstReq && pre.op === OPType.LD && !rspDataBuf.push.ready)
       terminateWhen(!isFirstReq)
       rspDataBuf.push.valid := isFirstReq && this.isFiring && pre.op === OPType.LD
-      rspDataBuf.push.payload.threadMask := gp.threadMask
+      rspDataBuf.push.payload.threadMask := cp.threadMask
       when(rspDataBuf.push.valid){
         assert(rspDataBuf.push.fire)
       }
@@ -219,9 +219,9 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
       (dst, src) => {
         val rspTag = src.tag.as(memTagGen)
         dst.bufIdx := rspTag.bufIdx
-        for(i <- 0 until gp.threadNumPerWarp){
+        for(i <- 0 until cp.threadNumPerWarp){
           dst.threadMask(i) := rspTag.threadMap(i).valid
-          dst.data(i) := src.data(rspTag.threadMap(i).payload * 8, gp.xlen bits)
+          dst.data(i) := src.data(rspTag.threadMap(i).payload * 8, cp.xlen bits)
         }
       }
     }
@@ -234,12 +234,12 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
         assert(rspDataBuf.pop.fire)
       }
       RD.strb.setAll()
-      for(i <- 0 until gp.threadNumPerWarp){
+      for(i <- 0 until cp.threadNumPerWarp){
         switch[UInt](pre.dataSize) {
           for (size <- Seq(1, 2, 4)) {
             is(size) {
               val value = rspDataBuf.pop.payload.data(i)(0, size * 8 bits)
-              val extValue = Mux[Bits](pre.signed, value.asSInt.resize(gp.xlen).asBits, value.resize(gp.xlen).asBits)
+              val extValue = Mux[Bits](pre.signed, value.asSInt.resize(cp.xlen).asBits, value.resize(cp.xlen).asBits)
               this (RD.value, i) := extValue
             }
             default {

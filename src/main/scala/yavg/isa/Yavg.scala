@@ -1,7 +1,7 @@
 package yavg.isa
 
 import spinal.core.{AreaRoot, LiteralBuilder, log2Up}
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.rtl.lib.MultiRange
 import yavg.lib.BigIntUtil._
 
@@ -12,23 +12,23 @@ import yavg.ctx.core.{BarrierPlugin, RegFilePlugin, RegFileService, RegFileTrace
 //trait VortexSimContext extends BasicSimContext {
 //
 //
-//  val gp: GlobalParam
+//  val cp: YavgCoreParam
 //  val regfile: RegFileEmu
 //  val ipdomStack: SimtStackEmu[IPDOMItem]
 //}
 
 case class IPDOMItem(nextPC:Long, nextThreadMask:Seq[Boolean], isLast: Boolean)
 
-class YavgCoreContext(val gp:GlobalParam) extends Context {
-  host.services.addOne(gp)
+class YavgCoreContext(val cp:YavgCoreParam) extends Context {
+  host.services.addOne(cp)
   val plugins = List(
-    new RegFilePlugin(gp.warpNum, gp.threadNumPerWarp, gp.gpRegisterNum, 32),
-    new RegFileTracePlugin(gp.warpNum, gp.threadNumPerWarp, gp.gpRegisterNum, 32).withPriority(1),
-    new SchedulePlugin(gp),
-    new SimtStackPlugin[IPDOMItem](gp),
-    new ICachePlugin(gp.instrWidth),
+    new RegFilePlugin(cp.warpNum, cp.threadNumPerWarp, cp.gpRegisterNum, 32),
+    new RegFileTracePlugin(cp.warpNum, cp.threadNumPerWarp, cp.gpRegisterNum, 32).withPriority(1),
+    new SchedulePlugin(cp),
+    new SimtStackPlugin[IPDOMItem](cp),
+    new ICachePlugin(cp.instrWidth),
     new DCachePlugin(),
-    new BarrierPlugin(gp.warpNum/2),
+    new BarrierPlugin(cp.warpNum/2),
   )
   plugins.foreach(_.setHost(host))
 }
@@ -241,11 +241,11 @@ object Yavg extends AreaRoot{
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
       val reg = ctx.host[RegFileService]
-      val gp = ctx.host[GlobalParam]
+      val cp = ctx.host[YavgCoreParam]
 
       val pc = sch.warpPCs(warpId).get
       val newPC = pc + signed(IMM.value, width=20) * 2
-      assert(newPC % gp.instrByte == 0)
+      assert(newPC % cp.instrByte == 0)
       val threadMasks = sch.activeThreads(warpId).map(_.get)
       for (threadId <- 0 until threadMasks.length) {
         if(threadMasks(threadId)) reg.write(warpId)(threadId)(RD.addr, pc + 4)
@@ -262,13 +262,13 @@ object Yavg extends AreaRoot{
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
       val reg = ctx.host[RegFileService]
-      val gp = ctx.host[GlobalParam]
+      val cp = ctx.host[YavgCoreParam]
 
       val pc = sch.warpPCs(warpId).get
       val threadMasks = sch.activeThreads(warpId).map(_.get)
       val lastActiveThreadIndex = getLastActiveThreadIndex(threadMasks)
       val newPC = reg.read(warpId)(lastActiveThreadIndex)(RS1.addr) + signed(IMM.value, width=12)
-      assert(newPC % gp.instrByte == 0, f"jalr target address ${newPC} must be aligned to instruction byte")
+      assert(newPC % cp.instrByte == 0, f"jalr target address ${newPC} must be aligned to instruction byte")
       for (threadId <- 0 until threadMasks.length) {
         if(threadMasks(threadId)) reg.write(warpId)(threadId)(RD.addr, pc + 4)
       }
@@ -289,14 +289,14 @@ object Yavg extends AreaRoot{
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      val gp = ctx.host[GlobalParam]
+      val cp = ctx.host[YavgCoreParam]
 
       assert(RS1.addr == 0, "csrrs only support rs=0")
       var rdValue = 0
       IMM.value.toInt match {
         case 0xCC0 => rdValue =  threadId
         case 0xCC1 => rdValue =  warpId
-        case 0xF14 => rdValue =  warpId * gp.threadNumPerWarp + threadId
+        case 0xF14 => rdValue =  warpId * cp.threadNumPerWarp + threadId
       }
       reg.write(warpId)(threadId)(RD.addr, rdValue)
     }
@@ -307,14 +307,14 @@ object Yavg extends AreaRoot{
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
     override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      val gp = ctx.host[GlobalParam]
+      val cp = ctx.host[YavgCoreParam]
 
       assert(RS1.addr == 0, "csrrs only support rs=0")
       var rdValue = 0
       IMM.value.toInt match {
         case 0xCC0 => rdValue =  threadId
         case 0xCC1 => rdValue =  warpId
-        case 0xF14 => rdValue =  warpId * gp.threadNumPerWarp + threadId
+        case 0xF14 => rdValue =  warpId * cp.threadNumPerWarp + threadId
       }
       reg.write(warpId)(threadId)(RD.addr, rdValue)
     }
@@ -329,14 +329,14 @@ object Yavg extends AreaRoot{
 
       val sch = ctx.host[SchedulePlugin]
       val reg = ctx.host[RegFileService]
-      val gp = ctx.host[GlobalParam]
+      val cp = ctx.host[YavgCoreParam]
 
       val pc = sch.warpPCs(warpId).get
       val offset = signed(IMM.value, width=12) * 2
       val newPC = pc + offset
       assert(newPC % 4 == 0, "branch offset must be aligned to 4")
       val threadMasks = sch.activeThreads(warpId).map(_.get)
-      val enables = (0 until gp.threadNumPerWarp).collect{
+      val enables = (0 until cp.threadNumPerWarp).collect{
         case i if threadMasks(i) => {
           val rs1Value = reg.read(warpId)(i)(RS1.addr)
           val rs2Value = reg.read(warpId)(i)(RS2.addr)
@@ -573,25 +573,25 @@ object Yavg extends AreaRoot{
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
       val reg = ctx.host[RegFileService]
-      val gp = ctx.host[GlobalParam]
+      val cp = ctx.host[YavgCoreParam]
 
       val oldTMasks = sch.activeThreads(warpId)
       val lastActiveThreadIndex = getLastActiveThreadIndex(oldTMasks.map(_.get))
 
       val newActiveWarpNum = reg.read(warpId)(lastActiveThreadIndex)(RS1.addr)
-      assert(newActiveWarpNum <= gp.warpNum, s"new warpNum ${newActiveWarpNum} must be less than ${gp.warpNum}")
+      assert(newActiveWarpNum <= cp.warpNum, s"new warpNum ${newActiveWarpNum} must be less than ${cp.warpNum}")
 
-      val newPC = mask(reg.read(warpId)(lastActiveThreadIndex)(RS2.addr), width = gp.pcWidth).toLong
+      val newPC = mask(reg.read(warpId)(lastActiveThreadIndex)(RS2.addr), width = cp.pcWidth).toLong
 
       breakable {
         while (true) {
           val oldWarps = sch.activeWarps.map(a => if (a.get) 1 else 0).sum
           if (oldWarps == 1) {
-            for (i <- (0 until gp.warpNum) if i != warpId) {
+            for (i <- (0 until cp.warpNum) if i != warpId) {
               if (i < newActiveWarpNum) {
                 sch.activeWarps(i).update(i < newActiveWarpNum)
                 sch.warpPCs(i).update(newPC, bySelf = false)
-                for(j <- 0 until gp.threadNumPerWarp){
+                for(j <- 0 until cp.threadNumPerWarp){
                   sch.activeThreads(i)(j).update(j == 0)
                 }
               } else {
@@ -615,13 +615,13 @@ object Yavg extends AreaRoot{
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
       val reg = ctx.host[RegFileService]
-      val gp = ctx.host[GlobalParam]
+      val cp = ctx.host[YavgCoreParam]
       val ipdomStack = ctx.host[SimtStackPlugin[IPDOMItem]]
       val pc = sch.warpPCs(warpId).get
 
       val oldThreadMasks = sch.activeThreads(warpId).map(_.get)
 
-      val conds = for(i <- 0 until gp.threadNumPerWarp) yield {
+      val conds = for(i <- 0 until cp.threadNumPerWarp) yield {
          (reg.read(warpId)(i)(RS1.addr) & 1) == 1
       }
       val thenMasks = conds.lazyZip(oldThreadMasks).map(_ && _)
@@ -630,23 +630,23 @@ object Yavg extends AreaRoot{
       val lastActiveThreadIndex = getLastActiveThreadIndex(oldThreadMasks)
       val isDvg = thenMasks.exists(x=>x) && elseMasks.exists(x=>x)
       val elsePC = reg.read(warpId)(lastActiveThreadIndex)(RS2.addr).toLong
-      for(i <- 0 until gp.threadNumPerWarp){
+      for(i <- 0 until cp.threadNumPerWarp){
         if(oldThreadMasks(i)){
           assert(reg.read(warpId)(i)(RS2.addr) == elsePC, "the branch's else target divaricated")
         }
       }
 
-      for(i <- 0 until gp.threadNumPerWarp if oldThreadMasks(i)){
+      for(i <- 0 until cp.threadNumPerWarp if oldThreadMasks(i)){
         reg.write(warpId)(i)(RD.addr, if(isDvg) 1 else 0)
       }
 
       if(isDvg){
         ipdomStack.push(warpId,
-          IPDOMItem(nextPC = pc + gp.instrByte,
+          IPDOMItem(nextPC = pc + cp.instrByte,
             nextThreadMask = elseMasks, isLast = false))
         sch.activeThreads(warpId).lazyZip(thenMasks).foreach(_.update(_))
       }
-      //sch.warpPCs(warpId).update(sch.warpPCs(warpId).get + gp.instrByte)
+      //sch.warpPCs(warpId).update(sch.warpPCs(warpId).get + cp.instrByte)
     }
   }
 
@@ -657,7 +657,7 @@ object Yavg extends AreaRoot{
       import ctx._
       val sch = ctx.host[SchedulePlugin]
       val reg = ctx.host[RegFileService]
-      val gp = ctx.host[GlobalParam]
+      val cp = ctx.host[YavgCoreParam]
       val ipdomStack = ctx.host[SimtStackPlugin[IPDOMItem]]
       val ipdomLength = ipdomStack.length(warpId)
 
@@ -667,12 +667,12 @@ object Yavg extends AreaRoot{
       val pc = sch.warpPCs(warpId).get
 
       if(isDvg){ // is dvg
-        for(i <- 0 until gp.threadNumPerWarp if oldThreadMasks(i)){
+        for(i <- 0 until cp.threadNumPerWarp if oldThreadMasks(i)){
           assert((reg.read(warpId)(i)(RS1.addr) != 0) == isDvg, "the branch's join target divaricated")
         }
         val item = ipdomStack.pop(warpId)
         if(!item.isLast){
-          ipdomStack.push(warpId, IPDOMItem(nextPC =  pc + gp.instrByte,
+          ipdomStack.push(warpId, IPDOMItem(nextPC =  pc + cp.instrByte,
             nextThreadMask = item.nextThreadMask.lazyZip(oldThreadMasks).map(_ || _) , isLast = true))
         }
         sch.warpPCs(warpId).update(item.nextPC)
@@ -688,18 +688,18 @@ object Yavg extends AreaRoot{
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
       val reg = ctx.host[RegFileService]
-      val gp = ctx.host[GlobalParam]
+      val cp = ctx.host[YavgCoreParam]
       val bar = ctx.host[BarrierPlugin]
 
       val tmasks = sch.activeThreads(warpId)
       val lastActiveThreadIndex = getLastActiveThreadIndex(tmasks.map(_.get))
       val barrierId = reg.read(warpId)(lastActiveThreadIndex)(RS1.addr).toInt
       val size = reg.read(warpId)(lastActiveThreadIndex)(RS2.addr).toInt
-      for(i <- 0 until gp.threadNumPerWarp if tmasks(i).get){
+      for(i <- 0 until cp.threadNumPerWarp if tmasks(i).get){
         assert(barrierId == reg.read(warpId)(i)(RS1.addr), "barrier id divaricated")
         assert(size == reg.read(warpId)(i)(RS2.addr), "barrier size divaricated")
       }
-      assert(size <= gp.warpNum, "barrier size overflow")
+      assert(size <= cp.warpNum, "barrier size overflow")
       assert(size > 0, "barrier size must > 0")
       bar.arrive(barrierId, size)
       breakable{
@@ -728,4 +728,3 @@ object Yavg extends AreaRoot{
     override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = ???
   }*/
 }
-

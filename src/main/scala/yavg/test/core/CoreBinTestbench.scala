@@ -2,7 +2,7 @@ package yavg.test.core
 
 import scribe.{Level, Logger}
 import scribe.file._
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.Yavg._
 import yavg.isa.{Instruction, YavgCoreContext}
 import yavg.rtl.core.YavgCore
@@ -63,9 +63,9 @@ object VortexCoreBinTestBench extends App {
 
   OParser.parse(parser, args, Config()) match {
     case Some(config) =>
-      val gp = GlobalParam()
+      val cp = YavgCoreParam()
       scribe.Logger.root.withMinimumLevel(config.logLevel).withHandler(writer=new FileWriter("log.txt")).replace()
-      val tb = new CoreBinTestbench(YavgCore.default(gp), new CoreSimulator(new YavgCoreContext(gp)))
+      val tb = new CoreBinTestbench(YavgCore.default(cp), new CoreSimulator(new YavgCoreContext(cp)))
       tb.withBinFile(config.binFile, config.addr)
       tb.run(config.timeout)
     case _ =>

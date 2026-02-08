@@ -1,23 +1,24 @@
 package yavg.core.issue
 
 import spinal.core._
-import spinal.core.fiber.{Fiber, Handle, Lock, RetainerGroup}
-import spinal.lib._
+import spinal.core.fiber.Fiber
 import spinal.lib.misc.pipeline.{Link, Node}
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
+import yavg.rtl.core.issue.scoreboard.BitmapWarpScoreboardPlugin
 import yavg.rtl.core.issue.IssuePlugin
 import yavg.rtl.lib.FiberPlugin
-import yavg.rtl.misc.{PipelineComponent, PipelineService}
+import yavg.rtl.misc.{FiberComponent, PipelineBuilderPlugin, PipelineService}
 
 
-class Issue(gp:GlobalParam) extends PipelineComponent {
+class Issue(cp:YavgCoreParam) extends FiberComponent {
 
-  val issue = new IssuePlugin(gp)
+  val issue = new IssuePlugin(cp, new BitmapWarpScoreboardPlugin(cp.gpRegisterNum))
+  val build = new PipelineBuilderPlugin
 
   val pre = Fiber setup new Area{
-    val src = RegSrcOperand(dataWidth = gp.xlen, addrWidth = log2Up(gp.gpRegisterNum))
-    val dst = RegDstOperand(dataWidth = gp.xlen, addrWidth = log2Up(gp.gpRegisterNum))
+    val src = RegSrcOperand(dataWidth = cp.xlen, addrWidth = log2Up(cp.gpRegisterNum))
+    val dst = RegDstOperand(dataWidth = cp.xlen, addrWidth = log2Up(cp.gpRegisterNum))
     issue.addSrcOperand(src)
     issue.addDstOperand(dst)
     issue.addWriteBackNode(1).setName("wb")
@@ -29,15 +30,10 @@ class Issue(gp:GlobalParam) extends PipelineComponent {
     }, _ => True)
   }
 
-  override def plugins: Seq[FiberPlugin] = Seq(issue)//, issuehelper)
-
-  override def outputNodes: Seq[Node] = Seq()
-  override def inputNodes: Seq[Node] = issue.headNodes() ++ issue.wbNodes
-  override def ios: Seq[()=>Data] = Seq()
-  build()
+  addPlugins(Seq(issue, build))
 }
 
 object Issue extends App {
-  val gp = GlobalParam()
-  SpinalConfig().generateVerilog(new Issue(gp))
+  val cp = YavgCoreParam()
+  SpinalConfig().generateVerilog(new Issue(cp))
 }

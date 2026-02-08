@@ -2,14 +2,14 @@ package yavg.rtl.core.execute
 
 import spinal.core._
 import spinal.lib.misc.pipeline._
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{IMM_I, IMM_L, IMM_SHIFTI, RD, RS1, RS2}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 
 
-class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
+class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
 
   def headNodes() = Seq(logic.inNode)
   def tailNodes() = Seq[Node]()
@@ -82,9 +82,9 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     val RS2Value = Payload(Bits(32 bits))
     val op = new opNode.Area{
       val immExt = Mux(pre.isShiftImm, IMM_SHIFTI.value.resize(32 bits), IMM_I.value.asSInt.resize(32 bits).asBits)
-      val immLExt = (Mux[UInt](pre.addPC, gp.pc, 0) + (IMM_L.value << 12).asUInt).asBits
+      val immLExt = (Mux[UInt](pre.addPC, cp.pc, 0) + (IMM_L.value << 12).asUInt).asBits
 
-      for(i <- 0 until gp.threadNumPerWarp){
+      for(i <- 0 until cp.threadNumPerWarp){
         when(pre.intOp === OPType.LUI){
           this(RS2Value, i) := immLExt
         } otherwise {
@@ -100,7 +100,7 @@ class IntAluPlugin(gp:GlobalParam) extends ExecutePlugin {
     val alu = new aluNode.Area{
       this(RD.strb).setAll()
 
-      for(i <- 0 until gp.threadNumPerWarp){
+      for(i <- 0 until cp.threadNumPerWarp){
         switch(this(pre.intOp)){
           is(OPType.ADD){
             this(RD.value, i) := (this(RS1.value, i).asSInt + this(RS2Value, i).asSInt).asBits.resized

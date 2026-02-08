@@ -1,12 +1,12 @@
 package yavg.ctx.core
 
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.ctx.StatefulContextPlugin
 
 import scala.collection.mutable
 
-class SimtStackPlugin[T](gp:GlobalParam) extends StatefulContextPlugin{
-  private val stacks = Array.fill(gp.threadNumPerWarp){
+class SimtStackPlugin[T](cp:YavgCoreParam) extends StatefulContextPlugin{
+  private val stacks = Array.fill(cp.threadNumPerWarp){
     new mutable.Stack[T]()
   }
 

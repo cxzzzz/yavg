@@ -1,7 +1,7 @@
 package yavg.ctx.core
 
 import spinal.core.sim.simFailure
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.ctx.StatefulContextPlugin
 import yavg.rtl.core.schedule.{ScheduleService, WarpStatusIf}
 
@@ -28,17 +28,17 @@ class ObservableVar[T](initialValue: T) {
   }
 }
 
-class SchedulePlugin(gp:GlobalParam) extends StatefulContextPlugin {
-  val activeWarps = Seq.fill(gp.warpNum){new ObservableVar(false)}
-  val warpPCs = Seq.fill(gp.warpNum){new ObservableVar(0L)}
-  val activeThreads = Seq.fill(gp.warpNum){Seq.fill(gp.threadNumPerWarp){new ObservableVar(false)}}
-  private val isWarpPCsUpdated = mutable.Seq.fill(gp.warpNum){false}
+class SchedulePlugin(cp:YavgCoreParam) extends StatefulContextPlugin {
+  val activeWarps = Seq.fill(cp.warpNum){new ObservableVar(false)}
+  val warpPCs = Seq.fill(cp.warpNum){new ObservableVar(0L)}
+  val activeThreads = Seq.fill(cp.warpNum){Seq.fill(cp.threadNumPerWarp){new ObservableVar(false)}}
+  private val isWarpPCsUpdated = mutable.Seq.fill(cp.warpNum){false}
 
   def setStartupPC(pc:Long) = {
     warpPCs.foreach(_.update(pc, bySelf = false))
   }
 
-  for(warpId <- 0 until gp.warpNum){
+  for(warpId <- 0 until cp.warpNum){
     warpPCs(warpId).addListener((pc:Long) => {
       isWarpPCsUpdated(warpId) = true
     })
@@ -64,7 +64,7 @@ class SchedulePlugin(gp:GlobalParam) extends StatefulContextPlugin {
     activeThreads(0)(0).update(true)
     warpPCs.foreach(_.update(0L))
 
-    for(warpId <- 0 until gp.warpNum){
+    for(warpId <- 0 until cp.warpNum){
       isWarpPCsUpdated(warpId) = false
     }
   }
@@ -72,7 +72,7 @@ class SchedulePlugin(gp:GlobalParam) extends StatefulContextPlugin {
 
   def tick(warpId:Int):Unit = {
     if(!isWarpPCsUpdated(warpId)) {
-      warpPCs(warpId).update(warpPCs(warpId).get + gp.xlen / 8)
+      warpPCs(warpId).update(warpPCs(warpId).get + cp.xlen / 8)
     }
     isWarpPCsUpdated(warpId) = false
   }

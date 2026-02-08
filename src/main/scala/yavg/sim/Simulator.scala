@@ -1,6 +1,6 @@
 package yavg.sim
 
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.{Instruction, InstructionModel, Yavg}
 import yavg.ctx.{Context, ICachePlugin}
 
@@ -42,8 +42,8 @@ class WarpSimulator(val warpId:Int, val ctx: Context) {
 }
 
 class CoreSimulator(val ctx: Context) {
-  val gp = ctx.host[GlobalParam]
-  val warps = for(warpId <- 0 until gp.warpNum) yield {
+  val cp = ctx.host[YavgCoreParam]
+  val warps = for(warpId <- 0 until cp.warpNum) yield {
     new WarpSimulator(warpId, ctx)
   }
   println(warps)
@@ -56,7 +56,7 @@ class CoreSimulator(val ctx: Context) {
     val sch = ctx.host[SchedulePlugin]
     sch.setStartupPC(pc)
 
-    val threadPool = Executors.newFixedThreadPool(gp.warpNum)
+    val threadPool = Executors.newFixedThreadPool(cp.warpNum)
     val ec = ExecutionContext.fromExecutor(threadPool)
     Await.result(Future.sequence(warps.map(warp=>Future{warp.run()}(ec))), scala.concurrent.duration.Duration.Inf)
     threadPool.shutdown()

@@ -2,7 +2,7 @@ package yavg.test.core
 
 import scribe.{LogRecord, Priority}
 import spinal.core.sim._
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.rtl.core._
 import yavg.isa.Yavg.{ADD, ADDI, JAL, JOIN, ORI, SPLIT, SUB, TMC, WSPAWN, XORI}
 import scribe.message.LoggableMessage
@@ -44,8 +44,8 @@ object SimLoggerModifier extends LogModifier {
 
 
 class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
-  val gp = sim.ctx.host[GlobalParam]
-  val iCache = new ICachePlugin(gp.instrWidth)
+  val cp = sim.ctx.host[YavgCoreParam]
+  val iCache = new ICachePlugin(cp.instrWidth)
   val dCache = new DCachePlugin()
 
   val compiledHw = SpinalSimConfig().withVcdWave.compile{
@@ -118,7 +118,7 @@ class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
             iCacheIf.req.ready #= true
             while (true) {
               cd.waitSamplingWhere(iCacheIf.req.valid.toBoolean && iCacheIf.req.ready.toBoolean)
-              val addr = iCacheIf.req.addr.toLong
+              val addr = iCacheIf.req.address.toLong
               val tag = Tuple1(iCacheIf.req.tag.wid.toBigInt)
               this.logger.trace(s"recv req: addr=${addr}, tag=${tag}")
               reqQueue.put((addr, tag))
@@ -153,11 +153,11 @@ class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
               memIf(i).req.ready #= true
               while (true) {
                 cd.waitSamplingWhere(memIf(i).req.valid.toBoolean && memIf(i).req.ready.toBoolean)
-                val addr = memIf(i).req.addr.toLong
+                val addr = memIf(i).req.address.toLong
                 val tag = memIf(i).req.tag.toBigInt
                 val write = memIf(i).req.write.toBoolean
                 val data = memIf(i).req.data.toBigInt
-                val strb = memIf(i).req.strb.toBigInt
+                val strb = memIf(i).req.mask.toBigInt
                 this.logger.trace(s"recv req: addr=${addr}, tag=${tag}, write=${write}, mask=0b${strb.toString(2)}, data = 0x${data.toString(16)}")
                 if (write) {
                   dCache.write(addr, dataByte, data, strb = strb)
@@ -215,9 +215,9 @@ class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
           val checkRegfile = {
             val hwRegfileValue = dut.host[RegfileService].getRegfileValue
             val simRegfile = sim.ctx.host[ctx.core.RegFilePlugin]
-            for (warpId <- 0 until gp.warpNum) {
-              for (threadId <- 0 until gp.threadNumPerWarp) {
-                for (addr <- 0 until gp.gpRegisterNum) {
+            for (warpId <- 0 until cp.warpNum) {
+              for (threadId <- 0 until cp.threadNumPerWarp) {
+                for (addr <- 0 until cp.gpRegisterNum) {
                   val hwValue = hwRegfileValue(warpId)(threadId)(addr).toBigInt
                   val swValue = simRegfile.read(warpId)(threadId)(addr)
                   if (hwValue != swValue) {
@@ -235,7 +235,7 @@ class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
 
             val hwActiveWarps = hwWarpStatusIf.activeWarps.toBigInt
             val hwWarpPCs = hwWarpStatusIf.warpPCs.map(_.toBigInt)
-            for (warpId <- 0 until gp.warpNum) {
+            for (warpId <- 0 until cp.warpNum) {
               val hwWarpActive = (((hwActiveWarps >> warpId) & 1) != 0)
               val swWarpActive = simSchedule.activeWarps(warpId).get
 
@@ -243,7 +243,7 @@ class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
               if (swWarpActive && hwWarpPCs(warpId) != simSchedule.warpPCs(warpId).get) this.logger.error(s"warp $warpId pc error, hardware: ${hwWarpPCs(warpId)}, simulator: ${simSchedule.warpPCs(warpId).get}")
 
               val hwThreadActives = hwWarpStatusIf.activeThreads(warpId).toBigInt
-              for (threadId <- 0 until gp.threadNumPerWarp) {
+              for (threadId <- 0 until cp.threadNumPerWarp) {
                 val hwThreadActive = ((hwThreadActives >> threadId) & 1) != 0
                 val swThreadActive = simSchedule.activeThreads(warpId)(threadId).get
                 if (swThreadActive != hwThreadActive) {
@@ -267,8 +267,8 @@ class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
 }
 
 object CoreTestbench extends App {
-  val gp = GlobalParam()
-  val tb = new CoreTestbench(YavgCore.default(gp), new CoreSimulator(new YavgCoreContext(gp))).withStartupPC(0).withInstrs(
+  val cp = YavgCoreParam()
+  val tb = new CoreTestbench(YavgCore.default(cp), new CoreSimulator(new YavgCoreContext(cp))).withStartupPC(0).withInstrs(
     //Map( 0L ->
     //  Seq(
     //    ADDI().RS1(0).IMM(1).RD(1),

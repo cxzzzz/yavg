@@ -1,9 +1,10 @@
 package yavg
 
 import spinal.core._
+import spinal.lib.bus.misc.SizeMapping
 import spinal.lib.misc.pipeline.Payload
 
-case class GlobalParam(
+case class YavgCoreParam(
                         pcWidth:Int = 32,
                         threadNumPerWarp:Int = 4,
                         warpNum:Int = 4,
@@ -12,7 +13,7 @@ case class GlobalParam(
                         xlen: Int = 32,
                         gpRegisterNum: Int = 32,
                         dCacheDataWidth: Int = 32,
-                        addrWidth: Int = 32
+                        addrWidth: Int = 32,
                  ) extends AreaRoot {
   val iCacheAddWidth = pcWidth
   val barrierNum: Int = warpNum / 2

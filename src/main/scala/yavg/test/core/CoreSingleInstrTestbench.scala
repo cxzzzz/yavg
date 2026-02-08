@@ -1,7 +1,7 @@
 package yavg.test.core
 
 import scribe.{Level, Logger}
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.Yavg._
 import yavg.isa.{Instruction, YavgCoreContext}
 import yavg.rtl.core.YavgCore
@@ -21,7 +21,7 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
 
 
   def genTestInstrs(instr:Instruction): Map[Long, Seq[Instruction]] = {
-    val activeWarpNum = Gen.choose(1, gp.warpNum).sample.get
+    val activeWarpNum = Gen.choose(1, cp.warpNum).sample.get
     instr match {
       case instr: WarpCtrlInstr => {instr match {
         case instr: WSPAWN => Map( 0L -> (ADDI().RS1(0).RD(1).IMM(activeWarpNum) :: ADDI().RS1(0).RD(2).IMM(12) ::
@@ -31,7 +31,7 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
         //TODO: direct case
         case _: SPLIT | _: JOIN => {
           Map( 0L ->
-            (ORI().RS1(0).IMM((1L << gp.threadNumPerWarp)-1).RD(1) ::
+            (ORI().RS1(0).IMM((1L << cp.threadNumPerWarp)-1).RD(1) ::
               TMC().RS1(1) ::
               CSRRS().RS1(0).IMM(0xCC0).RD(10)::    // thread id
               InstrRandomizer.sample(ORI()).RD(3)::
@@ -45,9 +45,9 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
               JOIN().RS1(11) :: Nil))
         }
         case _: BAR => {
-          val barrierId = Gen.choose(0, gp.warpNum/2 - 1).sample.get
-          val warpNumPerBarrier = Gen.choose(2, gp.warpNum).sample.get
-          //val barrierGroupNum = Gen.choose(1, gp.warpNum/warpNumPerBarrier).sample.get
+          val barrierId = Gen.choose(0, cp.warpNum/2 - 1).sample.get
+          val warpNumPerBarrier = Gen.choose(2, cp.warpNum).sample.get
+          //val barrierGroupNum = Gen.choose(1, cp.warpNum/warpNumPerBarrier).sample.get
           val barrierGroupNum = 1
           val activeWarpNum = warpNumPerBarrier * barrierGroupNum
           Map(
@@ -65,7 +65,7 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
           case instr: JAL => InstrRandomizer.sample(JAL()).IMM(jImm)
           case instr: JALR => InstrRandomizer.sample(JALR()).RS1(0).IMM(jImm)
         }
-        val activeWarpNum = Gen.choose(1, gp.warpNum).sample.get
+        val activeWarpNum = Gen.choose(1, cp.warpNum).sample.get
         val jalInstrs: Seq[Instruction] =
           (ADDI().IMM(activeWarpNum).RS1(0).RD(1) :: ADDI().RS1(0).RD(2).IMM(12) :: WSPAWN().RS1(1).RS2(2) :: Nil) ++ genRegInitInstrs() ++ (InstrRandomizer.sample(TMC()) :: jInstr :: Nil)
 
@@ -136,14 +136,14 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
   }
 
   def genRegInitInstrs(): Seq[Instruction] = {
-    val initInstrs = for(i <- 1 until gp.gpRegisterNum) yield {
+    val initInstrs = for(i <- 1 until cp.gpRegisterNum) yield {
       Seq(ADD().RS1(0).RS2(0).RD(i), InstrRandomizer.sample(ORI()).RS1(i).RD(i))
     }
     initInstrs.flatten
   }
   def genWarpInitInstrs(): Seq[Instruction] = {
     Seq(
-      ORI().RS1(0).RD(1).IMM(Gen.choose(1, (1 << 12)-1).retryUntil( _ % (BigInt(1) << gp.threadNumPerWarp) != 0).sample.get),
+      ORI().RS1(0).RD(1).IMM(Gen.choose(1, (1 << 12)-1).retryUntil( _ % (BigInt(1) << cp.threadNumPerWarp) != 0).sample.get),
       TMC().RS1(1),
     )
   }
@@ -172,10 +172,10 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
 }
 
 object CoreSingleInstrTestbench extends App {
-  val gp = GlobalParam()
+  val cp = YavgCoreParam()
   scribe.Logger.root.withMinimumLevel(Level.Info).withHandler(writer=new FileWriter("log.txt")).replace()
-  val tb = new CoreSingleInstrTestbench(YavgCore.default(gp).replacePlugin[IssueService](new IssuePlugin(gp, new EntryBasedWarpScoreboardPlugin(gp, 8))),
-    new CoreSimulator(new YavgCoreContext(gp)))
+  val tb = new CoreSingleInstrTestbench(YavgCore.default(cp).replacePlugin[IssueService](new IssuePlugin(cp, new EntryBasedWarpScoreboardPlugin(cp, 8))),
+    new CoreSimulator(new YavgCoreContext(cp)))
   //for(i <- 0 until 20) {
   //  tb.run(1_000_000, instrs = SPLIT() :: Nil)
   //}

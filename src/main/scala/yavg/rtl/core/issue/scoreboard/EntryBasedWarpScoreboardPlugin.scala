@@ -3,7 +3,7 @@ package yavg.rtl.core.issue.scoreboard
 import spinal.core._
 import spinal.lib.{Flow, OHMasking, OHToUInt}
 import spinal.lib.misc.pipeline._
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.lib.FiberPlugin
@@ -12,7 +12,7 @@ import yavg.rtl.misc.PipelineService
 
 import scala.collection.mutable
 
-class EntryBasedWarpScoreboardPlugin(gp: GlobalParam, entryNum: Int, threadGranulity: Boolean = true) extends FiberPlugin with WarpScoreboardService with PipelineService {
+class EntryBasedWarpScoreboardPlugin(cp: YavgCoreParam, entryNum: Int, threadGranulity: Boolean = true) extends FiberPlugin with WarpScoreboardService with PipelineService {
 
   assert(threadGranulity, "only thread granulity is supported now")
 
@@ -22,17 +22,17 @@ class EntryBasedWarpScoreboardPlugin(gp: GlobalParam, entryNum: Int, threadGranu
   val wbNodes = mutable.ArrayBuffer[TypedNode[WriteBackPayload]]()
 
   override def addSrcOperand(src: RegSrcOperand): Unit = {
-    assert(src.addrWidth == log2Up(gp.gpRegisterNum))
+    assert(src.addrWidth == log2Up(cp.gpRegisterNum))
     srcs.add(src)
   }
 
   override def addDstOperand(dst: RegDstOperand): Unit = {
-    assert(dst.addrWidth == log2Up(gp.gpRegisterNum))
+    assert(dst.addrWidth == log2Up(cp.gpRegisterNum))
     dsts.add(dst)
   }
 
   override def addWriteBackNode(node: TypedNode[WriteBackPayload]): Unit = {
-    assert (node.payloads.addrWidth == log2Up(gp.gpRegisterNum))
+    assert (node.payloads.addrWidth == log2Up(cp.gpRegisterNum))
     wbNodes.append(node)
   }
 
@@ -40,8 +40,8 @@ class EntryBasedWarpScoreboardPlugin(gp: GlobalParam, entryNum: Int, threadGranu
   override def tailNodes = Seq(logic.outNode)
 
   case class WriteEntry() extends Bundle{
-    val addr = UInt(log2Up(gp.gpRegisterNum) bits)
-    val threadMask = Bits(gp.threadNumPerWarp bits)
+    val addr = UInt(log2Up(cp.gpRegisterNum) bits)
+    val threadMask = Bits(cp.threadNumPerWarp bits)
   }
 
   //TODO: fix war
@@ -63,7 +63,7 @@ class EntryBasedWarpScoreboardPlugin(gp: GlobalParam, entryNum: Int, threadGranu
         val srcRaw = src.valid && (for(entryIdx <- 0 until entryNum)yield{
           val entry = writeEntryTable(entryIdx)
           val entryValid = writeEntryValids(entryIdx)
-          entryValid && entry.addr === src.addr && (entry.threadMask & gp.threadMask).orR
+          entryValid && entry.addr === src.addr && (entry.threadMask & cp.threadMask).orR
         }).reduce(_ || _)
         srcRaw
       }).reduce(_ || _)
@@ -73,7 +73,7 @@ class EntryBasedWarpScoreboardPlugin(gp: GlobalParam, entryNum: Int, threadGranu
         when(dst.valid){
           writeEntryValids(emptyEntryIdx) := True
           writeEntryTable(emptyEntryIdx).addr := dst.addr
-          writeEntryTable(emptyEntryIdx).threadMask := gp.threadMask
+          writeEntryTable(emptyEntryIdx).threadMask := cp.threadMask
         }
       }
     }
@@ -83,8 +83,8 @@ class EntryBasedWarpScoreboardPlugin(gp: GlobalParam, entryNum: Int, threadGranu
       for(wbNode <- wbNodes){
         when(wbNode.isFiring && writeEntryValids(entryIdx)){
           import wbNode._
-          when(wbNode.payloads.addr === entry.addr && (gp.threadMask & entry.threadMask). orR){
-            assert(gp.threadMask === entry.threadMask, "thread mask mismatch")
+          when(wbNode.payloads.addr === entry.addr && (cp.threadMask & entry.threadMask). orR){
+            assert(cp.threadMask === entry.threadMask, "thread mask mismatch")
             writeEntryValids(entryIdx) := False
           }
         }

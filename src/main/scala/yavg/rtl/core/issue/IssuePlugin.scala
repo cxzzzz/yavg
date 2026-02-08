@@ -2,7 +2,7 @@ package yavg.rtl.core.issue
 
 import spinal.core._
 import spinal.lib.misc.pipeline._
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
 import yavg.rtl.lib.pipeline.{DemuxLink, NoPayloadArea, TypedNode}
 import yavg.rtl.core.issue.scoreboard.{BitmapWarpScoreboardPlugin, ScoreboardService, WarpScoreboardService}
@@ -17,10 +17,10 @@ import scala.tools.nsc.MainBench.theCompiler.build
 trait IssueService extends RegfileService with ScoreboardService with DispatchService{
 }
 
-class IssuePlugin(gp:GlobalParam, scoreboardGen: =>  FiberPlugin with PipelineService with WarpScoreboardService) extends FiberPlugin with PipelineService with IssueService{
+class IssuePlugin(cp:YavgCoreParam, scoreboardGen: =>  FiberPlugin with PipelineService with WarpScoreboardService) extends FiberPlugin with PipelineService with IssueService{
 
-  val scoreboards = for (i <- 0 until gp.warpNum) yield { scoreboardGen.setName(s"scoreboard_$i") }
-  val regfiles =  for(i <- 0 until gp.warpNum) yield {new WarpRegfilePlugin(gp.gpRegisterNum, dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp).setName(s"regfile_$i")}
+  val scoreboards = for (i <- 0 until cp.warpNum) yield { scoreboardGen.setName(s"scoreboard_$i") }
+  val regfiles =  for(i <- 0 until cp.warpNum) yield {new WarpRegfilePlugin(cp.gpRegisterNum, dataWidth = cp.xlen, dataParal = cp.threadNumPerWarp).setName(s"regfile_$i")}
   val dispatch = new DispatchPlugin()
 
   withPriority( (scoreboards.map(_.priority) ++ regfiles.map(_.priority) :+ dispatch.priority).max + 1 )
@@ -46,7 +46,7 @@ class IssuePlugin(gp:GlobalParam, scoreboardGen: =>  FiberPlugin with PipelineSe
   val wbDemuxLinks = mutable.ArrayBuffer[DemuxLink]()
 
   override def addWriteBackNode(priority: Int): TypedNode[WriteBackPayload] = {
-    val wbNode = new TypedNode(WriteBackPayload(addrWidth = log2Up(gp.gpRegisterNum), dataWidth = gp.xlen, dataParal = gp.threadNumPerWarp))
+    val wbNode = new TypedNode(WriteBackPayload(addrWidth = log2Up(cp.gpRegisterNum), dataWidth = cp.xlen, dataParal = cp.threadNumPerWarp))
     val wbDemuxNodes = regfiles.zip(scoreboards).map{
       case (regfile, scoreboard) => {
         val wbDemuxNode = regfile.addWriteBackNode(priority)
@@ -55,7 +55,7 @@ class IssuePlugin(gp:GlobalParam, scoreboardGen: =>  FiberPlugin with PipelineSe
       }
     }
 
-    wbNode >>DemuxL(wbNode(gp.warpId))>> wbDemuxNodes
+    wbNode >>DemuxL(wbNode(cp.warpId))>> wbDemuxNodes
     wbNodes.append(wbNode)
     wbNode
   }
@@ -66,8 +66,8 @@ class IssuePlugin(gp:GlobalParam, scoreboardGen: =>  FiberPlugin with PipelineSe
     wbNode >>CtrlL()>>  postWbNode
     wbNode.down.asInstanceOf[CtrlLink].throwWhen(!wbNode(rd.valid))
     wbNode(postWbNode.addr) := wbNode(rd.addr)
-    wbNode(postWbNode.value) := Vec((0 until gp.threadNumPerWarp).map(wbNode(rd.value, _)))
-    wbNode(postWbNode.mask) := wbNode(gp.threadMask)
+    wbNode(postWbNode.value) := Vec((0 until cp.threadNumPerWarp).map(wbNode(rd.value, _)))
+    wbNode(postWbNode.mask) := wbNode(cp.threadMask)
     wbNode(postWbNode.strb) := wbNode(rd.strb)
     wbNode
   }
@@ -87,7 +87,7 @@ class IssuePlugin(gp:GlobalParam, scoreboardGen: =>  FiberPlugin with PipelineSe
 
   val logic = during build new Area{
     val inNode = new Node
-    inNode >>DemuxL(inNode(gp.warpId))>> scoreboards.map(_.headNode)
+    inNode >>DemuxL(inNode(cp.warpId))>> scoreboards.map(_.headNode)
     (scoreboards zip regfiles).foreach{ case (scoreboard, regfile) => scoreboard.tailNode >> regfile.headNode }
     regfiles.map(_.tailNode)  >>ArbiterL()>> dispatch.headNode
     val outNodes = dispatch.tailNodes

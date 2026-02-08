@@ -9,12 +9,12 @@ val spinalIdslPlugin = compilerPlugin("com.github.spinalhdl" %% "spinalhdl-idsl-
 val scribe = "com.outr" %% "scribe" % "3.10.1"
 val scribeFile = "com.outr" %% "scribe-file" % "3.10.1"
 val scalacheck = "org.scalacheck" %% "scalacheck" % "1.14.1" //% "test"
+val scalatest = "org.scalatest" %% "scalatest" % "3.2.18" % Test
 
 lazy val root = (project in file("."))
   .settings(
     name := "yavg",
-    libraryDependencies ++= Seq(spinalCore, spinalLib, spinalIdslPlugin, scribe, scribeFile, scalacheck)
+    libraryDependencies ++= Seq(spinalCore, spinalLib, spinalIdslPlugin, scribe, scribeFile, scalacheck, scalatest)
   )
 
 fork := true
-

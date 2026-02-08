@@ -3,7 +3,7 @@ package yavg.rtl.core
 import spinal.core._
 import spinal.core.fiber.Fiber
 import spinal.lib.misc.pipeline.Node
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.rtl.core.decode.{DecodePlugin, DecoderService}
 import yavg.rtl.core.execute.loadstore.SimpleLoadStorePlugin
 import yavg.rtl.core.execute.{BarrierPlugin, CsrPlugin, CtrlFlowPlugin, ExecutePlugin, IntAluPlugin, WarpCtrlPlugin, WarpDivergencePlugin}
@@ -19,13 +19,13 @@ class YavgCore extends FiberComponent {
 }
 
 object YavgCore {
-  def default (gp:GlobalParam)= {
+  def default (cp:YavgCoreParam)= {
     val core = new YavgCore()
 
-    val schedule = new SchedulePlugin(gp)
-    val fetch = new FetchPlugin(gp)
-    val decode = new DecodePlugin(gp)
-    val issue = new IssuePlugin(gp, new BitmapWarpScoreboardPlugin(gp.gpRegisterNum))
+    val schedule = new SchedulePlugin(cp)
+    val fetch = new FetchPlugin(cp)
+    val decode = new DecodePlugin(cp)
+    val issue = new IssuePlugin(cp, new BitmapWarpScoreboardPlugin(cp.gpRegisterNum))
 
     val build = new PipelineBuilderPlugin {
       setName("PipelineBuilderPlugin")
@@ -47,17 +47,17 @@ object YavgCore {
 
     //execute
     core.addPlugins(Seq(schedule, fetch, decode, issue, build))
-    core.addPlugin(new IntAluPlugin(gp))
-    core.addPlugin(new WarpCtrlPlugin(gp))
-    core.addPlugin(new CtrlFlowPlugin(gp))
-    core.addPlugin(new WarpDivergencePlugin(gp))
-    core.addPlugin(new SimpleLoadStorePlugin(gp))
-    core.addPlugin(new CsrPlugin(gp))
-    core.addPlugin(new BarrierPlugin(gp, gp.warpNum / 2))
+    core.addPlugin(new IntAluPlugin(cp))
+    core.addPlugin(new WarpCtrlPlugin(cp))
+    core.addPlugin(new CtrlFlowPlugin(cp))
+    core.addPlugin(new WarpDivergencePlugin(cp))
+    core.addPlugin(new SimpleLoadStorePlugin(cp))
+    core.addPlugin(new CsrPlugin(cp))
+    core.addPlugin(new BarrierPlugin(cp, cp.warpNum / 2))
 
     // debug
     core.addPlugin(new BusyPlugin)
-    core.addPlugin(new RegfileTracePlugin(gp).withPriority(100))
+    core.addPlugin(new RegfileTracePlugin(cp).withPriority(100))
 
     core
   }

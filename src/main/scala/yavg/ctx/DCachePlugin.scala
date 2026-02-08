@@ -4,7 +4,7 @@ import scribe._
 import spinal.core.{ClockDomain, Vec, assert}
 import spinal.core.sim.fork
 import spinal.sim.SimThread
-import yavg.rtl.lib.MemBus
+import yavg.rtl.lib.mem.CoreMemBus
 
 import java.util.concurrent.LinkedBlockingQueue
 import scala.collection.mutable

@@ -4,7 +4,7 @@ import spinal.core.{Bits, Vec, assert, log2Up}
 import spinal.lib.misc.pipeline.Node
 import spinal.core.sim._
 import spinal.core._
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
 import yavg.trace.core.RegFileEvent
 import yavg.lib.plugin.Plugin
@@ -14,7 +14,7 @@ import yavg.trace.HardTrace
 
 import scala.collection.mutable
 
-class RegfileTracePlugin(gp:GlobalParam) extends FiberPlugin with RegfileService with HardTrace[RegFileEvent]{
+class RegfileTracePlugin(cp:YavgCoreParam) extends FiberPlugin with RegfileService with HardTrace[RegFileEvent]{
 
   lazy val regfile = host.list[RegfileService with Plugin].filter(_.priority < this.priority).sortBy(_.priority).last
 
@@ -31,11 +31,11 @@ class RegfileTracePlugin(gp:GlobalParam) extends FiberPlugin with RegfileService
   override def addWriteBackNode(rd: RegDstOperand, priority: Int): TypedNode[NoPayloadArea] = {
     val node = regfile.addWriteBackNode(rd, priority)
     node(rd.addr).simPublic()
-    for(i <- 0 until gp.threadNumPerWarp) node(rd.value, i).simPublic()
+    for(i <- 0 until cp.threadNumPerWarp) node(rd.value, i).simPublic()
     node(rd.strb).simPublic()
-    node(gp.warpId).simPublic()
-    node(gp.threadMask).simPublic()
-    node(gp.pc).simPublic()
+    node(cp.warpId).simPublic()
+    node(cp.threadMask).simPublic()
+    node(cp.pc).simPublic()
     node.valid.simPublic()
     node.ready.simPublic()
     writeBackNodes += Tuple2(node, rd)
@@ -49,9 +49,9 @@ class RegfileTracePlugin(gp:GlobalParam) extends FiberPlugin with RegfileService
     node(node.payloads.value).simPublic()
     node(node.payloads.strb).simPublic()
     node(node.payloads.mask).simPublic()
-    node(gp.warpId).simPublic()
-    node(gp.threadMask).simPublic()
-    node(gp.pc).simPublic()
+    node(cp.warpId).simPublic()
+    node(cp.threadMask).simPublic()
+    node(cp.pc).simPublic()
     node.valid.simPublic()
     node.ready.simPublic()
     writeBackNodes += node
@@ -65,12 +65,12 @@ class RegfileTracePlugin(gp:GlobalParam) extends FiberPlugin with RegfileService
         while(true){
           node.valid.clockDomain.waitSampling()
           if(node.valid.toBoolean && node.ready.toBoolean){
-            val threadMasks = node(gp.threadMask).toBooleans
-            val warpId = node(gp.warpId).toInt
-            val pc = node(gp.pc).toBigInt
-            for(i <- 0 until gp.threadNumPerWarp){
+            val threadMasks = node(cp.threadMask).toBooleans
+            val warpId = node(cp.warpId).toInt
+            val pc = node(cp.pc).toBigInt
+            for(i <- 0 until cp.threadNumPerWarp){
               if(threadMasks(i)){
-                val threadId = warpId * gp.threadNumPerWarp + i
+                val threadId = warpId * cp.threadNumPerWarp + i
                 val event = new RegFileEvent( threadId, pc = pc,
                   write = true, addr = node(rd.addr).toBigInt, data = node(rd.value, i).toBigInt,
                   strb = node(rd.strb).toBigInt

@@ -3,14 +3,14 @@ package yavg.rtl.core.execute
 import spinal.core._
 import spinal.lib.{OHMasking, OHToUInt}
 import spinal.lib.misc.pipeline._
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{IMM_I, IMM_SHIFTI, RD, RS1, RS2}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.core.schedule.ScheduleService
 
-class CsrPlugin(gp:GlobalParam) extends ExecutePlugin{
+class CsrPlugin(cp:YavgCoreParam) extends ExecutePlugin{
 
   def headNodes() = Seq(logic.inNode)
   def tailNodes() = Seq[Node]()
@@ -48,25 +48,25 @@ class CsrPlugin(gp:GlobalParam) extends ExecutePlugin{
 
       switch(this(IMM_I.value)){
         is(0xCC0){
-          for(i <- 0 until gp.threadNumPerWarp){
+          for(i <- 0 until cp.threadNumPerWarp){
             this(RD.value, i) := i
           }
         }
 
         is(0xCC1){
-          for(i <- 0 until gp.threadNumPerWarp){
-            this(RD.value, i) := gp.warpId.asBits.resized
+          for(i <- 0 until cp.threadNumPerWarp){
+            this(RD.value, i) := cp.warpId.asBits.resized
           }
         }
 
         is(0xF14){
-          for(i <- 0 until gp.threadNumPerWarp){
-            this(RD.value, i) := (gp.warpId*gp.threadNumPerWarp + i).asBits.resized
+          for(i <- 0 until cp.threadNumPerWarp){
+            this(RD.value, i) := (cp.warpId*cp.threadNumPerWarp + i).asBits.resized
           }
         }
 
         default{
-          for(i <- 0 until gp.threadNumPerWarp){
+          for(i <- 0 until cp.threadNumPerWarp){
             this(RD.value, i).assignDontCare()
           }
         }

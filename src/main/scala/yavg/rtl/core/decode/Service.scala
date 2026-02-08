@@ -2,7 +2,7 @@ package yavg.rtl.core.decode
 
 import spinal.core.{BaseType, Bits}
 import spinal.lib.misc.pipeline.Payload
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.rtl.core.decode.{DecodeList, DecodeListType}
 import yavg.isa.{Instruction, MicroOp}
 import yavg.rtl.lib.MultiRange

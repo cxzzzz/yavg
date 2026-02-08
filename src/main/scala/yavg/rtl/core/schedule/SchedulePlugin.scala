@@ -4,7 +4,7 @@ import spinal.core._
 import spinal.lib._
 import spinal.lib.misc.pipeline.Node
 import yavg.rtl.lib.FiberPlugin
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.rtl.lib.MaskedExt._
 import yavg.rtl.lib.pipeline.TypedNode
 import yavg.rtl.lib.MaskedVec
@@ -12,11 +12,11 @@ import yavg.rtl.misc.PipelineService
 
 import scala.collection.mutable
 
-class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService with PipelineService{
+class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService with PipelineService{
 
-  import gp._
+  import cp._
 
-  val setWarpStatusPayload = UpdateWarpStatusPayload(gp)
+  val setWarpStatusPayload = UpdateWarpStatusPayload(cp)
 
   val updateWarpStatusNodeArray = mutable.ArrayBuffer[TypedNode[UpdateWarpStatusPayload]]()
   override def addUpdateWarpStatusNode() = {
@@ -29,7 +29,7 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
 
   val resumeWarpNodeArray = mutable.ArrayBuffer[TypedNode[ResumeWarpPayload]]()
   override def addResumeWarpNode() = {
-    val node = new TypedNode(ResumeWarpPayload(gp))
+    val node = new TypedNode(ResumeWarpPayload(cp))
     resumeWarpNodeArray.append(node)
     node
   }
@@ -40,24 +40,24 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
   override def tailNodes: Seq[Node] = Seq(logic.outNode)
 
   val pre = during setup new Area{
-    val warpStatusIf = new WarpStatusIf(gp)
+    val warpStatusIf = new WarpStatusIf(cp)
   }
 
   val logic = during build new Area {
 
 
     val io = new Bundle {
-      val baseDcrs = BaseDcrs(gp.xlen).asInput()
+      val baseDcrs = BaseDcrs(cp.xlen).asInput()
     }
 
     //configuration
 
-    val activeWarps = Reg(Bits(gp.warpNum bits)) init 1
-    val stalledWarps = Reg(Bits(gp.warpNum bits)) init 0
-    val activeThreads = Vec.fill(gp.warpNum){Reg(Bits(gp.threadNumPerWarp bits)) init 0}
+    val activeWarps = Reg(Bits(cp.warpNum bits)) init 1
+    val stalledWarps = Reg(Bits(cp.warpNum bits)) init 0
+    val activeThreads = Vec.fill(cp.warpNum){Reg(Bits(cp.threadNumPerWarp bits)) init 0}
     activeThreads(0) init 1
 
-    val warpPCs = Reg(Vec(UInt(gp.pcWidth bits), gp.warpNum))
+    val warpPCs = Reg(Vec(UInt(cp.pcWidth bits), cp.warpNum))
     warpPCs(0) init io.baseDcrs.startupPC
 
     val selNode, outNode = new Node
@@ -67,9 +67,9 @@ class SchedulePlugin(gp: GlobalParam) extends FiberPlugin with ScheduleService w
       when(resumeWarpNode.isFiring) {
         import resumeWarpNode._
         when(resumeWarpNode.valid){
-          stalledWarps(gp.warpId) := False
+          stalledWarps(cp.warpId) := False
           when(resumeWarpNode.updatePC.valid){
-            warpPCs(gp.warpId) := resumeWarpNode.updatePC.payload
+            warpPCs(cp.warpId) := resumeWarpNode.updatePC.payload
           }
         }
       }

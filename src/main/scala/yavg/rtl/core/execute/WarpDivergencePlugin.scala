@@ -3,7 +3,7 @@ package yavg.rtl.core.execute
 import spinal.core._
 import spinal.lib._
 import spinal.lib.misc.pipeline._
-import yavg.GlobalParam
+import yavg.YavgCoreParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{RD, RS1, RS2}
 import yavg.rtl.core.issue.IssueService
@@ -14,7 +14,7 @@ import yavg.rtl.lib.pipeline.CtrlNode
 
 
 
-class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
+class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
 
   def headNodes = Seq(logic.inNode)
   def tailNodes = Seq[Node]()
@@ -47,27 +47,27 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
 
   val logic = during build new Area {
 
-    val ipdomStacks = Seq.fill(gp.warpNum)(new StreamStack(IPDOMItem(gp.pcWidth, gp.threadNumPerWarp), depth = gp.threadNumPerWarp))
+    val ipdomStacks = Seq.fill(cp.warpNum)(new StreamStack(IPDOMItem(cp.pcWidth, cp.threadNumPerWarp), depth = cp.threadNumPerWarp))
 
     val inNode, outNode = new Node
     val opNode = new CtrlNode
 
     inNode >> opNode >-> outNode >>ForkL(false)>> Seq(pre.uwsNode, pre.wbNode)
 
-    //val rs1Value, rs2Value = Payload(Bits(gp.xlen bits))
+    //val rs1Value, rs2Value = Payload(Bits(cp.xlen bits))
     val op = new opNode.Area {
 
-      val rs1Values = Vec((0 until gp.threadNumPerWarp).map(this(RS1.value, _)))
-      val rs2Values = Vec((0 until gp.threadNumPerWarp).map(this(RS2.value, _)))
-      val lastActiveThreadIdx =  OHToUInt(OHMasking.last(this(gp.threadMask).asBools))
+      val rs1Values = Vec((0 until cp.threadNumPerWarp).map(this(RS1.value, _)))
+      val rs2Values = Vec((0 until cp.threadNumPerWarp).map(this(RS2.value, _)))
+      val lastActiveThreadIdx =  OHToUInt(OHMasking.last(this(cp.threadMask).asBools))
 
       val stackPush = cloneOf(ipdomStacks(0).io.push)
-      StreamDemux(stackPush, select = gp.warpId, portCount = gp.warpNum).lazyZip(ipdomStacks.map(_.io.push)).foreach(_ <> _)
-      val stackPop = StreamMux(gp.warpId, ipdomStacks.map(_.io.pop))
+      StreamDemux(stackPush, select = cp.warpId, portCount = cp.warpNum).lazyZip(ipdomStacks.map(_.io.push)).foreach(_ <> _)
+      val stackPop = StreamMux(cp.warpId, ipdomStacks.map(_.io.pop))
 
-      val stackOccupancy = Vec(ipdomStacks.map(_.io.occupancy))(gp.warpId)
+      val stackOccupancy = Vec(ipdomStacks.map(_.io.occupancy))(cp.warpId)
 
-      val stackPushFlow = Flow(IPDOMItem(gp.pcWidth, gp.threadNumPerWarp))
+      val stackPushFlow = Flow(IPDOMItem(cp.pcWidth, cp.threadNumPerWarp))
       stackPushFlow.toStream >> stackPush
       when(stackPushFlow.fire){
         assert(stackPush.fire)
@@ -78,14 +78,14 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
       pre.uwsNode.payloads.clearAll(this.down)
 
 
-      for(i <- 0 until gp.threadNumPerWarp){
+      for(i <- 0 until cp.threadNumPerWarp){
         this(RD.value,i).assignDontCare()
       }
       this(RD.strb).assignDontCare()
 
       val cond = rs1Values.map(_(0)).asBits
-      val thenTMask = gp.threadMask & cond
-      val elseTMask = gp.threadMask & ~cond
+      val thenTMask = cp.threadMask & cond
+      val elseTMask = cp.threadMask & ~cond
       val hasThen = thenTMask.orR
       val hasElse = elseTMask.orR
 
@@ -94,22 +94,22 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
       switch(this(pre.op)) {
 
         is(OPType.SPLIT) {
-          for (i <- 0 until gp.threadNumPerWarp) {
-            when(this.isValid && gp.threadMask(i)) {
+          for (i <- 0 until cp.threadNumPerWarp) {
+            when(this.isValid && cp.threadMask(i)) {
               assert(rs2Values(i).asUInt === elsePC, "the branch's else target divaricated")
             }
           }
 
           RD.strb.setAll()
           val isDvg = hasThen && hasElse
-          for(i<- 0 until gp.threadNumPerWarp){
+          for(i<- 0 until cp.threadNumPerWarp){
             this(RD.value,i) := isDvg.asBits.resized
           }
 
           when(isDvg) { // create a new item
             translateIntoFlow(stackPushFlow) {
               (item) => {
-                item.nextPC := gp.pc + gp.instrByte
+                item.nextPC := cp.pc + cp.instrByte
                 item.isLast := False
                 item.nextThreadMask := elseTMask
               }
@@ -118,15 +118,15 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
               assert(stackPush.fire, "stack push failed")
             }
           }
-          pre.uwsNode.updateWarpPcs.setOne(gp.warpId)(_ := gp.pc + gp.instrByte)
-          pre.uwsNode.updateActiveThreads.setOne(gp.warpId)(_ := Mux[Bits](hasThen, thenTMask, elseTMask))
+          pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := cp.pc + cp.instrByte)
+          pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := Mux[Bits](hasThen, thenTMask, elseTMask))
         }
 
         is(OPType.JOIN) {
           val isDvg = rs1Values(lastActiveThreadIdx)(0)
           when(this.isFiring) {
-            for (i <- 0 until gp.threadNumPerWarp) {
-              when(gp.threadMask(i)) {
+            for (i <- 0 until cp.threadNumPerWarp) {
+              when(cp.threadMask(i)) {
                 assert(rs1Values(i)(0) === isDvg, "the branch's join target divaricated")
               }
             }
@@ -136,22 +136,22 @@ class WarpDivergencePlugin (gp:GlobalParam) extends ExecutePlugin {
             translateFromStream(stackPop)(popitem => {
               when(!popitem.isLast) {
                 translateIntoFlow(stackPushFlow)(pushitem => {
-                  pushitem.nextPC := gp.pc + gp.instrByte
-                  pushitem.nextThreadMask := popitem.nextThreadMask | gp.threadMask
+                  pushitem.nextPC := cp.pc + cp.instrByte
+                  pushitem.nextThreadMask := popitem.nextThreadMask | cp.threadMask
                   pushitem.isLast := True
                 })
               }
-              pre.uwsNode.updateActiveThreads.setOne(gp.warpId)(_ := popitem.nextThreadMask)
-              pre.uwsNode.updateWarpPcs.setOne(gp.warpId)(_ := popitem.nextPC)
+              pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := popitem.nextThreadMask)
+              pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := popitem.nextPC)
             })
           } otherwise {
-            pre.uwsNode.updateActiveThreads.setOne(gp.warpId)(_ := gp.threadMask)
-            pre.uwsNode.updateWarpPcs.setOne(gp.warpId)(_ := gp.pc + gp.instrByte)
+            pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := cp.threadMask)
+            pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := cp.pc + cp.instrByte)
           }
         }
       }
 
-      pre.uwsNode.updateStalledWarps.setOne(gp.warpId)(_ := False)
+      pre.uwsNode.updateStalledWarps.setOne(cp.warpId)(_ := False)
     }
   }
 
