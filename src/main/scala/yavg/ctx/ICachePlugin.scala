@@ -5,7 +5,7 @@ import spinal.core.ClockDomain
 import spinal.core.sim._
 import spinal.sim.SimThread
 import yavg.isa.{Instruction, InstructionModel}
-import yavg.rtl.core.fetch.MemBusIf
+import yavg.rtl.lib.MemBus
 
 import java.util.concurrent.LinkedBlockingQueue
 import scala.collection.mutable

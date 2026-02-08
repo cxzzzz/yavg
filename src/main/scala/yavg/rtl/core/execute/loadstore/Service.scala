@@ -1,10 +1,10 @@
 package yavg.rtl.core.execute.loadstore
 
 import spinal.core._
-import yavg.rtl.core.fetch.MemBusIf
+import yavg.rtl.lib.MemBus
 
 trait LoadStoreService[FT <: Data]{
-  def memIf : Vec[MemBusIf[FT,Bits]]
+  def memIf : Vec[MemBus[FT,Bits]]
 }
 
 case class LoadStoreMemFlags() extends Bundle{

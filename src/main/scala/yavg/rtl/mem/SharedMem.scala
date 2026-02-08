@@ -2,7 +2,7 @@ package yavg.rtl.mem
 
 import spinal.core._
 import spinal.lib.{StreamArbiterFactory, StreamDemux, slave, Stream}
-import yavg.rtl.core.fetch.MemBusIf
+import yavg.rtl.lib.MemBus
 
 /*
 class SharedMem[FT<:Data, TT<:Data](dataWidth:Int, depth:Int, portNum:Int, coreBusGen: => MemBusIf[FT, TT], bankNum:Int) extends Component {

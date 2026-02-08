@@ -9,6 +9,7 @@ import yavg.rtl.lib.pipeline.{CtrlNode, ReorderLink}
 import yavg.rtl.lib.FiberPlugin
 import spinal.core.HardMap
 import yavg.rtl.misc.{PipelineComponent, PipelineService}
+import yavg.rtl.lib.{MemBus, MemBusConfig}
 
 import scala.collection.immutable.Seq
 
@@ -24,15 +25,19 @@ class FetchPlugin(gp:GlobalParam) extends FiberPlugin with FetchService with Pip
   override def headNodes = Seq(logic.inNode)
   override def tailNodes = Seq(logic.outNode)
 
-  override def getICacheIf: MemBusIf[FetchMemFlags, FetchMemTag] = logic.iCacheIf
+  override def getICacheIf: MemBus[FetchMemFlags, FetchMemTag] = logic.iCacheIf
 
   val logic = during build new Area{
 
 
     import gp._
 
-    val iCacheIf = master(MemBusIf(dataWidth=gp.instrWidth, addrWidth=gp.iCacheAddWidth,
-      flagsGen = FetchMemFlags(), tagGen = FetchMemTag(warpNum)))
+    val iCacheIf = master(MemBus(MemBusConfig(
+      dataWidth = gp.instrWidth,
+      addrWidth = gp.iCacheAddWidth,
+      flagsGen = FetchMemFlags(),
+      tagGen = FetchMemTag(warpNum)
+    )))
 
     val inNode, reorderInNode, reorderOutNode, outNode = CtrlNode()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(warpNum) bits)
@@ -67,4 +72,3 @@ class FetchPlugin(gp:GlobalParam) extends FiberPlugin with FetchService with Pip
     }
   }
 }
-

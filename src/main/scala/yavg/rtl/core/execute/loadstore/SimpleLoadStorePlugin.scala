@@ -7,7 +7,7 @@ import yavg.GlobalParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
 import yavg.rtl.core.execute.ExecutePlugin
-import yavg.rtl.core.fetch.MemBusIf
+import yavg.rtl.lib.{MemBus, MemBusConfig}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.lib.pipeline.CtrlNode
@@ -53,8 +53,12 @@ class SimpleLoadStorePlugin(gp:GlobalParam) extends ExecutePlugin with LoadStore
   def memIf = logic.memIf
 
   val logic = during build new Area{
-    val memIf = Vec.fill(gp.threadNumPerWarp){master(MemBusIf(dataWidth = gp.xlen , addrWidth = gp.addrWidth,
-      flagsGen = new LoadStoreMemFlags(), tagGen = Bits((new SimpleLoadStoreMemTag(gp.warpNum)).getBitsWidth bits)))}
+    val memIf = Vec.fill(gp.threadNumPerWarp){master(MemBus(MemBusConfig(
+      dataWidth = gp.xlen,
+      addrWidth = gp.addrWidth,
+      flagsGen = new LoadStoreMemFlags(),
+      tagGen = Bits((new SimpleLoadStoreMemTag(gp.warpNum)).getBitsWidth bits)
+    )))}
 
     val inNode, reqNode, reorderInNode, reorderOutNode, rspNode ,joinNode, outNode, preRwNode, preFenceRwNode = CtrlNode()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(gp.warpNum) bits)

@@ -3,7 +3,7 @@ package yavg.rtl.mem
 import spinal.core._
 import spinal.lib.{Flow, Stream, StreamArbiter, StreamArbiterFactory, StreamDemux, StreamFifo, StreamMux, master, slave}
 import spinal.lib.bus.simple.PipelinedMemoryBus
-import yavg.rtl.core.fetch.MemBusIf
+import yavg.rtl.lib.MemBus
 
 /*
 class SimpleInstrMem[FT<:Data, TT<:Data](instrWidth:Int, depth:Int, coreBusGen: => MemBusIf[FT, TT]) extends Component {

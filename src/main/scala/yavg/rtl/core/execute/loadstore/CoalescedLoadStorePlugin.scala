@@ -7,7 +7,7 @@ import yavg.GlobalParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
 import yavg.rtl.core.execute.ExecutePlugin
-import yavg.rtl.core.fetch.MemBusIf
+import yavg.rtl.lib.{MemBus, MemBusConfig}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.lib.pipeline.CtrlNode
@@ -55,9 +55,12 @@ class CoalescedLoadStorePlugin(gp: GlobalParam, rspBufSize: Int) extends Execute
 
   val logic = during build new Area{
     def memTagGen = new CoalescedLoadStoreMemTag(rspBufSize, gp.threadNumPerWarp, gp.dCacheDataWidth)
-    val memIf = Vec.fill(1){master(MemBusIf(dataWidth = gp.dCacheDataWidth , addrWidth = gp.addrWidth,
+    val memIf = Vec.fill(1){master(MemBus(MemBusConfig(
+      dataWidth = gp.dCacheDataWidth,
+      addrWidth = gp.addrWidth,
       flagsGen = new LoadStoreMemFlags(),
-      tagGen = Bits(memTagGen.getBitsWidth bit)))}
+      tagGen = Bits(memTagGen.getBitsWidth bit)
+    )))}
 
     val inNode, coalesceNode,  reqNode, reorderInNode, reorderOutNode
     , outNode, preRwNode = CtrlNode()
