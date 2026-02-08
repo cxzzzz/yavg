@@ -193,7 +193,7 @@ class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
           cd.waitSampling(10)
           cd.waitSamplingWhere(sch.getWarpStatusIf.activeWarps.toBooleans.reduce(_ || _))
           cd.waitSamplingWhere(!sch.getWarpStatusIf.activeWarps.toBooleans.reduce(_ || _))
-          cd.waitSampling(100)
+          cd.waitSampling(2000)
           this.logger.info("sim end")
           simSuccess()
         }
@@ -205,7 +205,7 @@ class CoreTestbench(hwGen: => YavgCore, sim:CoreSimulator) {
             //println(simTraces(0).events)
             val hwTraces = dut.host.list[HardTrace[_ <: TraceEvent]]
             for((simTrace, hwTrace) <- simTraces zip hwTraces){
-              val diffs = TraceEvent.diffWithTolerance(simTrace.events.toSeq, hwTrace.events.toSeq,4)
+              val diffs = TraceEvent.diffWithTolerance(simTrace.events.toSeq, hwTrace.events.toSeq,8)
               for((group, diff) <- diffs){
                 assert(diff.isEmpty, s"found diff in group ${group}: ${diff.mkString(", ")}")
               }

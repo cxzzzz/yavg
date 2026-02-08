@@ -24,9 +24,10 @@ class SimpleLoadStorePlugin(gp:GlobalParam) extends ExecutePlugin with LoadStore
   object OPType extends SpinalEnum{
     val NONE, LD, ST, FENCE = newElement()
   }
-  assert(gp.dCacheDataWidth == gp.xlen) // TODO: support different data width
 
   val pre = during setup new Area{
+
+    assert(gp.dCacheDataWidth == gp.xlen) // TODO: support different data width
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
     val rwNode, fenceRwNode = host[ScheduleService].addResumeWarpNode()
 
@@ -52,7 +53,7 @@ class SimpleLoadStorePlugin(gp:GlobalParam) extends ExecutePlugin with LoadStore
   def memIf = logic.memIf
 
   val logic = during build new Area{
-    val memIf = Vec.fill(gp.threadNumPerWarp){master(MemBusIf(dataWidth = gp.xlen , addrWidth = gp.dCacheAddrWidth,
+    val memIf = Vec.fill(gp.threadNumPerWarp){master(MemBusIf(dataWidth = gp.xlen , addrWidth = gp.addrWidth,
       flagsGen = new LoadStoreMemFlags(), tagGen = Bits((new SimpleLoadStoreMemTag(gp.warpNum)).getBitsWidth bits)))}
 
     val inNode, reqNode, reorderInNode, reorderOutNode, rspNode ,joinNode, outNode, preRwNode, preFenceRwNode = CtrlNode()

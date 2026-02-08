@@ -29,8 +29,8 @@ case class ReorderLink(val depth:Int)(val up:Node, val down:Node)(val upSelect:U
       val payloads = down.fromUp.payload.intersect(up.fromDown.payload).toSeq
       val mem = Mem(lib.HardMap(payloads), depth)
 
-      assert(log2Up(depth) == upSelect.getWidth)
-      assert(log2Up(depth) == downSelect.getWidth)
+      assert(log2Up(depth) == upSelect.getWidth, s"${this.getName()} upSelect width mismatch: ${upSelect.getWidth} != ${log2Up(depth)}")
+      assert(log2Up(depth) == downSelect.getWidth, s"${this.getName()} downSelect width mismatch: ${downSelect.getWidth} != ${log2Up(depth)}")
 
       val memValid = Reg(Bits(depth bits)) init 0
 

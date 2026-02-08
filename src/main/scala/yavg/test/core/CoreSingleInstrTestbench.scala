@@ -19,6 +19,7 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
 
   val supportedInstrs = compiledHw.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
 
+
   def genTestInstrs(instr:Instruction): Map[Long, Seq[Instruction]] = {
     val activeWarpNum = Gen.choose(1, gp.warpNum).sample.get
     instr match {
@@ -72,6 +73,20 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
           (jalInstrs.length *4 - 4 + jImm*2).toLong -> (InstrRandomizer.sample(ORI())::Nil),
         )
       }
+      case _: DIV => {
+        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(
+          ADDI().RD(1).RS1(0).IMM(123),
+          ADDI().RD(2).RS1(0).IMM(7),
+          DIV().RS1(1).RS2(2).RD(3)
+        )))
+      }
+      case _: REM => {
+        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(
+          ADDI().RD(1).RS1(0).IMM(123),
+          ADDI().RD(2).RS1(0).IMM(7),
+          REM().RS1(1).RS2(2).RD(3)
+        )))
+      }
       case instr: Load => {
         val byteSize = instr match {
           case _: LW => 4
@@ -81,7 +96,15 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
         val rs1Addr = Gen.choose(0, 31).sample.get
         val rs1Value = Gen.choose(0, (1<<12)-1).retryUntil(_ % byteSize == 0).sample.get
         val immValue = Gen.choose(0, (1<<12)-1).retryUntil(_ % byteSize == 0).sample.get
-        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(ADDI().RD(rs1Addr).RS1(0).IMM(rs1Value), InstrRandomizer.sample(instr).RS1(rs1Addr).IMM(immValue))))
+
+        val threadIdRegAddr = Gen.choose(0, 31).retryUntil(_ != rs1Addr).sample.get
+        val threadIdMultImm = Gen.choose(0, 5).sample.get * byteSize
+        val threadIdMultRegAddr = Gen.choose(0, 31).retryUntil(r => r != rs1Addr && r != threadIdRegAddr).sample.get
+
+        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs()
+          ++ genGetThreadIdInstrs(threadIdRegAddr) ++ Seq(ADDI().RS1(0).IMM(threadIdMultImm).RD(threadIdMultRegAddr), MUL().RS1(threadIdRegAddr).RS2(threadIdMultRegAddr).RD(rs1Addr))
+          ++ Seq(ADDI().RD(rs1Addr).RS1(0).IMM(rs1Value),
+          InstrRandomizer.sample(instr).RS1(rs1Addr).IMM(immValue))))
       }
       case instr: Store => {
         val byteSize = instr match {
@@ -122,6 +145,12 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
     Seq(
       ORI().RS1(0).RD(1).IMM(Gen.choose(1, (1 << 12)-1).retryUntil( _ % (BigInt(1) << gp.threadNumPerWarp) != 0).sample.get),
       TMC().RS1(1),
+    )
+  }
+
+  def genGetThreadIdInstrs(dstReg:Int): Seq[Instruction] = {
+    Seq(
+      CSRRS().RS1(0).IMM(0xF14).RD(dstReg),
     )
   }
 
