@@ -57,12 +57,20 @@ abstract class SocketTestbench(hwGen: => YavgSocket, sim:CoreSimulator) extends 
 
         val cd = dut.clockDomain
         if (timeout > 0) SimTimeout(timeout)
-        dut.clockDomain.forkStimulus(10)
+        cd.forkStimulus(10)
 
-        dut.io.baseDcrs.startupPC #= startupPC
         dut.cores.foreach(
           _.host.list[HardTrace[_]].foreach(_.record())
         )
+
+        val baseDcrSetter = fork {
+          dut.io.baseDcrs.valid #= false
+          cd.waitSampling(10)
+          dut.io.baseDcrs.valid #= true
+          dut.io.baseDcrs.startupPC #= startupPC
+          cd.waitSamplingWhere(dut.io.baseDcrs.ready.toBoolean)
+          dut.io.baseDcrs.valid #= false
+        }
 
         val memMonitor = {
           val memIf = dut.io.mem

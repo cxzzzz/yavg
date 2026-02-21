@@ -3,7 +3,7 @@ package yavg.rtl
 import spinal.core._
 import spinal.core.fiber.Fiber
 import spinal.lib.bus.misc.{DefaultMapping, SizeMapping}
-import spinal.lib.{NoData, master, slave}
+import spinal.lib.{NoData, StreamFork, master, slave}
 import yavg.{YavgCoreParam, YavgSocketParam}
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.loadstore.LoadStoreService
@@ -84,11 +84,13 @@ class YavgSocket(sp: YavgSocketParam, coreGen: (YavgCoreParam) => YavgCore) exte
 
   val io = new Bundle {
     val mem = master(new CoreMemBus(arbiteredBus.config))
-    val baseDcrs = in(BaseDcrs(cp.xlen))
+    val baseDcrs = slave Stream(BaseDcrs(cp.xlen))
   }
   arbiteredBus >> io.mem
 
+
+  val forkedBaseDcrs = StreamFork(io.baseDcrs, sp.coreNum, synchronous = true)
   for(cidx <- 0 until sp.coreNum){
-    cores(cidx).host[ScheduleService].baseDcrsIf := io.baseDcrs
+    cores(cidx).host[ScheduleService].baseDcrsIf << forkedBaseDcrs(cidx)
   }
 }

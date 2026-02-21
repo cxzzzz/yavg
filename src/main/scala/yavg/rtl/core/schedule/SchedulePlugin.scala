@@ -34,7 +34,7 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
     node
   }
 
-  lazy val baseDcrsIf = in(BaseDcrs(cp.xlen))
+  lazy val baseDcrsIf = slave Stream(BaseDcrs(cp.xlen))
 
   override def headNodes: Seq[Node] = Seq()
   override def tailNodes: Seq[Node] = Seq(logic.outNode)
@@ -47,13 +47,19 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
 
     //configuration
 
-    val activeWarps = Reg(Bits(cp.warpNum bits)) init 1
+    val activeWarps = Reg(Bits(cp.warpNum bits)) init 0
     val stalledWarps = Reg(Bits(cp.warpNum bits)) init 0
     val activeThreads = Vec.fill(cp.warpNum){Reg(Bits(cp.threadNumPerWarp bits)) init 0}
-    activeThreads(0) init 1
 
     val warpPCs = Reg(Vec(UInt(cp.pcWidth bits), cp.warpNum))
-    warpPCs(0) init baseDcrsIf.startupPC
+
+    baseDcrsIf.ready := activeThreads.asBits === 0
+    when(baseDcrsIf.fire) {
+      warpPCs(0) := baseDcrsIf.startupPC
+      activeThreads(0) := 1
+      activeWarps(0) := True
+      stalledWarps := 0
+    }
 
     val selNode, outNode = new Node
     selNode >-> outNode

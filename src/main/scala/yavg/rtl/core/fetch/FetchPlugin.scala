@@ -53,7 +53,7 @@ class FetchPlugin(cp:YavgCoreParam) extends FiberPlugin with FetchService with P
         }
       }
       when(memIf.req.fire){
-        assert(pc % 4 === 0, "PC must be aligned to 4 bytes")
+        assert(pc % (instrWidth / 8) === 0, s"PC must be aligned to ${instrWidth / 8} bytes")
       }
     }
 

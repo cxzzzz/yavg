@@ -80,9 +80,18 @@ abstract class CoreBasicTestbench(hwGen: => YavgCore, sim:CoreSimulator) extends
 
         val cd = dut.clockDomain
         if (timeout > 0) SimTimeout(timeout)
-        dut.clockDomain.forkStimulus(10)
-        dut.host[ScheduleService].baseDcrsIf.startupPC #= startupPC
+        cd.forkStimulus(10)
         dut.host.list[HardTrace[_]].foreach(_.record())
+
+        val baseDcrSetter = fork {
+          val baseDcrs = dut.host[ScheduleService].baseDcrsIf
+          baseDcrs.valid #= false
+          cd.waitSampling(10)
+          baseDcrs.valid #= true
+          baseDcrs.startupPC #= startupPC
+          cd.waitSamplingWhere(baseDcrs.ready.toBoolean)
+          baseDcrs.valid #= false
+        }
 
         val iCacheMonitor = {
           val iCacheIf = dut[FetchService].memIf
