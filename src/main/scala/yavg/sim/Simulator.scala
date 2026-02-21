@@ -2,24 +2,24 @@ package yavg.sim
 
 import yavg.YavgCoreParam
 import yavg.isa.{Instruction, InstructionModel, Yavg}
-import yavg.ctx.{Context, ICachePlugin}
+import yavg.ctx.Context
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.util.control.Breaks.{break, breakable}
 import scribe._
 import yavg.ctx.core.SchedulePlugin
+import yavg.ctx.mem.MemPlugin
 
 import java.util.concurrent.Executors
 
-class WarpSimulator(val warpId:Int, val ctx: Context) {
-
+private[sim] class WarpSimulator(val warpId:Int, val ctx: Context) {
   val sch = ctx.host[SchedulePlugin]
-  val icache = ctx.host[ICachePlugin]
+  val mem = ctx.host[MemPlugin]
 
   def tick(): Unit = {
     val pc = sch.warpPCs(warpId).get
-    val instr = icache.getInstr(pc).asInstanceOf[InstructionModel]
+    val instr = mem.readInstr(pc).asInstanceOf[InstructionModel]
 
     scribe.debug(s"warp $warpId @0x${pc.toHexString}: ${instr}")
 
@@ -43,22 +43,24 @@ class WarpSimulator(val warpId:Int, val ctx: Context) {
 
 class CoreSimulator(val ctx: Context) {
   val cp = ctx.host[YavgCoreParam]
-  val warps = for(warpId <- 0 until cp.warpNum) yield {
+  val warps = for (warpId <- 0 until cp.warpNum) yield {
     new WarpSimulator(warpId, ctx)
   }
   println(warps)
 
-  def reset():Unit = {
+  def reset(): Unit = {
     ctx.reset()
   }
 
-  def run(pc:Long) = {
+  def run(pc: Long) = {
     val sch = ctx.host[SchedulePlugin]
     sch.setStartupPC(pc)
 
     val threadPool = Executors.newFixedThreadPool(cp.warpNum)
     val ec = ExecutionContext.fromExecutor(threadPool)
-    Await.result(Future.sequence(warps.map(warp=>Future{warp.run()}(ec))), scala.concurrent.duration.Duration.Inf)
+    Await.result(Future.sequence(warps.map(warp => Future {
+      warp.run()
+    }(ec))), scala.concurrent.duration.Duration.Inf)
     threadPool.shutdown()
   }
 }

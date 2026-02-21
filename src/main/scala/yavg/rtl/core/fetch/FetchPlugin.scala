@@ -8,14 +8,15 @@ import yavg.YavgCoreParam
 import yavg.rtl.lib.pipeline.{CtrlNode, ReorderLink}
 import yavg.rtl.lib.FiberPlugin
 import spinal.core.HardMap
+import yavg.rtl.lib.bus.{CoreMemBus, CoreMemBusConfig}
 import yavg.rtl.misc.{PipelineComponent, PipelineService}
-import yavg.rtl.lib.mem.{CoreMemBus, CoreMemBusConfig}
 
 import scala.collection.immutable.Seq
 
-case class FetchMemFlags() extends Bundle {
+case class InstrMemFlags() extends Bundle {
 }
-case class FetchMemTag(warpNum:Int) extends Bundle {
+
+case class InstrMemTag(warpNum:Int) extends Bundle {
   val wid = UInt(log2Up(warpNum) bits)
 }
 
@@ -25,28 +26,25 @@ class FetchPlugin(cp:YavgCoreParam) extends FiberPlugin with FetchService with P
   override def headNodes = Seq(logic.inNode)
   override def tailNodes = Seq(logic.outNode)
 
-  override def getICacheIf: CoreMemBus[FetchMemFlags, FetchMemTag] = logic.iCacheIf
+  lazy val memIf = master(CoreMemBus(CoreMemBusConfig(
+    dataWidth = cp.instrWidth,
+    addrWidth = cp.iCacheAddWidth,
+    flagsGen = InstrMemFlags(),
+    tagGen = InstrMemTag(cp.warpNum)
+  )))
 
   val logic = during build new Area{
 
-
     import cp._
-
-    val iCacheIf = master(CoreMemBus(CoreMemBusConfig(
-      dataWidth = cp.instrWidth,
-      addrWidth = cp.iCacheAddWidth,
-      flagsGen = FetchMemFlags(),
-      tagGen = FetchMemTag(warpNum)
-    )))
 
     val inNode, reorderInNode, reorderOutNode, outNode = CtrlNode()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(warpNum) bits)
     inNode >> reorderInNode >>ReorderL(warpNum)(reorderInAddr, reorderOutAddr)>> reorderOutNode >-> outNode
 
     val in = new inNode.Area{
-      translateIntoStream(iCacheIf.req){
+      translateIntoStream(memIf.req){
         r => {
-          r.write := True
+          r.write := False
           //r.flags
           r.mask.setAll()
           r.data := 0
@@ -54,7 +52,7 @@ class FetchPlugin(cp:YavgCoreParam) extends FiberPlugin with FetchService with P
           r.tag.wid := warpId
         }
       }
-      when(iCacheIf.req.fire){
+      when(memIf.req.fire){
         assert(pc % 4 === 0, "PC must be aligned to 4 bytes")
       }
     }
@@ -64,8 +62,8 @@ class FetchPlugin(cp:YavgCoreParam) extends FiberPlugin with FetchService with P
     }
 
 
-    val reorderOut = new outNode.Area{
-      translateFromStream(iCacheIf.rsp){rsp =>
+    val reorderOut = new reorderOutNode.Area{
+      translateFromStream(memIf.rsp){ rsp =>
         instr := rsp.data
         reorderOutAddr := rsp.tag.wid
       }

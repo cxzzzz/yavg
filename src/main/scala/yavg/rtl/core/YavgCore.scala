@@ -15,12 +15,12 @@ import yavg.rtl.core.schedule.{SchedulePlugin, ScheduleService}
 import yavg.rtl.lib.FiberPlugin
 import yavg.rtl.misc.{BusyPlugin, FiberComponent, PipelineBuilderPlugin, PipelineService}
 
-class YavgCore extends FiberComponent {
+class YavgCore(val cp: YavgCoreParam) extends FiberComponent {
 }
 
 object YavgCore {
   def default (cp:YavgCoreParam)= {
-    val core = new YavgCore()
+    val core = new YavgCore(cp)
 
     val schedule = new SchedulePlugin(cp)
     val fetch = new FetchPlugin(cp)

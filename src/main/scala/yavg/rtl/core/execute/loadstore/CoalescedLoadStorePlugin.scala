@@ -9,7 +9,7 @@ import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.rtl.lib.mem.{CoreMemBus, CoreMemBusConfig}
+import yavg.rtl.lib.bus.{CoreMemBus, CoreMemBusConfig}
 import yavg.rtl.lib.pipeline.CtrlNode
 
 case class CoalescedLoadStoreMemTag(bufDepth:Int, threadNumPerWarp:Int, dCacheDataWidth:Int) extends Bundle{
@@ -18,7 +18,7 @@ case class CoalescedLoadStoreMemTag(bufDepth:Int, threadNumPerWarp:Int, dCacheDa
   val threadMap = Vec.fill(threadNumPerWarp){Flow(UInt(log2Up(dCacheDataWidth/8) bits))}
 }
 
-class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int) extends ExecutePlugin with LoadStoreService[LoadStoreMemFlags] {
+class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int) extends ExecutePlugin with LoadStoreService {
   def headNodes = Seq(logic.inNode)
   def tailNodes = Seq[Node]()
 
@@ -50,17 +50,15 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int) extends Execu
     setup()
   }
 
-
-  def memIf = logic.memIf
+  def memTagGen = new CoalescedLoadStoreMemTag(rspBufSize, cp.threadNumPerWarp, cp.dCacheDataWidth)
+  lazy val memIf = Vec.fill(1){master(CoreMemBus(CoreMemBusConfig(
+    dataWidth = cp.dCacheDataWidth,
+    addrWidth = cp.addrWidth,
+    flagsGen = new DataMemFlags(),
+    tagGen = Bits(memTagGen.getBitsWidth bit)
+  )))}
 
   val logic = during build new Area{
-    def memTagGen = new CoalescedLoadStoreMemTag(rspBufSize, cp.threadNumPerWarp, cp.dCacheDataWidth)
-    val memIf = Vec.fill(1){master(CoreMemBus(CoreMemBusConfig(
-      dataWidth = cp.dCacheDataWidth,
-      addrWidth = cp.addrWidth,
-      flagsGen = new LoadStoreMemFlags(),
-      tagGen = Bits(memTagGen.getBitsWidth bit)
-    )))}
 
     val inNode, coalesceNode,  reqNode, reorderInNode, reorderOutNode
     , outNode, preRwNode = CtrlNode()

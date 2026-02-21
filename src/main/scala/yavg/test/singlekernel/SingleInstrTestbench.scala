@@ -1,33 +1,29 @@
-package yavg.test.core
+package yavg.test.singlekernel
 
-import scribe.{Level, Logger}
+import org.scalacheck.Gen
+import scribe.Level
+import scribe.file.FileWriter
 import yavg.YavgCoreParam
 import yavg.isa.Yavg._
 import yavg.isa.{Instruction, YavgCoreContext}
-import yavg.rtl.core.YavgCore
-import yavg.rtl.core.execute.ExecutePlugin
-import yavg.sim.{CoreSimulator, WarpSimulator}
 import yavg.test.lib.InstrRandomizer
-import org.scalacheck.Gen
-import scribe.file.FileWriter
-import yavg.rtl.core.issue.scoreboard.{BitmapWarpScoreboardPlugin, EntryBasedWarpScoreboardPlugin}
-import yavg.rtl.core.issue.{IssuePlugin, IssueService}
 
-import scala.::
+trait SingleInstrTestbench extends SingleKernelTestbench {
 
-class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends CoreTestbench(hwGen, sim) {
+  val supportedInstrs: scala.collection.Seq[Instruction]
+  val cp: YavgCoreParam
 
-  val supportedInstrs = compiledHw.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
-
-
-  def genTestInstrs(instr:Instruction): Map[Long, Seq[Instruction]] = {
+  //val supportedInstrs = compiledHw.dut.host.list[ExecutePlugin].flatMap(_.getSupportedInstructions)
+  def genTestInstrs(instr:Instruction, cp: YavgCoreParam): Map[Long, Seq[Instruction]] = {
     val activeWarpNum = Gen.choose(1, cp.warpNum).sample.get
+    val EXIT = TMC().RS1(0)
     instr match {
       case instr: WarpCtrlInstr => {instr match {
-        case instr: WSPAWN => Map( 0L -> (ADDI().RS1(0).RD(1).IMM(activeWarpNum) :: ADDI().RS1(0).RD(2).IMM(12) ::
-          WSPAWN().RS1(1).RS2(2) :: InstrRandomizer.sample(ORI()) :: Nil))
+        case instr: WSPAWN => Map(0L -> (ADDI().RS1(0).RD(1).IMM(activeWarpNum) :: ADDI().RS1(0).RD(2).IMM(12) ::
+          WSPAWN().RS1(1).RS2(2) :: InstrRandomizer.sample(ORI()) :: EXIT :: Nil))
         case instr: TMC => Map( 0L -> (ADDI().RS1(0).RD(1).IMM(activeWarpNum)  +: ADDI().RS1(0).RD(2).IMM(12) +:
-          WSPAWN().RS1(1).RS2(2) +: genRegInitInstrs() :+ InstrRandomizer.sample(TMC()) :+ InstrRandomizer.sample(ORI())))
+          WSPAWN().RS1(1).RS2(2) +: genRegInitInstrs() :+ InstrRandomizer.sample(TMC()) :+ InstrRandomizer.sample(ORI()) :+ EXIT )
+        )
         //TODO: direct case
         case _: SPLIT | _: JOIN => {
           Map( 0L ->
@@ -42,7 +38,9 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
               XORI().RS1(0).RD(10).IMM(100) ::
               JAL().RD(0).IMM(2*2) ::
               ORI().RS1(0).RD(10).IMM(200) ::
-              JOIN().RS1(11) :: Nil))
+              JOIN().RS1(11) ::
+              EXIT :: Nil
+              ))
         }
         case _: BAR => {
           val barrierId = Gen.choose(0, cp.warpNum/2 - 1).sample.get
@@ -52,7 +50,8 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
           val activeWarpNum = warpNumPerBarrier * barrierGroupNum
           Map(
             0L -> (ADDI().RS1(0).RD(1).IMM(activeWarpNum) :: ADDI().RS1(0).RD(2).IMM(12) ::
-              WSPAWN().RS1(1).RS2(2) :: ADDI().RS1(0).RD(5).IMM(barrierId) :: ADDI().RS1(0).RD(6).IMM(warpNumPerBarrier) :: BAR().RS1(5).RS2(6) :: InstrRandomizer.sample(ORI()) :: Nil))
+              WSPAWN().RS1(1).RS2(2) :: ADDI().RS1(0).RD(5).IMM(barrierId) :: ADDI().RS1(0).RD(6).IMM(warpNumPerBarrier) :: BAR().RS1(5).RS2(6) :: InstrRandomizer.sample(ORI()) ::
+              EXIT :: Nil))
         }
       }}
       case instr: BType => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr).IMM(8), InstrRandomizer.sample(ORI()))))
@@ -77,14 +76,16 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
         Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(
           ADDI().RD(1).RS1(0).IMM(123),
           ADDI().RD(2).RS1(0).IMM(7),
-          DIV().RS1(1).RS2(2).RD(3)
+          DIV().RS1(1).RS2(2).RD(3),
+          EXIT
         )))
       }
       case _: REM => {
         Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(
           ADDI().RD(1).RS1(0).IMM(123),
           ADDI().RD(2).RS1(0).IMM(7),
-          REM().RS1(1).RS2(2).RD(3)
+          REM().RS1(1).RS2(2).RD(3),
+          EXIT
         )))
       }
       case instr: Load => {
@@ -104,7 +105,7 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
         Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs()
           ++ genGetThreadIdInstrs(threadIdRegAddr) ++ Seq(ADDI().RS1(0).IMM(threadIdMultImm).RD(threadIdMultRegAddr), MUL().RS1(threadIdRegAddr).RS2(threadIdMultRegAddr).RD(rs1Addr))
           ++ Seq(ADDI().RD(rs1Addr).RS1(0).IMM(rs1Value),
-          InstrRandomizer.sample(instr).RS1(rs1Addr).IMM(immValue))))
+          InstrRandomizer.sample(instr).RS1(rs1Addr).IMM(immValue), EXIT)))
       }
       case instr: Store => {
         val byteSize = instr match {
@@ -121,7 +122,7 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
         val rs1Value = Gen.choose(0, (1<<12)-1).retryUntil(_ % byteSize == 0).sample.get
         val immValue = Gen.choose(0, (1<<12)-1).retryUntil(_ % byteSize == 0).sample.get
         Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(ADDI().RD(rs1Addr).RS1(0).IMM(rs1Value), InstrRandomizer.sample(instr).RS1(rs1Addr).IMM(immValue),
-          InstrRandomizer.sample(loadInstr).RS1(rs1Addr).IMM(immValue))))
+          InstrRandomizer.sample(loadInstr).RS1(rs1Addr).IMM(immValue), EXIT)))
       }
       case _: CSRRC | _: CSRRS => {
         val csrAddr = Gen.oneOf(Seq(0xCC0, 0xCC1, 0xF14)).sample.get
@@ -129,9 +130,9 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
           case instr: CSRRC => InstrRandomizer.sample(CSRRC()).IMM(csrAddr).RS1(0)
           case instr: CSRRS => InstrRandomizer.sample(CSRRS()).IMM(csrAddr).RS1(0)
         }
-        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() :+ ninstr))
+        Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() :+ ninstr :+ EXIT))
       }
-      case instr => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr))))
+      case instr => Map(0L -> (genWarpInitInstrs() ++ genRegInitInstrs() ++ Seq(InstrRandomizer.sample(instr), EXIT)))
     }
   }
 
@@ -143,7 +144,7 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
   }
   def genWarpInitInstrs(): Seq[Instruction] = {
     Seq(
-      ORI().RS1(0).RD(1).IMM(Gen.choose(1, (1 << 12)-1).retryUntil( _ % (BigInt(1) << cp.threadNumPerWarp) != 0).sample.get),
+      ORI().RS1(0).RD(1).IMM(Gen.choose(1, (1 << 12)-1).retryUntil( x =>  (x % (BigInt(1) << cp.threadNumPerWarp)) != 0).sample.get),
       TMC().RS1(1),
     )
   }
@@ -154,11 +155,15 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
     )
   }
 
-  def run(timeout:Long, instrs: Seq[Instruction] = Nil) = {
+  override def run(timeout: Long): Unit = {
+    run(timeout, this.supportedInstrs)
+  }
+
+  def run(timeout:Long, instrs: scala.collection.Seq[Instruction]) = {
     val instrTypes = instrs.map(_.getClass)
-    val testInstrs = if (instrs.isEmpty) this.supportedInstrs else this.supportedInstrs.filter(instr => instrTypes.contains(instr.getClass))
+    val testInstrs = this.supportedInstrs.filter(instr => instrTypes.contains(instr.getClass))
     for(instr <- testInstrs){
-      val testSeq = genTestInstrs(instr)
+      val testSeq = genTestInstrs(instr, cp)
       this.withInstrs(testSeq, TMC().RS1(0) )
       if(testSeq.nonEmpty){
         scribe.info(s"test instr: ${instr}")
@@ -171,15 +176,5 @@ class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends Co
   }
 }
 
-object CoreSingleInstrTestbench extends App {
-  val cp = YavgCoreParam()
-  scribe.Logger.root.withMinimumLevel(Level.Info).withHandler(writer=new FileWriter("log.txt")).replace()
-  val tb = new CoreSingleInstrTestbench(YavgCore.default(cp).replacePlugin[IssueService](new IssuePlugin(cp, new EntryBasedWarpScoreboardPlugin(cp, 8))),
-    new CoreSimulator(new YavgCoreContext(cp)))
-  //for(i <- 0 until 20) {
-  //  tb.run(1_000_000, instrs = SPLIT() :: Nil)
-  //}
-  for(i <- 0 until 5) {
-    tb.run(8_000_000)
-  }
-}
+
+

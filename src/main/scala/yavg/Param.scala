@@ -3,6 +3,12 @@ package yavg
 import spinal.core._
 import spinal.lib.bus.misc.SizeMapping
 import spinal.lib.misc.pipeline.Payload
+import yavg.rtl.core.YavgCore
+case class YavgSocketParam(
+                          coreParam: YavgCoreParam = YavgCoreParam(),
+                          coreNum: Int = 1,
+                          sharedMemMap: SizeMapping = SizeMapping(0x80000000L ,1024*1024),
+                          )
 
 case class YavgCoreParam(
                         pcWidth:Int = 32,

@@ -34,7 +34,7 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
     node
   }
 
-  override def getBaseDcrsIf: BaseDcrs = logic.io.baseDcrs
+  lazy val baseDcrsIf = in(BaseDcrs(cp.xlen))
 
   override def headNodes: Seq[Node] = Seq()
   override def tailNodes: Seq[Node] = Seq(logic.outNode)
@@ -45,11 +45,6 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
 
   val logic = during build new Area {
 
-
-    val io = new Bundle {
-      val baseDcrs = BaseDcrs(cp.xlen).asInput()
-    }
-
     //configuration
 
     val activeWarps = Reg(Bits(cp.warpNum bits)) init 1
@@ -58,7 +53,7 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
     activeThreads(0) init 1
 
     val warpPCs = Reg(Vec(UInt(cp.pcWidth bits), cp.warpNum))
-    warpPCs(0) init io.baseDcrs.startupPC
+    warpPCs(0) init baseDcrsIf.startupPC
 
     val selNode, outNode = new Node
     selNode >-> outNode

@@ -9,7 +9,7 @@ import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.rtl.lib.mem.{CoreMemBus, CoreMemBusConfig}
+import yavg.rtl.lib.bus.{CoreMemBus, CoreMemBusConfig}
 import yavg.rtl.lib.pipeline.CtrlNode
 
 case class SimpleLoadStoreMemTag(warpNum:Int) extends Bundle{
@@ -17,7 +17,7 @@ case class SimpleLoadStoreMemTag(warpNum:Int) extends Bundle{
   val wid = UInt(log2Up(warpNum) bits)
 }
 
-class SimpleLoadStorePlugin(cp:YavgCoreParam) extends ExecutePlugin with LoadStoreService[LoadStoreMemFlags] {
+class SimpleLoadStorePlugin(cp:YavgCoreParam) extends ExecutePlugin with LoadStoreService {
   def headNodes = Seq(logic.inNode)
   def tailNodes = Seq[Node]()
 
@@ -49,16 +49,14 @@ class SimpleLoadStorePlugin(cp:YavgCoreParam) extends ExecutePlugin with LoadSto
     setup()
   }
 
-
-  def memIf = logic.memIf
+  lazy val memIf = Vec.fill(cp.threadNumPerWarp){master(CoreMemBus(CoreMemBusConfig(
+    dataWidth = cp.xlen,
+    addrWidth = cp.addrWidth,
+    flagsGen = new DataMemFlags(),
+    tagGen = Bits((new SimpleLoadStoreMemTag(cp.warpNum)).getBitsWidth bits)
+  )))}
 
   val logic = during build new Area{
-    val memIf = Vec.fill(cp.threadNumPerWarp){master(CoreMemBus(CoreMemBusConfig(
-      dataWidth = cp.xlen,
-      addrWidth = cp.addrWidth,
-      flagsGen = new LoadStoreMemFlags(),
-      tagGen = Bits((new SimpleLoadStoreMemTag(cp.warpNum)).getBitsWidth bits)
-    )))}
 
     val inNode, reqNode, reorderInNode, reorderOutNode, rspNode ,joinNode, outNode, preRwNode, preFenceRwNode = CtrlNode()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(cp.warpNum) bits)

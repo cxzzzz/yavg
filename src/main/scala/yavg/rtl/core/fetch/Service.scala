@@ -3,7 +3,7 @@ package yavg.rtl.core.fetch
 import spinal.core._
 import spinal.lib._
 import yavg.YavgCoreParam
-import yavg.rtl.lib.mem.CoreMemBus
+import yavg.rtl.lib.bus.CoreMemBus
 
 case class FetchIfPayload(cp:YavgCoreParam) extends Bundle{
   val uuid = UInt(cp.uuidWidth bits)
@@ -16,5 +16,5 @@ case class FetchIfPayload(cp:YavgCoreParam) extends Bundle{
 case class FetchIf(cp:YavgCoreParam) extends Stream(FetchIfPayload(cp))
 
 trait FetchService {
-  def getICacheIf: CoreMemBus[FetchMemFlags, FetchMemTag]
+  val memIf: CoreMemBus[InstrMemFlags, InstrMemTag]
 }

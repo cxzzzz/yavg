@@ -1,12 +1,12 @@
 package yavg.rtl.core.execute.loadstore
 
 import spinal.core._
-import yavg.rtl.lib.mem.CoreMemBus
+import yavg.rtl.lib.bus.CoreMemBus
 
-trait LoadStoreService[FT <: Data]{
-  def memIf : Vec[CoreMemBus[FT,Bits]]
+trait LoadStoreService{
+  val memIf : Vec[CoreMemBus[DataMemFlags,Bits]]
 }
 
-case class LoadStoreMemFlags() extends Bundle{
+case class DataMemFlags() extends Bundle{
   val fence = Bool()
 }

@@ -6,8 +6,9 @@ import yavg.rtl.lib.MultiRange
 import yavg.lib.BigIntUtil._
 
 import scala.util.control.Breaks.{break, breakable}
-import yavg.ctx.{Context, DCachePlugin, ICachePlugin}
+import yavg.ctx.Context
 import yavg.ctx.core.{BarrierPlugin, RegFilePlugin, RegFileService, RegFileTracePlugin, SchedulePlugin, SimtStackPlugin}
+import yavg.ctx.mem.{MemPlugin}
 
 //trait VortexSimContext extends BasicSimContext {
 //
@@ -26,8 +27,7 @@ class YavgCoreContext(val cp:YavgCoreParam) extends Context {
     new RegFileTracePlugin(cp.warpNum, cp.threadNumPerWarp, cp.gpRegisterNum, 32).withPriority(1),
     new SchedulePlugin(cp),
     new SimtStackPlugin[IPDOMItem](cp),
-    new ICachePlugin(cp.instrWidth),
-    new DCachePlugin(),
+    new MemPlugin(),
     new BarrierPlugin(cp.warpNum/2),
   )
   plugins.foreach(_.setHost(host))
@@ -387,13 +387,13 @@ object Yavg extends AreaRoot{
     val uop = SingleDecoding(M"-----------------010-----0000011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      val dcache = ctx.host[DCachePlugin]
+      val mem = ctx.host[MemPlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       assert(addr % 4 == 0)
-      val rdValue = dcache.read(addr.toLong, 4)
+      val rdValue = mem.read(addr.toLong, 4)
       reg.write(warpId)(threadId)(RD.addr, rdValue)
     }
   }
@@ -403,12 +403,12 @@ object Yavg extends AreaRoot{
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
 
       val reg = ctx.host[RegFileService]
-      val dcache = ctx.host[DCachePlugin]
+      val mem = ctx.host[MemPlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
-      val value = dcache.read(addr.toLong, 1)
+      val value = mem.read(addr.toLong, 1)
       val rdValue = unsigned(signed(value, width=8) , width=32)
       reg.write(warpId)(threadId)(RD.addr, rdValue)
     }
@@ -418,12 +418,12 @@ object Yavg extends AreaRoot{
     val uop = SingleDecoding(M"-----------------100-----0000011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      val dcache = ctx.host[DCachePlugin]
+      val mem = ctx.host[MemPlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
-      val rdValue = dcache.read(addr.toLong, 1)
+      val rdValue = mem.read(addr.toLong, 1)
       reg.write(warpId)(threadId)(RD.addr, rdValue)
     }
   }
@@ -432,13 +432,13 @@ object Yavg extends AreaRoot{
     val uop = SingleDecoding(M"-----------------001-----0000011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      val dcache = ctx.host[DCachePlugin]
+      val mem = ctx.host[MemPlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       assert(addr % 2 == 0)
-      val value = dcache.read(addr.toLong, 2)
+      val value = mem.read(addr.toLong, 2)
       val rdValue = unsigned(signed(value, width=16) , width=32)
       reg.write(warpId)(threadId)(RD.addr, rdValue)
     }
@@ -448,13 +448,13 @@ object Yavg extends AreaRoot{
     val uop = SingleDecoding(M"-----------------101-----0000011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context) : Unit = {
       val reg = ctx.host[RegFileService]
-      val dcache = ctx.host[DCachePlugin]
+      val mem = ctx.host[MemPlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       assert(addr % 2 == 0)
-      val rdValue = dcache.read(addr.toLong, 2)
+      val rdValue = mem.read(addr.toLong, 2)
       reg.write(warpId)(threadId)(RD.addr, rdValue)
     }
   }
@@ -469,14 +469,14 @@ object Yavg extends AreaRoot{
     val uop = SingleDecoding(M"-----------------010-----0100011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      val dcache = ctx.host[DCachePlugin]
+      val mem = ctx.host[MemPlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val rs2Value = reg.read(warpId)(threadId)(RS2.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       assert(addr % 4 == 0)
-      dcache.write(addr.toLong, 4, rs2Value)
+      mem.write(addr.toLong, 4, rs2Value)
     }
   }
 
@@ -484,14 +484,14 @@ object Yavg extends AreaRoot{
     val uop = SingleDecoding(M"-----------------001-----0100011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      val dcache = ctx.host[DCachePlugin]
+      val mem = ctx.host[MemPlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val rs2Value = reg.read(warpId)(threadId)(RS2.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       assert(addr % 2 == 0)
-      dcache.write(addr.toLong, 2, rs2Value)
+      mem.write(addr.toLong, 2, rs2Value)
     }
   }
 
@@ -499,13 +499,13 @@ object Yavg extends AreaRoot{
     val uop = SingleDecoding(M"-----------------000-----0100011")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      val dcache = ctx.host[DCachePlugin]
+      val mem = ctx.host[MemPlugin]
 
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val rs2Value = reg.read(warpId)(threadId)(RS2.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
-      dcache.write(addr.toLong, 1, rs2Value)
+      mem.write(addr.toLong, 1, rs2Value)
     }
   }
 
@@ -514,8 +514,8 @@ object Yavg extends AreaRoot{
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       // do nothing because memory order of simulation is sequential
       // read addr 0 to make sure trace is the same as  hardware
-      val dcache = ctx.host[DCachePlugin]
-      dcache.read(0, 0)
+      val mem = ctx.host[MemPlugin]
+      mem.read(0, 0)
     }
   }
 

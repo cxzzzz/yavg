@@ -48,5 +48,5 @@ trait ScheduleService {
   def addResumeWarpNode(): TypedNode[ResumeWarpPayload]
   def getWarpStatusIf: WarpStatusIf
 
-  def getBaseDcrsIf: BaseDcrs
+  val baseDcrsIf: BaseDcrs
 }
