@@ -2,6 +2,7 @@ package yavg.rtl
 
 import spinal.core._
 import spinal.core.fiber.Fiber
+import spinal.lib.bus.bmb.Bmb
 import spinal.lib.bus.misc.{DefaultMapping, SizeMapping}
 import spinal.lib.{NoData, StreamFork, master, slave}
 import yavg.{YavgCoreParam, YavgSocketParam}

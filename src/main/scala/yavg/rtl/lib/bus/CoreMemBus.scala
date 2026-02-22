@@ -2,6 +2,7 @@ package yavg.rtl.lib.bus
 
 import spinal.core._
 import spinal.lib._
+import spinal.lib.bus.amba4.axi.{Axi4Config, Axi4Shared}
 
 case class CoreMemBusConfig[FT<: Data, TT<: Data](dataWidth:Int,
                                                   addrWidth:Int, flagsGen:FT,
@@ -112,5 +113,61 @@ case class CoreMemBus[FT<: Data, TT<: Data](config:CoreMemBusConfig[FT, TT]
   def >>(that: CoreMemBus[FT, TT]): Unit = {
     req >> that.req
     rsp << that.rsp
+  }
+
+  def toAxi4Shared(withWriteRsp:Boolean = false): Axi4Shared = {
+    val axiConfig = Axi4Config(
+      dataWidth = config.dataWidth,
+      addressWidth = config.addrWidth,
+      idWidth = config.tagGen.getBitsWidth,
+      useLen = false,
+      useSize = true,
+      useBurst = false,
+    )
+    val axiBus = new Axi4Shared(axiConfig)
+
+    val (arw, w) = StreamFork2(req, synchronous = false)
+
+    axiBus.arw.translateFrom(arw){
+      (dst, src)=>{
+        dst.write := src.write
+        dst.addr := src.address
+        dst.id := src.tag.asBits.asUInt
+        dst.size := log2Up(config.dataWidth/8)
+      }
+    }
+    axiBus.w.translateFrom(w.throwWhen(!w.write)){
+      (dst, src)=>{
+        dst.data := src.data
+        dst.strb := src.mask
+        dst.last := True
+      }
+    }
+
+    val rrsp = CoreMemBusRsp(config)
+
+    rrsp.translateFrom(axiBus.r){
+      (dst, src)=>{
+        dst.data := src.data
+        dst.tag.assignFromBits(src.id.asBits)
+      }
+    }
+
+    if(withWriteRsp) {
+      val wrsp = CoreMemBusRsp(config)
+      wrsp.translateFrom(axiBus.b) {
+        (dst, src) => {
+          dst.data.assignDontCare()
+          dst.tag.assignFromBits(src.id.asBits)
+        }
+      }
+      val rspArbiter = StreamArbiterFactory.roundRobin.buildOn(rrsp, wrsp)
+      rsp << rspArbiter.io.output
+    } else {
+      axiBus.b.freeRun()
+      rsp << rrsp
+    }
+
+    axiBus
   }
 }

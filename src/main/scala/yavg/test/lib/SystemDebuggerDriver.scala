@@ -1,0 +1,123 @@
+package yavg.test.lib
+
+import spinal.lib.com.jtag.sim.JtagDriver
+
+class SystemDebuggerDriver(jtagDriver: JtagDriver) {
+  def boolsFrom(value: BigInt, width: Int): Seq[Boolean] =
+    (0 until width).map(i => ((value >> i) & 1) == 1)
+
+  def bitsToBigInt(bits: Seq[Boolean]): BigInt =
+    bits.zipWithIndex.foldLeft(BigInt(0)) { case (acc, (b, i)) =>
+      if (b) acc | (BigInt(1) << i) else acc
+    }
+
+  def reset(): Unit = {
+    // 5 TMS=1 to enter Test-Logic-Reset
+    jtagDriver.doTmsSeq(Seq.fill(5)(true))
+    // 1 TMS=0 to enter Run-Test/Idle
+    jtagDriver.doTmsSeq(Seq.fill(10)(false))
+  }
+
+  def gotoShiftIR(): Unit = {
+    jtagDriver.doTmsSeq(Seq(true, true, false, false))
+  }
+
+  def gotoShiftDR(): Unit =
+    jtagDriver.doTmsSeq(Seq(true, false, false))
+
+  def exitShift(flipTms: Boolean): Unit =
+    jtagDriver.doTmsSeq(
+      if (flipTms) Seq(true, false)
+      else Seq(true, true, false))
+
+  def shiftIR(ir: Int, width: Int): Unit = {
+    gotoShiftIR()
+    jtagDriver.doScanChain(boolsFrom(ir, width), flipTms = true)
+    exitShift(flipTms = true)
+  }
+
+  def shiftDR(value: BigInt, width: Int): BigInt = {
+    gotoShiftDR()
+    val tdo = jtagDriver.doScanChain(boolsFrom(value, width), flipTms = true)
+    exitShift(flipTms = true)
+    bitsToBigInt(tdo)
+  }
+
+  /*
+   * SystemDebugger mapping:
+   * - IR=2: write remote.cmd bitstream
+   * - IR=3: read remote.rsp (valid/error/data)
+   * - DR cmd format (75b):
+   *   bit[7:0]   = header (0 => mem.cmd)
+   *   bit[39:8]  = address (32b)
+   *   bit[71:40] = data (32b)
+   *   bit[72]    = wr (1=write,0=read)
+   *   bit[74:73] = size (log2(byte count))
+   * - DR rsp format (34b):
+   *   bit[0]     = valid
+   *   bit[1]     = error
+   *   bit[33:2]  = data
+   */
+  case class JtagMemRsp(valid: Boolean, error: Boolean, data: BigInt)
+
+  private def sendCmd(cmd: BigInt): Unit = {
+    shiftIR(ir = 2, width = 4)
+    shiftDR(cmd, 75)
+  }
+
+  private def readRsp(): JtagMemRsp = {
+    shiftIR(ir = 3, width = 4)
+    val rspBits = shiftDR(0, 34)
+
+    val valid = (rspBits & 1) == 1
+    val error = ((rspBits >> 1) & 1) == 1
+    val dataOut = rspBits >> 2
+
+    JtagMemRsp(valid, error, dataOut)
+  }
+
+  def memAccess(
+                 addr: BigInt,
+                 data: BigInt = 0,
+                 sizeBytes: Int = 4,
+                 write: Boolean = false,
+                 retryLimit: Int = 100
+               ): JtagMemRsp = {
+    val sizeLog2 = sizeBytes match {
+      case 1 => 0
+      case 2 => 1
+      case 4 => 2
+      case _ => 2
+    }
+
+    val cmd = (addr << 8) |
+      (data << 40) |
+      (BigInt(if (write) 1 else 0) << 72) |
+      (BigInt(sizeLog2) << 73)
+
+    sendCmd(cmd)
+
+    if(!write) {
+      var rsp = readRsp()
+      var attempts = 0
+      while (!rsp.valid && attempts < retryLimit) {
+        rsp = readRsp()
+        attempts += 1
+      }
+      rsp
+    } else {
+      null
+    }
+  }
+
+  def readMem(addr: BigInt, sizeBytes: Int = 4): BigInt = {
+    val rsp = memAccess(addr, data = 0, sizeBytes = sizeBytes, write = false)
+    require(rsp.valid, "JTAG rsp not ready (timeout)")
+    require(!rsp.error, "JTAG rsp error")
+    rsp.data
+  }
+
+  def writeMem(addr: BigInt, data: BigInt, sizeBytes: Int = 4): Unit = {
+    memAccess(addr, data = data, sizeBytes = sizeBytes, write = true)
+  }
+}

@@ -1,14 +1,10 @@
 package yavg
 
 import spinal.core._
+import spinal.core.IntBuilder
 import spinal.lib.bus.misc.SizeMapping
 import spinal.lib.misc.pipeline.Payload
 import yavg.rtl.core.YavgCore
-case class YavgSocketParam(
-                          coreParam: YavgCoreParam = YavgCoreParam(),
-                          coreNum: Int = 1,
-                          sharedMemMap: SizeMapping = SizeMapping(0x80000000L ,1024*1024),
-                          )
 
 case class YavgCoreParam(
                         pcWidth:Int = 32,
@@ -32,3 +28,17 @@ case class YavgCoreParam(
   val uuid = Payload(UInt(uuidWidth bits))
   val instr = Payload(Bits(instrWidth bits))
 }
+
+case class YavgSocketParam(
+                            coreParam: YavgCoreParam = YavgCoreParam(),
+                            coreNum: Int = 1,
+                            sharedMemMap: SizeMapping = SizeMapping(0x80000000L ,1024 KiB),
+                          )
+
+case class YavgTopParam(
+                         socketParam: YavgSocketParam = YavgSocketParam(),
+                         globalMemMap: SizeMapping = SizeMapping(0x9000_0000L ,1024 KiB),
+                         localMemMap: SizeMapping = SizeMapping(0x8800_0000L ,8 KiB),
+                         romMemMap: SizeMapping = SizeMapping(0x0000_0000L ,32 KiB),
+                         sysCtrlMap: SizeMapping = SizeMapping(0x1_0000_0000L - (32 KiB) ,32 KiB),
+                       )
