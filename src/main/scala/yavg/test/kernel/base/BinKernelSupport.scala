@@ -1,9 +1,6 @@
-package yavg.test.singlekernel
+package yavg.test.kernel.base
 
-import yavg.isa.Instruction
-import yavg.rtl.core.execute.ExecutePlugin
-
-trait BinTestbench extends SingleKernelTestbench {
+trait BinKernelSupport extends KernelTestbench {
   def withBinFile(binFile: String, addr:Long) = {
     val bin = new java.io.FileInputStream(binFile)
     val binData = new Array[Byte](bin.available())

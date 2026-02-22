@@ -16,6 +16,9 @@ class SystemDebuggerDriver(jtagDriver: JtagDriver) {
     jtagDriver.doTmsSeq(Seq.fill(5)(true))
     // 1 TMS=0 to enter Run-Test/Idle
     jtagDriver.doTmsSeq(Seq.fill(10)(false))
+
+    // TODO: to avoid random jtag state when boot (which may toggle random mem access)
+    writeMem(0, 0, sizeBytes = 4)
   }
 
   def gotoShiftIR(): Unit = {

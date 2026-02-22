@@ -1,14 +1,12 @@
-package yavg.test.singlekernel
+package yavg.test.kernel.base
 
 import org.scalacheck.Gen
-import scribe.Level
-import scribe.file.FileWriter
 import yavg.YavgCoreParam
+import yavg.isa.Instruction
 import yavg.isa.Yavg._
-import yavg.isa.{Instruction, YavgCoreContext}
 import yavg.test.lib.InstrRandomizer
 
-trait SingleInstrTestbench extends SingleKernelTestbench {
+trait SingleInstrKernelSupport extends KernelTestbench {
 
   val supportedInstrs: scala.collection.Seq[Instruction]
   val cp: YavgCoreParam
@@ -164,7 +162,7 @@ trait SingleInstrTestbench extends SingleKernelTestbench {
     val testInstrs = this.supportedInstrs.filter(instr => instrTypes.contains(instr.getClass))
     for(instr <- testInstrs){
       val testSeq = genTestInstrs(instr, cp)
-      this.withInstrs(testSeq, TMC().RS1(0) )
+      this.withInstrs(testSeq, default = TMC().RS1(0))
       if(testSeq.nonEmpty){
         scribe.info(s"test instr: ${instr}")
         scribe.info(s"test seq: ${testSeq}")

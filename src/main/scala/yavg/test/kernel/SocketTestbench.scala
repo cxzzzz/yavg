@@ -1,22 +1,21 @@
-package yavg.test.singlekernel.socket
+package yavg.test.kernel
 
 import scribe.AnyLogging
 import spinal.core.fiber.Fiber
 import spinal.core.sim._
 import yavg.YavgCoreParam
 import yavg.ctx.mem.MemPlugin
+import yavg.emu.CoreEmulator
 import yavg.rtl.YavgSocket
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.emu.CoreEmulator
-import yavg.test.singlekernel.{BinTestbench, DirectInstrTestbench, SingleInstrTestbench, SingleKernelTestbench}
-import yavg.test.singlekernel.core.SimLoggerModifier
+import yavg.test.kernel.base.{BinKernelSupport, DirectInstrKernelSupport, KernelTestbench, SingleInstrKernelSupport}
 import yavg.trace.{HardTrace, Trace, TraceEvent}
 
 import java.util.concurrent.LinkedBlockingQueue
 
-abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SingleKernelTestbench {
+abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends KernelTestbench {
   val cp = emu.ctx.host[YavgCoreParam]
   val emuMem = emu.ctx.host[MemPlugin]
 
@@ -146,6 +145,6 @@ abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends 
   }
 }
 
-class SocketSingleTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SocketTestbench(hwGen, emu) with SingleInstrTestbench
-class SocketBinTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SocketTestbench(hwGen, emu) with BinTestbench
-class SocketDirectInstrTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SocketTestbench(hwGen, emu) with DirectInstrTestbench
+class SocketSingleKernelTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SocketTestbench(hwGen, emu) with SingleInstrKernelSupport
+class SocketBinKernelTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SocketTestbench(hwGen, emu) with BinKernelSupport
+class SocketDirectInstrKernelTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SocketTestbench(hwGen, emu) with DirectInstrKernelSupport

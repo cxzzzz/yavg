@@ -1,4 +1,4 @@
-package yavg.test.singlekernel.core
+package yavg.test.kernel
 
 import scribe._
 import scribe.message.LoggableMessage
@@ -8,16 +8,14 @@ import spinal.core.fiber.Fiber
 import spinal.core.sim._
 import spinal.sim.SimManagerContext
 import yavg.ctx.mem.MemPlugin
-import yavg.isa.Yavg._
-import yavg.isa.{Instruction, YavgCoreContext}
+import yavg.emu.CoreEmulator
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.execute.loadstore.LoadStoreService
 import yavg.rtl.core.fetch.FetchService
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.emu.CoreEmulator
-import yavg.test.singlekernel.{BinTestbench, SingleInstrTestbench, SingleKernelTestbench}
+import yavg.test.kernel.base.{BinKernelSupport, KernelTestbench, SingleInstrKernelSupport}
 import yavg.trace.{HardTrace, Trace, TraceEvent}
 import yavg.{YavgCoreParam, ctx}
 
@@ -40,7 +38,7 @@ object SimLoggerModifier extends LogModifier {
 }
 
 
-abstract class CoreBasicTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends SingleKernelTestbench {
+abstract class CoreBasicTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends KernelTestbench {
   val cp = emu.ctx.host[YavgCoreParam]
   val emuMem = emu.ctx.host[MemPlugin]
 
@@ -249,6 +247,6 @@ abstract class CoreBasicTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends
 }
 
 
-class CoreBinTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends CoreBasicTestbench(hwGen, emu) with BinTestbench
+class CoreBinKernelTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends CoreBasicTestbench(hwGen, emu) with BinKernelSupport
 
-class CoreSingleInstrTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends CoreBasicTestbench(hwGen, emu) with SingleInstrTestbench
+class CoreSingleInstrKernelTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends CoreBasicTestbench(hwGen, emu) with SingleInstrKernelSupport

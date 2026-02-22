@@ -1,12 +1,9 @@
-package yavg.test.singlekernel
+package yavg.test.kernel.base
 
-import org.scalacheck.Gen
 import yavg.YavgCoreParam
 import yavg.isa.Instruction
-import yavg.isa.Yavg._
-import yavg.test.lib.InstrRandomizer
 
-trait DirectInstrTestbench extends SingleInstrTestbench {
+trait DirectInstrKernelSupport extends SingleInstrKernelSupport {
 
   val supportedInstrs: scala.collection.Seq[Instruction]
   val cp: YavgCoreParam
@@ -15,8 +12,11 @@ trait DirectInstrTestbench extends SingleInstrTestbench {
   def run(timeout:Long, instrs: Map[Long, Seq[Instruction]], default:Instruction) = {
     this.withInstrs(instrs, default)
     scribe.info(s"test seq: ${instrs}")
+    println(s"test seq: ${instrs.head._2.zipWithIndex.map{case (k, v) => s"$v*4: $k"}}")
     doSim(timeout, name = "DirectInstrTestbench")
   }
+
+  override def run(timeout: Long, instrs: collection.Seq[Instruction]): Unit = ???
 }
 
 

@@ -1,8 +1,8 @@
-package yavg.test.singlekernel
+package yavg.test.kernel.base
 
 import yavg.isa.Instruction
 
-trait SingleKernelTestbench {
+trait KernelTestbench {
   protected var startupPC = 0L
   def withStartupPC(pc:Long):this.type = {
     this.startupPC = pc
