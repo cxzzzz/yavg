@@ -11,7 +11,7 @@ import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.loadstore.{CoalescedLoadStorePlugin, LoadStoreService}
 import yavg.rtl.core.issue.scoreboard.EntryBasedWarpScoreboardPlugin
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
-import yavg.sim.CoreSimulator
+import yavg.emu.CoreEmulator
 import yavg.test.singlekernel.core.CoreBinTestbench
 
 class SocketCases extends AnyFlatSpec with Matchers {
@@ -21,9 +21,9 @@ class SocketCases extends AnyFlatSpec with Matchers {
   ) in {
     val sp = new YavgSocketParam()
     def hw = new YavgSocket(sp, YavgCore.default)
-    def sim = new CoreSimulator(new YavgCoreContext(sp.coreParam))
+    def emu = new CoreEmulator(new YavgCoreContext(sp.coreParam))
 
-    new SocketSingleTestbench(hw, sim).run(10_000_000)
+    new SocketSingleTestbench(hw, emu).run(10_000_000)
   }
 
   "default config sharedMem rw" should "sim pass" taggedAs(
@@ -31,12 +31,12 @@ class SocketCases extends AnyFlatSpec with Matchers {
   ) in {
     val sp = new YavgSocketParam()
     def hw = new YavgSocket(sp, YavgCore.default)
-    def sim = new CoreSimulator(new YavgCoreContext(sp.coreParam))
+    def emu = new CoreEmulator(new YavgCoreContext(sp.coreParam))
 
     val smBase = sp.sharedMemMap.base
     val smSize = sp.sharedMemMap.size
 
-    val tb = new SocketDirectInstrTestbench(hw, sim)
+    val tb = new SocketDirectInstrTestbench(hw, emu)
 
     val addr = smBase + (16+12)
 
@@ -65,9 +65,9 @@ class SocketCases extends AnyFlatSpec with Matchers {
   ) in {
     val sp = new YavgSocketParam()
     def hw = new YavgSocket(sp, YavgCore.default)
-    def sim = new CoreSimulator(new YavgCoreContext(sp.coreParam))
+    def emu = new CoreEmulator(new YavgCoreContext(sp.coreParam))
 
-    new SocketBinTestbench(hw, sim).withBinFile(
+    new SocketBinTestbench(hw, emu).withBinFile(
       "src/test/c/kernel/transpose/build/transpose.bin", 0
     ).run(10_000_000)
   }

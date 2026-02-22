@@ -16,7 +16,7 @@ import yavg.rtl.core.execute.loadstore.LoadStoreService
 import yavg.rtl.core.fetch.FetchService
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.sim.CoreSimulator
+import yavg.emu.CoreEmulator
 import yavg.test.singlekernel.{BinTestbench, SingleInstrTestbench, SingleKernelTestbench}
 import yavg.trace.{HardTrace, Trace, TraceEvent}
 import yavg.{YavgCoreParam, ctx}
@@ -40,9 +40,9 @@ object SimLoggerModifier extends LogModifier {
 }
 
 
-abstract class CoreBasicTestbench(hwGen: => YavgCore, sim:CoreSimulator) extends SingleKernelTestbench {
-  val cp = sim.ctx.host[YavgCoreParam]
-  val simMem = sim.ctx.host[MemPlugin]
+abstract class CoreBasicTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends SingleKernelTestbench {
+  val cp = emu.ctx.host[YavgCoreParam]
+  val emuMem = emu.ctx.host[MemPlugin]
 
   val hwMem = new MemPlugin()
 
@@ -63,13 +63,13 @@ abstract class CoreBasicTestbench(hwGen: => YavgCore, sim:CoreSimulator) extends
       //golden.ctx.schedule.setupCheck(core.host[ScheduleService])
       //golden.ctx.regfile.setupCheck(core.host[RegfileService])
       dut => {
-        sim.reset()
+        emu.reset()
 
-        simMem.addSupportedInstrs(supportedInstrs)
-        if(defaultInstr.nonEmpty) simMem.setDefaultInstr(defaultInstr.get)
-        instrs.foreach(instr => simMem.writeInstrs(instr._1, instr._2))
-        initData.foreach{case (addr, data) => simMem.write(addr, data)}
-        sim.run(startupPC)
+        emuMem.addSupportedInstrs(supportedInstrs)
+        if(defaultInstr.nonEmpty) emuMem.setDefaultInstr(defaultInstr.get)
+        instrs.foreach(instr => emuMem.writeInstrs(instr._1, instr._2))
+        initData.foreach{case (addr, data) => emuMem.write(addr, data)}
+        emu.run(startupPC)
 
         scribe.Logger.root.withModifier(SimLoggerModifier).replace()
         hwMem.reset()
@@ -183,7 +183,7 @@ abstract class CoreBasicTestbench(hwGen: => YavgCore, sim:CoreSimulator) extends
         onSimEnd {
 
           val checkTrace = {
-            val simTraces = sim.ctx.host.list[Trace[_ <: TraceEvent]]
+          val simTraces = emu.ctx.host.list[Trace[_ <: TraceEvent]]
             //println(simTraces(0).events)
             val hwTraces = dut.host.list[HardTrace[_ <: TraceEvent]]
             for((simTrace, hwTrace) <- simTraces zip hwTraces){
@@ -196,7 +196,7 @@ abstract class CoreBasicTestbench(hwGen: => YavgCore, sim:CoreSimulator) extends
 
           val checkRegfile = {
             val hwRegfileValue = dut.host[RegfileService].getRegfileValue
-            val simRegfile = sim.ctx.host[ctx.core.RegFilePlugin]
+            val simRegfile = emu.ctx.host[ctx.core.RegFilePlugin]
             for (warpId <- 0 until cp.warpNum) {
               for (threadId <- 0 until cp.threadNumPerWarp) {
                 for (addr <- 0 until cp.gpRegisterNum) {
@@ -213,7 +213,7 @@ abstract class CoreBasicTestbench(hwGen: => YavgCore, sim:CoreSimulator) extends
           }
           val checkSchedule = {
             val hwWarpStatusIf = dut.host[ScheduleService].getWarpStatusIf
-            val simSchedule = sim.ctx.host[ctx.core.SchedulePlugin]
+          val simSchedule = emu.ctx.host[ctx.core.SchedulePlugin]
 
             val hwActiveWarps = hwWarpStatusIf.activeWarps.toBigInt
             val hwWarpPCs = hwWarpStatusIf.warpPCs.map(_.toBigInt)
@@ -249,7 +249,6 @@ abstract class CoreBasicTestbench(hwGen: => YavgCore, sim:CoreSimulator) extends
 }
 
 
-class CoreBinTestbench(hwGen: =>YavgCore, sim: CoreSimulator ) extends CoreBasicTestbench(hwGen, sim) with BinTestbench
+class CoreBinTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends CoreBasicTestbench(hwGen, emu) with BinTestbench
 
-class CoreSingleInstrTestbench(hwGen: =>YavgCore, sim: CoreSimulator) extends CoreBasicTestbench(hwGen, sim) with SingleInstrTestbench
-
+class CoreSingleInstrTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends CoreBasicTestbench(hwGen, emu) with SingleInstrTestbench

@@ -9,7 +9,7 @@ import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.loadstore.{CoalescedLoadStorePlugin, LoadStoreService}
 import yavg.rtl.core.issue.scoreboard.EntryBasedWarpScoreboardPlugin
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
-import yavg.sim.CoreSimulator
+import yavg.emu.CoreEmulator
 import yavg.test.singlekernel.core.{CoreBinTestbench, CoreSingleInstrTestbench}
 
 class CoreCases extends AnyFlatSpec with Matchers {
@@ -19,9 +19,9 @@ class CoreCases extends AnyFlatSpec with Matchers {
   ) in {
     val cp = YavgCoreParam()
     def hw = YavgCore.default(cp)
-    def sim = new CoreSimulator(new YavgCoreContext(cp))
+    def emu = new CoreEmulator(new YavgCoreContext(cp))
 
-    new CoreSingleInstrTestbench(hw, sim).run(10_000_000)
+    new CoreSingleInstrTestbench(hw, emu).run(10_000_000)
   }
 
   "default config transpose kernel" should "sim pass" taggedAs(
@@ -29,9 +29,9 @@ class CoreCases extends AnyFlatSpec with Matchers {
     ) in {
     val cp = YavgCoreParam()
     def hw = YavgCore.default(cp)
-    def sim = new CoreSimulator(new YavgCoreContext(cp))
+    def emu = new CoreEmulator(new YavgCoreContext(cp))
 
-    new CoreBinTestbench(hw, sim).withBinFile(
+    new CoreBinTestbench(hw, emu).withBinFile(
       "src/test/c/kernel/transpose/build/transpose.bin", 0
     ).run(10_000_000)
   }
@@ -42,9 +42,9 @@ class CoreCases extends AnyFlatSpec with Matchers {
   ) in {
     val cp = YavgCoreParam()
     def hw = YavgCore.default(cp).replacePlugin[IssueService](new IssuePlugin(cp, new EntryBasedWarpScoreboardPlugin(cp, 8)))
-    def sim = new CoreSimulator(new YavgCoreContext(cp))
+    def emu = new CoreEmulator(new YavgCoreContext(cp))
 
-    new CoreSingleInstrTestbench(hw, sim).run(10_000_000)
+    new CoreSingleInstrTestbench(hw, emu).run(10_000_000)
   }
 
   "coalesced loadstore(dwidth = xlen)" should "sim pass" taggedAs(
@@ -52,8 +52,8 @@ class CoreCases extends AnyFlatSpec with Matchers {
   ) in {
     val cp = YavgCoreParam().copy(dCacheDataWidth = YavgCoreParam().xlen)
     def hw = YavgCore.default(cp).replacePlugin[LoadStoreService](new CoalescedLoadStorePlugin(cp, 8))
-    def sim = new CoreSimulator(new YavgCoreContext(cp))
-    new CoreSingleInstrTestbench(hw, sim).run(10_000_000)
+    def emu = new CoreEmulator(new YavgCoreContext(cp))
+    new CoreSingleInstrTestbench(hw, emu).run(10_000_000)
   }
 
   "coalesced loadstore(dwidth = xlen*2)" should "sim pass" taggedAs(
@@ -61,8 +61,8 @@ class CoreCases extends AnyFlatSpec with Matchers {
     ) in {
     val cp = YavgCoreParam().copy(dCacheDataWidth = YavgCoreParam().xlen*2)
     def hw = YavgCore.default(cp).replacePlugin[LoadStoreService](new CoalescedLoadStorePlugin(cp, 8))
-    def sim = new CoreSimulator(new YavgCoreContext(cp))
-    new CoreSingleInstrTestbench(hw, sim).run(10_000_000)
+    def emu = new CoreEmulator(new YavgCoreContext(cp))
+    new CoreSingleInstrTestbench(hw, emu).run(10_000_000)
   }
 
 }

@@ -9,16 +9,16 @@ import yavg.rtl.YavgSocket
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.sim.CoreSimulator
+import yavg.emu.CoreEmulator
 import yavg.test.singlekernel.{BinTestbench, DirectInstrTestbench, SingleInstrTestbench, SingleKernelTestbench}
 import yavg.test.singlekernel.core.SimLoggerModifier
 import yavg.trace.{HardTrace, Trace, TraceEvent}
 
 import java.util.concurrent.LinkedBlockingQueue
 
-abstract class SocketTestbench(hwGen: => YavgSocket, sim:CoreSimulator) extends SingleKernelTestbench {
-  val cp = sim.ctx.host[YavgCoreParam]
-  val simMem = sim.ctx.host[MemPlugin]
+abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SingleKernelTestbench {
+  val cp = emu.ctx.host[YavgCoreParam]
+  val emuMem = emu.ctx.host[MemPlugin]
 
   val hwMem = new MemPlugin()
   val compiledHw = SpinalSimConfig().withVcdWave.compile{
@@ -40,13 +40,13 @@ abstract class SocketTestbench(hwGen: => YavgSocket, sim:CoreSimulator) extends 
       //golden.ctx.schedule.setupCheck(core.host[ScheduleService])
       //golden.ctx.regfile.setupCheck(core.host[RegfileService])
       dut => {
-        sim.reset()
+        emu.reset()
 
-        simMem.addSupportedInstrs(supportedInstrs)
-        if(defaultInstr.nonEmpty) simMem.setDefaultInstr(defaultInstr.get)
-        instrs.foreach(instr => simMem.writeInstrs(instr._1, instr._2))
-        initData.foreach{case (addr, data) => simMem.write(addr, data)}
-        sim.run(startupPC)
+        emuMem.addSupportedInstrs(supportedInstrs)
+        if(defaultInstr.nonEmpty) emuMem.setDefaultInstr(defaultInstr.get)
+        instrs.foreach(instr => emuMem.writeInstrs(instr._1, instr._2))
+        initData.foreach{case (addr, data) => emuMem.write(addr, data)}
+        emu.run(startupPC)
 
         scribe.Logger.root.withModifier(SimLoggerModifier).replace()
         hwMem.reset()
@@ -127,7 +127,7 @@ abstract class SocketTestbench(hwGen: => YavgSocket, sim:CoreSimulator) extends 
             simFailure(s"timeout after ${timeout}")
 
           val checkTrace = {
-            val simTraces = sim.ctx.host.list[Trace[_ <: TraceEvent]]
+            val simTraces = emu.ctx.host.list[Trace[_ <: TraceEvent]]
             val hwTraces = dut.cores.map(_.host.list[HardTrace[_ <: TraceEvent]]).flatten
             for((simTrace, hwTrace) <- simTraces zip hwTraces){
               val diffs = TraceEvent.diffWithTolerance(simTrace.events.toSeq, hwTrace.events.toSeq,8)
@@ -146,6 +146,6 @@ abstract class SocketTestbench(hwGen: => YavgSocket, sim:CoreSimulator) extends 
   }
 }
 
-class SocketSingleTestbench(hwGen: => YavgSocket, sim:CoreSimulator) extends SocketTestbench(hwGen, sim) with SingleInstrTestbench
-class SocketBinTestbench(hwGen: => YavgSocket, sim:CoreSimulator) extends SocketTestbench(hwGen, sim) with BinTestbench
-class SocketDirectInstrTestbench(hwGen: => YavgSocket, sim:CoreSimulator) extends SocketTestbench(hwGen, sim) with DirectInstrTestbench
+class SocketSingleTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SocketTestbench(hwGen, emu) with SingleInstrTestbench
+class SocketBinTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SocketTestbench(hwGen, emu) with BinTestbench
+class SocketDirectInstrTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends SocketTestbench(hwGen, emu) with DirectInstrTestbench

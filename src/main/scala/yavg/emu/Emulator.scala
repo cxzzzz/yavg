@@ -1,4 +1,4 @@
-package yavg.sim
+package yavg.emu
 
 import yavg.YavgCoreParam
 import yavg.isa.{Instruction, InstructionModel, Yavg}
@@ -13,7 +13,7 @@ import yavg.ctx.mem.MemPlugin
 
 import java.util.concurrent.Executors
 
-private[sim] class WarpSimulator(val warpId:Int, val ctx: Context) {
+private[emu] class WarpEmulator(val warpId:Int, val ctx: Context) {
   val sch = ctx.host[SchedulePlugin]
   val mem = ctx.host[MemPlugin]
 
@@ -23,7 +23,6 @@ private[sim] class WarpSimulator(val warpId:Int, val ctx: Context) {
 
     scribe.debug(s"warp $warpId @0x${pc.toHexString}: ${instr}")
 
-    //println(s"warp $warpId @0x${pc.toHexString}: ${instr}")
     instr.sim(warpId)(ctx)
     sch.tick(warpId)
   }
@@ -41,10 +40,10 @@ private[sim] class WarpSimulator(val warpId:Int, val ctx: Context) {
   }
 }
 
-class CoreSimulator(val ctx: Context) {
+class CoreEmulator(val ctx: Context) {
   val cp = ctx.host[YavgCoreParam]
   val warps = for (warpId <- 0 until cp.warpNum) yield {
-    new WarpSimulator(warpId, ctx)
+    new WarpEmulator(warpId, ctx)
   }
   println(warps)
 
