@@ -38,7 +38,9 @@ case class YavgSocketParam(
 case class YavgTopParam(
                          socketParam: YavgSocketParam = YavgSocketParam(),
                          globalMemMap: SizeMapping = SizeMapping(0x9000_0000L ,1024 KiB),
-                         localMemMap: SizeMapping = SizeMapping(0x8800_0000L ,8 KiB),
+                         localMemMap: SizeMapping = SizeMapping(0x8800_0000L ,1024 KiB),
                          romMemMap: SizeMapping = SizeMapping(0x0000_0000L ,32 KiB),
-                         sysCtrlMap: SizeMapping = SizeMapping(0x1_0000_0000L - (32 KiB) ,32 KiB),
+                         sysCtrlMap: SizeMapping = SizeMapping(0x1_0000_0000L - (1 KiB) ,1 KiB),
+                         uartMap: SizeMapping = SizeMapping(0xffff_0000L , 32 Bytes),
+                         defaultFreq: HertzNumber = 20 MHz
                        )

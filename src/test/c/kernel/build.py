@@ -20,7 +20,7 @@ def Init(env):
     env['LLVM_NM'] = os.path.join(env['TOOLCHAIN_PATH'], 'llvm-nm')
     env['LLVM_SIZE'] = os.path.join(env['TOOLCHAIN_PATH'], 'llvm-size')
 
-    env['CLANG_LIB_PATH'] = os.environ.get('CLANG_LIB_PATH', os.path.join(env['TOOLCHAIN_PATH'], os.path.join(env['TOOLCHAIN_PATH'], 'lib')))
+    env['CLANG_LIB_PATH'] = os.environ.get('CLANG_LIB_PATH', os.path.join(os.path.dirname(env['TOOLCHAIN_PATH']), 'lib'))
 
     env['TRIPLE'] = 'riscv32-none-elf'
     env['MARCH'] = 'rv32ima'

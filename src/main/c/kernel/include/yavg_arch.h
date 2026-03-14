@@ -7,3 +7,5 @@
 #define CSR_THREADID_IN_WARP 0xCC0
 #define CSR_WARPID 0xCC1
 #define CSR_THREADID 0xF14
+
+#define UART_BASE_ADDR 0xffff0000

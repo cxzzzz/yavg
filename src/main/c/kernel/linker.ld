@@ -1,9 +1,9 @@
 /* 内存布局（需根据硬件手册调整） */
 MEMORY {
     ROM (rx) : ORIGIN = 0x00000000, LENGTH = 32K   /* Flash 起始地址 */
-    SHARED_MEM (rwx) : ORIGIN = 0x80000000, LENGTH = 1024K   /* 共享内存区域 */
-    LOCAL_MEM (rwx) : ORIGIN = 0x88000000, LENGTH = 8K   /* 本地内存区域 */
-    RAM (rwx) : ORIGIN = 0x90000000, LENGTH = 1024K   /* RAM 起始地址 */
+    SHARED_MEM (rwx) : ORIGIN = 0x80000000, LENGTH = 1024K /* 共享内存区域 */
+    LOCAL_MEM (rwx) : ORIGIN = 0x88000000, LENGTH = 1024K   /* 本地内存区域 */
+    RAM (rwx) : ORIGIN = 0x90000000, LENGTH = 1024K /* RAM 起始地址 */
 }
 
 ENTRY(_start)  /* 入口点为 _start */

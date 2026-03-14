@@ -60,7 +60,7 @@ class YavgSocket(sp: YavgSocketParam, coreGen: (YavgCoreParam) => YavgCore) exte
     coreMemIf.rsp <-< instrMemBuses(cidx).rsp
   }
 
-  // data bus router
+  // data bus decoder
   for( cidx <- 0 until sp.coreNum){
     for( bidx <- 0 until dataBusNum){
       val dataBusDecoder = new CoreMemBusDecoder(

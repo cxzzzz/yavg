@@ -61,12 +61,7 @@ _init_bss_1:
     bltu a0, a1, _init_bss_1
 _init_bss_2:
 
-    la t0, blockDim  // 
-    lw s3, 0(t0) // blockDim.x
-    lw s4, 4(t0) // blockDim.y
-    lw s5, 8(t0) // blockDim.z
-    mul s3, s3, s4 // blockDim.x * blockDim.y
-    mul s3, s3, s5 // blockDim.x * blockDim.y * blockDim.z
+    call calc_blockdim_total
 
     addi s2, s3, THREAD_NUM_PER_WARP - 1
     srl s2, s2, LOG2_THREAD_NUM_PER_WARP  // div_ceil(blockDim , THREAD_NUM_PER_WARP)
@@ -80,12 +75,7 @@ _warp_start:
     csrr s0, CSR_WARPID
 
     // 启动新的warp以后，重新加载blockDim(第一次加载只加载到了warp 0)
-    la t0, blockDim  // 
-    lw s3, 0(t0) // blockDim.x
-    lw s4, 4(t0) // blockDim.y
-    lw s5, 8(t0) // blockDim.z
-    mul s3, s3, s4 // blockDim.x * blockDim.y
-    mul s3, s3, s5 // blockDim.x * blockDim.y * blockDim.z
+    call calc_blockdim_total
 
     addi s2, s3, THREAD_NUM_PER_WARP - 1
     srl s2, s2, LOG2_THREAD_NUM_PER_WARP  // div_ceil(blockDim , THREAD_NUM_PER_WARP)
@@ -108,6 +98,8 @@ _init_thread_end:
     /* 1. 初始化栈指针（RV32 使用 32 位地址） */
     csrr s1, CSR_THREADID_IN_WARP 
     csrr s2, CSR_THREADID
+    // 启动新thread以后，重新加载blockDim(前几次只加载到每个warp的第一个thread)
+    call calc_blockdim_total
     addi t0, s3, -1
     sub t0, t0, s2
     la t1, __per_thread_stack_size_log2
@@ -151,3 +143,12 @@ _copy_local_2:
 
     /* 9. 主程序返回后死循环 */
     j .
+
+calc_blockdim_total:
+    la t0, blockDim  // 
+    lw s3, 0(t0) // blockDim.x
+    lw s4, 4(t0) // blockDim.y
+    lw s5, 8(t0) // blockDim.z
+    mul s3, s3, s4 // blockDim.x * blockDim.y
+    mul s3, s3, s5 // blockDim.x * blockDim.y * blockDim.z
+    ret

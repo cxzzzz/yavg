@@ -2,6 +2,7 @@ package yavg.ctx.mem
 
 import scribe.AnyLogging
 import spinal.core.assert
+import spinal.lib.bus.misc.SizeMapping
 import yavg.ctx.StatefulContextPlugin
 import yavg.isa.Instruction
 
@@ -82,4 +83,65 @@ class MemPlugin extends StatefulContextPlugin {
   def setDefaultInstr(instr: Instruction): Unit = {
     defaultInstr = Some(instr)
   }
+}
+
+class MemWithPeripheralPlugin(peripherals: Seq[Peripheral]) extends MemPlugin{
+  override def reset(): Unit = {
+    super.reset()
+    peripherals.foreach(_.reset())
+  }
+
+  override def read(addr: Long, byte: Int, checkAlign: Boolean = true): BigInt = {
+    if(peripherals.exists(_.hit(addr))) {
+      assert(peripherals.count(_.hit(addr)) == 1, s"multiple peripherals hit addr 0x${addr.toHexString}")
+      peripherals.find(_.hit(addr)).get.read(addr, byte, checkAlign)
+    } else {
+      super.read(addr, byte, checkAlign)
+    }
+  }
+
+  override def write(addr: Long, byte: Int, data: BigInt, strb: BigInt = -1, checkAlign: Boolean = true): Unit = {
+    if(peripherals.exists(_.hit(addr))) {
+      assert(peripherals.count(_.hit(addr)) == 1, s"multiple peripherals hit addr 0x${addr.toHexString}")
+      peripherals.find(_.hit(addr)).get.write(addr, byte, data, strb, checkAlign)
+    } else {
+      super.write(addr, byte, data, strb, checkAlign)
+    }
+  }
+
+  override def writeInstr(addr: Long, instr: Instruction): Unit = {
+    assert(!peripherals.exists(_.hit(addr)), s"peripheral hit addr 0x${addr.toHexString} when writing instruction")
+    super.writeInstr(addr, instr)
+  }
+
+  override def readInstr(addr: Long): Instruction = {
+    assert(!peripherals.exists(_.hit(addr)), s"peripheral hit addr 0x${addr.toHexString} when reading instruction")
+    super.readInstr(addr)
+  }
+}
+
+abstract class Peripheral(sizeMapping: SizeMapping) {
+  def hit(addr: Long): Boolean = sizeMapping.hit(addr)
+  def read(addr: Long, byte: Int, checkAlign: Boolean = true): BigInt
+  def write(addr: Long, byte: Int, data: BigInt, strb: BigInt = -1, checkAlign: Boolean = true): Unit
+  def reset(): Unit
+}
+
+class Uart(sizeMapping: SizeMapping) extends Peripheral(sizeMapping) {
+  override def read(addr: Long, byte: Int, checkAlign: Boolean = true): BigInt = {
+    assert(byte == 4)
+    assert(addr % 4 == 0)
+    (addr - sizeMapping.base).toInt match {
+      case 4 => 1 // uart write fifo available
+    }
+  }
+  override def write(addr: Long, byte: Int, data: BigInt, strb: BigInt = -1, checkAlign: Boolean = true): Unit = {
+    assert(byte == 4)
+    assert(strb == 0xf || strb == -1)
+    assert(addr % 4 == 0)
+    (addr - sizeMapping.base).toInt match {
+      case 0 => print((data & 0xff).toChar) // write data to uart
+    }
+  }
+  override def reset(): Unit = {}
 }

@@ -63,3 +63,6 @@ class CoreEmulator(val ctx: Context) {
     threadPool.shutdown()
   }
 }
+
+class TopEmulator(ctx: Context) extends CoreEmulator(ctx)
+

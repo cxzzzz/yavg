@@ -4,9 +4,9 @@ import org.scalatest.Tag
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import yavg.{YavgSocketParam, YavgTopParam}
-import yavg.emu.CoreEmulator
+import yavg.emu.{CoreEmulator, TopEmulator}
 import yavg.isa.Yavg._
-import yavg.isa.{Instruction, YavgCoreContext}
+import yavg.isa.{Instruction, YavgCoreContext, YavgTopContext}
 import yavg.rtl.{YavgSocket, YavgTop}
 import yavg.rtl.core.YavgCore
 import yavg.test.kernel.{TopBinKernelTestbench, TopDirectInstrKernelTestbench, TopSingleKernelTestbench}
@@ -18,7 +18,7 @@ class TopCases extends AnyFlatSpec with Matchers {
   ) in {
     val tp = new YavgTopParam()
     def hw = new YavgTop(tp, YavgCore.default)
-    def emu = new CoreEmulator(new YavgCoreContext(tp.socketParam.coreParam))
+    def emu = new TopEmulator(new YavgTopContext(tp))
 
     val tb = new TopSingleKernelTestbench(hw, emu)
     //TODO: not support branch/jump/load/store instr(which may cause random mem access)
@@ -34,7 +34,7 @@ class TopCases extends AnyFlatSpec with Matchers {
   ) in {
     val tp = new YavgTopParam()
     def hw = new YavgTop(tp, YavgCore.default)
-    def emu = new CoreEmulator(new YavgCoreContext(tp.socketParam.coreParam))
+    def emu = new TopEmulator(new YavgTopContext(tp))
 
     val tb = new TopDirectInstrKernelTestbench(hw, emu)
 
@@ -43,6 +43,9 @@ class TopCases extends AnyFlatSpec with Matchers {
 
     val lmBase = tp.localMemMap.base
     val lmSize = tp.localMemMap.size
+
+    val smBase = tp.socketParam.sharedMemMap.base
+    val smSize = tp.socketParam.sharedMemMap.size
 
     def accessMemSeq(addr:Long, data:Long):Seq[Instruction] = {
       val addrOffset = (addr >> 11) & 0x1
@@ -66,6 +69,8 @@ class TopCases extends AnyFlatSpec with Matchers {
               ++ accessMemSeq((gmBase + gmSize - 4).toLong, 0xfacefeedL)
               ++ accessMemSeq(lmBase.toLong, 0x12345678L)
               ++ accessMemSeq((lmBase + lmSize - 4).toLong, 0x87654321L)
+              ++ accessMemSeq(smBase.toLong, 0x13579BDFL)
+              ++ accessMemSeq((smBase + smSize - 4).toLong, 0x9BDF1357L)
               :+ TMC().RS1(0)
             )
         ),
@@ -79,11 +84,35 @@ class TopCases extends AnyFlatSpec with Matchers {
   ) in {
     val tp = new YavgTopParam()
     def hw = new YavgTop(tp, YavgCore.default)
-    def emu = new CoreEmulator(new YavgCoreContext(tp.socketParam.coreParam))
+    def emu = new TopEmulator(new YavgTopContext(tp))
 
     new TopBinKernelTestbench(hw, emu).withBinFile(
       "src/test/c/kernel/transpose/build/transpose.bin", 0
-    ).run(50_000_000_000L)
+    ).run(100_000_000_000L)
+  }
+
+  "default config vectorAdd kernel" should "sim pass" taggedAs(
+    new Tag("defaultConfig"), new Tag("vectorAddKernel")
+  ) in {
+    val tp = new YavgTopParam()
+    def hw = new YavgTop(tp, YavgCore.default)
+    def emu = new TopEmulator(new YavgTopContext(tp))
+
+    new TopBinKernelTestbench(hw, emu).withBinFile(
+      "src/test/c/kernel/vector_add/build/vector_add.bin", 0
+    ).run(100_000_000_000L)
+  }
+
+  "default config sharedMemoryReduction kernel" should "sim pass" taggedAs(
+    new Tag("defaultConfig"), new Tag("sharedMemoryReductionKernel")
+  ) in {
+    val tp = new YavgTopParam()
+    def hw = new YavgTop(tp, YavgCore.default)
+    def emu = new TopEmulator(new YavgTopContext(tp))
+
+    new TopBinKernelTestbench(hw, emu).withBinFile(
+      "src/test/c/kernel/shared_memory_reduction/build/shared_memory_reduction.bin", 0
+    ).run(8_000_000_000L)
   }
 
 }

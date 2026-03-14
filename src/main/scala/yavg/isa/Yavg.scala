@@ -1,14 +1,16 @@
 package yavg.isa
 
 import spinal.core.{AreaRoot, LiteralBuilder, log2Up}
-import yavg.YavgCoreParam
+import yavg.{YavgCoreParam, YavgTopParam}
 import yavg.rtl.lib.MultiRange
 import yavg.lib.BigIntUtil._
 
 import scala.util.control.Breaks.{break, breakable}
 import yavg.ctx.Context
 import yavg.ctx.core.{BarrierPlugin, RegFilePlugin, RegFileService, RegFileTracePlugin, SchedulePlugin, SimtStackPlugin}
-import yavg.ctx.mem.{MemPlugin}
+import yavg.ctx.mem.{MemPlugin, MemWithPeripheralPlugin, Uart}
+
+import scala.collection.mutable.ArrayBuffer
 
 //trait VortexSimContext extends BasicSimContext {
 //
@@ -31,6 +33,12 @@ class YavgCoreContext(val cp:YavgCoreParam) extends Context {
     new BarrierPlugin(cp.warpNum/2),
   )
   plugins.foreach(_.setHost(host))
+}
+
+class YavgTopContext(val tp: YavgTopParam) extends YavgCoreContext(tp.socketParam.coreParam) {
+  val uart = new Uart(tp.uartMap)
+  val mem = new MemWithPeripheralPlugin( uart::Nil )
+  host.replace[MemPlugin](mem)
 }
 
 object Yavg extends AreaRoot{

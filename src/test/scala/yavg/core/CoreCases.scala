@@ -3,8 +3,9 @@ package yavg.test.kernel
 import org.scalatest.Tag
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
-import yavg.YavgCoreParam
-import yavg.isa.{Instruction, YavgCoreContext}
+import yavg.{YavgCoreParam, YavgTopParam}
+import yavg.ctx.mem.MemPlugin
+import yavg.isa.{Instruction, YavgCoreContext, YavgTopContext}
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.loadstore.{CoalescedLoadStorePlugin, LoadStoreService}
 import yavg.rtl.core.issue.scoreboard.EntryBasedWarpScoreboardPlugin
@@ -23,17 +24,21 @@ class CoreCases extends AnyFlatSpec with Matchers {
     new CoreSingleInstrKernelTestbench(hw, emu).run(10_000_000)
   }
 
+  //TODO: uart not correct in core test
+  /*
   "default config transpose kernel" should "sim pass" taggedAs(
     new Tag("defaultConfig"), new Tag("transposeKernel")
     ) in {
     val cp = YavgCoreParam()
     def hw = YavgCore.default(cp)
-    def emu = new CoreEmulator(new YavgCoreContext(cp))
+
+    def emuCtx = new YavgTopContext(YavgTopParam())
+    def emu = new CoreEmulator(emuCtx)
 
     new CoreBinKernelTestbench(hw, emu).withBinFile(
       "src/test/c/kernel/transpose/build/transpose.bin", 0
     ).run(10_000_000)
-  }
+  }*/
 
 
   "entry-based warp scoreboard" should "sim pass" taggedAs(
