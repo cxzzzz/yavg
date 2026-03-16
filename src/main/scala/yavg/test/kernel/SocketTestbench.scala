@@ -33,17 +33,11 @@ abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends 
     _.host.list[ExecutePlugin].flatMap(_.instrs)
   ).toSeq
 
-  // 当前加载的程序状态
+  // Current program state
   protected var currentProgram: Program = Program.empty
 
   override protected def loadProgram(program: Program): Unit = {
     this.currentProgram = program
-  }
-
-  override protected def loadData(addr: Long, data: Array[Byte]): Unit = {
-    this.currentProgram = Program.empty
-      .dataAt(addr, data)
-      .startAt(addr)
   }
 
   override def doSim(timeout: Long, name: String): Unit = {
@@ -139,8 +133,9 @@ abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends 
       }
 
       onSimEnd {
-        if (timeout > 0 && simTime() >= timeout)
+        if (timeout > 0 && simTime() >= timeout) {
           simFailure(s"timeout after ${timeout}")
+        }
 
         val checkTrace = {
           val simTraces = emu.ctx.host.list[Trace[_ <: TraceEvent]]
@@ -161,7 +156,7 @@ abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends 
   }
 }
 
-// ==================== 具体测试类组合 ====================
+// ==================== Concrete testbench classes ====================
 
 class SocketInstrDirectedTestbench(hwGen: => YavgSocket, emu: CoreEmulator)
   extends SocketTestbench(hwGen, emu) with InstrDirectedTest
@@ -170,17 +165,4 @@ class SocketInstrRandomTestbench(hwGen: => YavgSocket, emu: CoreEmulator)
   extends SocketTestbench(hwGen, emu) with InstrRandomTest
 
 class SocketFuncDirectedTestbench(hwGen: => YavgSocket, emu: CoreEmulator)
-  extends SocketTestbench(hwGen, emu) with FuncDirectedTest
-
-class SocketBinKernelTestbench(hwGen: => YavgSocket, emu: CoreEmulator)
-  extends SocketTestbench(hwGen, emu) with BinKernelTest
-
-// ==================== 兼容旧接口 ====================
-
-@deprecated("Use SocketInstrDirectedTestbench or SocketInstrRandomTestbench instead")
-class SocketSingleKernelTestbench(hwGen: => YavgSocket, emu: CoreEmulator)
-  extends SocketTestbench(hwGen, emu) with InstrRandomTest
-
-@deprecated("Use SocketFuncDirectedTestbench instead")
-class SocketDirectInstrKernelTestbench(hwGen: => YavgSocket, emu: CoreEmulator)
   extends SocketTestbench(hwGen, emu) with FuncDirectedTest

@@ -6,29 +6,38 @@ import yavg.isa.Instruction
 import yavg.isa.Yavg._
 import yavg.test.lib.InstrRandomizer
 
-/** 测试程序 */
+/** Test program */
 case class Program(
   segments: Map[Long, Seq[Instruction]] = Map.empty,
   initData: Map[Long, Array[Byte]] = Map.empty,
   startupPC: Long = 0L
 ) {
-  /** 添加指令段 */
+  /** Add instruction segment */
   def instrAt(addr: Long)(instrs: Instruction*): Program =
     copy(segments = segments + (addr -> instrs.toSeq))
 
-  /** 添加数据段 */
+  /** Add data segment */
   def dataAt(addr: Long, bytes: Array[Byte]): Program =
     copy(initData = initData + (addr -> bytes))
 
-  /** 设置启动 PC */
+  /** Set startup PC */
   def startAt(pc: Long): Program = copy(startupPC = pc)
 }
 
 object Program {
   def empty: Program = Program()
+
+  /** Load program from binary file */
+  def fromBinary(path: String, loadAddr: Long = 0L): Program = {
+    val bin = new java.io.FileInputStream(path)
+    val binData = new Array[Byte](bin.available())
+    bin.read(binData)
+    bin.close()
+    Program.empty.dataAt(loadAddr, binData).startAt(loadAddr)
+  }
 }
 
-/** 测试用例 */
+/** Test case */
 case class TestCase(
   name: String,
   description: String,
@@ -36,19 +45,10 @@ case class TestCase(
   tags: Set[String] = Set.empty
 )
 
-/** 二进制 kernel 测试配置 */
-case class BinTestCase(
-  name: String,
-  description: String,
-  binPath: String,
-  loadAddr: Long = 0L,
-  timeout: Long
-)
-
-/** 测试基础设施 */
+/** Test infrastructure */
 object TestInfra {
 
-  // ==================== 通用辅助 ====================
+  // ==================== Common utilities ====================
 
   def exit: Instruction = TMC().RS1(0)
 
@@ -58,7 +58,7 @@ object TestInfra {
   def randomThreadMask(cp: YavgCoreParam): Int =
     Gen.choose(1, fullThreadMask(cp)).sample.get
 
-  // ==================== 指令序列生成 ====================
+  // ==================== Instruction sequence generation ====================
 
   def randomWarpSetup(cp: YavgCoreParam): Seq[Instruction] = {
     val activeWarpNum = Gen.choose(1, cp.warpNum).sample.get
@@ -78,23 +78,23 @@ object TestInfra {
   def getThreadIdSeq(dstReg: Int): Seq[Instruction] =
     Seq(CSRRS().RS1(0).IMM(0xF14).RD(dstReg))
 
-  // ==================== 测试支持 ====================
+  // ==================== Test support ====================
 
-  /** 加载 32 位立即数到指定寄存器，返回指令序列 */
+  /** Load 32-bit immediate to register, returns instruction sequence */
   def loadImmediate(value: Long, rd: Int): Seq[Instruction] = {
     val imm = BigInt(value & 0xFFFFFFFFL)
 
-    // 检查是否可以用单条 ADDI（-2048 ~ 2047）
+    // Check if single ADDI suffices (-2048 ~ 2047)
     if (imm >= -2048 && imm <= 2047) {
       return Seq(ADDI().RS1(0).RD(rd).IMM(imm.toInt))
     }
 
-    // 需要 LUI + ADDI
+    // Need LUI + ADDI
     val low12 = (imm & 0xFFF).toInt
     val high20 = ((imm >> 12) & 0xFFFFF).toInt
 
-    // ADDI 的立即数是 12 位有符号数
-    // 如果 low12 >= 2048，ADDI 会把它当作负数，需要调整 high20
+    // ADDI immediate is 12-bit signed
+    // If low12 >= 2048, ADDI treats it as negative, need to adjust high20
     val (luiImm, addiImm) = if ((low12 & 0x800) != 0) {
       (high20 + 1, low12 - 4096)
     } else {
@@ -115,7 +115,7 @@ object TestInfra {
       supported.exists(_.getClass == instr.getClass)
     )
 
-  /** 将 BigInt 转换为小端字节数组 */
+  /** Convert BigInt to little-endian byte array */
   def bigIntToBytes(value: BigInt, width: Int = 32): Array[Byte] = {
     val bytes = new Array[Byte](width / 8)
     var v = value

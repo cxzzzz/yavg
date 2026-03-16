@@ -35,17 +35,11 @@ abstract class TopTestbench(hwGen: => YavgTop, emu: TopEmulator) extends TestRun
     _.host.list[ExecutePlugin].flatMap(_.instrs)
   ).toSeq
 
-  // 当前加载的程序状态
+  // Current program state
   protected var currentProgram: Program = Program.empty
 
   override protected def loadProgram(program: Program): Unit = {
     this.currentProgram = program
-  }
-
-  override protected def loadData(addr: Long, data: Array[Byte]): Unit = {
-    this.currentProgram = Program.empty
-      .dataAt(addr, data)
-      .startAt(addr)
   }
 
   override def doSim(timeout: Long, name: String): Unit = {
@@ -171,7 +165,7 @@ abstract class TopTestbench(hwGen: => YavgTop, emu: TopEmulator) extends TestRun
   }
 }
 
-// ==================== 具体测试类组合 ====================
+// ==================== Concrete testbench classes ====================
 
 class TopInstrDirectedTestbench(hwGen: => YavgTop, emu: TopEmulator)
   extends TopTestbench(hwGen, emu) with InstrDirectedTest
@@ -180,17 +174,4 @@ class TopInstrRandomTestbench(hwGen: => YavgTop, emu: TopEmulator)
   extends TopTestbench(hwGen, emu) with InstrRandomTest
 
 class TopFuncDirectedTestbench(hwGen: => YavgTop, emu: TopEmulator)
-  extends TopTestbench(hwGen, emu) with FuncDirectedTest
-
-class TopBinKernelTestbench(hwGen: => YavgTop, emu: TopEmulator)
-  extends TopTestbench(hwGen, emu) with BinKernelTest
-
-// ==================== 兼容旧接口 ====================
-
-@deprecated("Use TopInstrDirectedTestbench or TopInstrRandomTestbench instead")
-class TopSingleKernelTestbench(hwGen: => YavgTop, emu: TopEmulator)
-  extends TopTestbench(hwGen, emu) with InstrRandomTest
-
-@deprecated("Use TopFuncDirectedTestbench instead")
-class TopDirectInstrKernelTestbench(hwGen: => YavgTop, emu: TopEmulator)
   extends TopTestbench(hwGen, emu) with FuncDirectedTest

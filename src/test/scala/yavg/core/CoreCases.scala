@@ -10,6 +10,7 @@ import yavg.rtl.core.execute.loadstore.{CoalescedLoadStorePlugin, LoadStoreServi
 import yavg.rtl.core.issue.scoreboard.EntryBasedWarpScoreboardPlugin
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
 import yavg.emu.CoreEmulator
+import yavg.test.kernel.base.KernelCases
 
 class CoreCases extends AnyFlatSpec with Matchers {
 
@@ -59,6 +60,16 @@ class CoreCases extends AnyFlatSpec with Matchers {
     def hw = YavgCore.default(cp).replacePlugin[LoadStoreService](new CoalescedLoadStorePlugin(cp, 8))
     def emu = new CoreEmulator(new YavgCoreContext(cp))
     new CoreInstrRandomTestbench(hw, emu).run(10_000_000)
+  }
+
+  "transpose kernel" should "sim pass" taggedAs(
+    new Tag("transposeKernel"),
+  ) in {
+    val cp = YavgCoreParam()
+    def hw = YavgCore.default(cp)
+    def emu = new CoreEmulator(new YavgCoreContext(cp))
+
+    new CoreFuncDirectedTestbench(hw, emu).run(KernelCases.find("transpose").get, 100_000_000)
   }
 
 }

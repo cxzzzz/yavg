@@ -8,7 +8,7 @@ import yavg.emu.TopEmulator
 import yavg.isa.YavgTopContext
 import yavg.rtl.YavgTop
 import yavg.rtl.core.YavgCore
-import yavg.test.kernel.base.{BinCases, FuncDirectedCases}
+import yavg.test.kernel.base.{KernelCases, FuncDirectedCases}
 import yavg.test.kernel._
 
 class TopCases extends AnyFlatSpec with Matchers {
@@ -51,8 +51,7 @@ class TopCases extends AnyFlatSpec with Matchers {
     def hw = new YavgTop(tp, YavgCore.default)
     def emu = new TopEmulator(new YavgTopContext(tp))
 
-    new TopBinKernelTestbench(hw, emu)
-      .run(BinCases.find("transpose").get)
+    new TopFuncDirectedTestbench(hw, emu).run(KernelCases.find("transpose").get, 100_000_000)
   }
 
   "vectorAdd kernel" should "sim pass" taggedAs(
@@ -62,8 +61,7 @@ class TopCases extends AnyFlatSpec with Matchers {
     def hw = new YavgTop(tp, YavgCore.default)
     def emu = new TopEmulator(new YavgTopContext(tp))
 
-    new TopBinKernelTestbench(hw, emu)
-      .run(BinCases.find("vectorAdd").get)
+    new TopFuncDirectedTestbench(hw, emu).run(KernelCases.find("vectorAdd").get)
   }
 
   "sharedMemoryReduction kernel" should "sim pass" taggedAs(
@@ -73,8 +71,7 @@ class TopCases extends AnyFlatSpec with Matchers {
     def hw = new YavgTop(tp, YavgCore.default)
     def emu = new TopEmulator(new YavgTopContext(tp))
 
-    new TopBinKernelTestbench(hw, emu)
-      .run(BinCases.find("sharedMemReduction").get)
+    new TopFuncDirectedTestbench(hw, emu).run(KernelCases.find("sharedMemReduction").get, 8_000_000_000L)
   }
 
 }

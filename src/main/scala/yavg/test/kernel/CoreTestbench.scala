@@ -54,17 +54,11 @@ abstract class CoreTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends Test
   val supportedInstrs: Seq[yavg.isa.Instruction] =
     compiledHw.dut.host.list[ExecutePlugin].flatMap(_.instrs).toSeq
 
-  // 当前加载的程序状态
+  // Current program state
   protected var currentProgram: Program = Program.empty
 
   override protected def loadProgram(program: Program): Unit = {
     this.currentProgram = program
-  }
-
-  override protected def loadData(addr: Long, data: Array[Byte]): Unit = {
-    this.currentProgram = Program.empty
-      .dataAt(addr, data)
-      .startAt(addr)
   }
 
   override def doSim(timeout: Long, name: String): Unit = {
@@ -116,7 +110,6 @@ abstract class CoreTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends Test
             cd.waitSamplingWhere(iCacheIf.req.valid.toBoolean && iCacheIf.req.ready.toBoolean)
             val addr = iCacheIf.req.address.toLong
             val tag = Tuple1(iCacheIf.req.tag.wid.toBigInt)
-            this.logger.trace(s"recv req: addr=${addr}, tag=${tag}")
             reqQueue.put((addr, tag))
           }
         }
@@ -127,7 +120,6 @@ abstract class CoreTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends Test
             if (reqQueue.size > 0) {
               val (addr, tag) = reqQueue.poll()
               val rspData = hwMem.readInstr(addr)
-              this.logger.trace(s"send rsp: addr=${addr}, tag=${tag}, instr=${rspData}, instr.encode=0x${rspData.encode().toString(16)}")
               iCacheIf.rsp.valid #= true
               iCacheIf.rsp.data #= rspData.encode()
               iCacheIf.rsp.tag.wid #= tag._1
@@ -195,6 +187,10 @@ abstract class CoreTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends Test
       }
 
       onSimEnd {
+        if (timeout > 0 && simTime() >= timeout) {
+          simFailure(s"timeout after ${timeout}")
+        }
+
         val checkTrace = {
           val simTraces = emu.ctx.host.list[Trace[_ <: TraceEvent]]
           val hwTraces = dut.host.list[HardTrace[_ <: TraceEvent]]
@@ -256,7 +252,7 @@ abstract class CoreTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends Test
   }
 }
 
-// ==================== 具体测试类组合 ====================
+// ==================== Concrete testbench classes ====================
 
 class CoreInstrDirectedTestbench(hwGen: => YavgCore, emu: CoreEmulator)
   extends CoreTestbench(hwGen, emu) with InstrDirectedTest
@@ -266,12 +262,3 @@ class CoreInstrRandomTestbench(hwGen: => YavgCore, emu: CoreEmulator)
 
 class CoreFuncDirectedTestbench(hwGen: => YavgCore, emu: CoreEmulator)
   extends CoreTestbench(hwGen, emu) with FuncDirectedTest
-
-class CoreBinKernelTestbench(hwGen: => YavgCore, emu: CoreEmulator)
-  extends CoreTestbench(hwGen, emu) with BinKernelTest
-
-// ==================== 兼容旧接口 ====================
-
-@deprecated("Use CoreInstrDirectedTestbench or CoreInstrRandomTestbench instead")
-class CoreSingleInstrKernelTestbench(hwGen: => YavgCore, emu: CoreEmulator)
-  extends CoreTestbench(hwGen, emu) with InstrRandomTest

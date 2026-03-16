@@ -65,9 +65,7 @@ class SocketCases extends AnyFlatSpec with Matchers {
     def hw = new YavgSocket(sp, YavgCore.default)
     def emu = new CoreEmulator(new YavgCoreContext(sp.coreParam))
 
-    new SocketBinKernelTestbench(hw, emu).run(
-      yavg.test.kernel.base.BinCases.find("transpose").get
-    )
+    new SocketFuncDirectedTestbench(hw, emu).run(KernelCases.find("transpose").get, 100_000_000)
   }
 
 }
