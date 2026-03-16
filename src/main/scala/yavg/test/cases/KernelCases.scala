@@ -1,4 +1,4 @@
-package yavg.test.kernel.base
+package yavg.test.cases
 
 /** Kernel test cases */
 object KernelCases {

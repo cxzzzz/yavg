@@ -1,10 +1,10 @@
-package yavg.test.kernel.base
+package yavg.test.cases
 
 import org.scalacheck.Gen
 import yavg.YavgCoreParam
 import yavg.isa.Instruction
 import yavg.isa.Yavg._
-import yavg.test.lib.InstrRandomizer
+import yavg.test.cases.InstrRandomizer
 import TestInfra._
 
 /** 指令随机测试用例 */

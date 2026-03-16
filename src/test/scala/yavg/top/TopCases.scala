@@ -8,8 +8,8 @@ import yavg.emu.TopEmulator
 import yavg.isa.YavgTopContext
 import yavg.rtl.YavgTop
 import yavg.rtl.core.YavgCore
-import yavg.test.kernel.base.{KernelCases, FuncDirectedCases}
-import yavg.test.kernel._
+import yavg.test.cases._
+import yavg.test.runner._
 
 class TopCases extends AnyFlatSpec with Matchers {
 
@@ -20,7 +20,11 @@ class TopCases extends AnyFlatSpec with Matchers {
     def hw = new YavgTop(tp, YavgCore.default)
     def emu = new TopEmulator(new YavgTopContext(tp))
 
-    new TopInstrDirectedTestbench(hw, emu).run(10_000_000)
+    val runner = new TopRunner(hw, emu) {}
+    val cases = InstrDirectedCases.all(tp.socketParam.coreParam).filter(tc =>
+      TestInfra.canRun(tc.program, runner.supportedInstrs)
+    )
+    runner.run(cases)
   }
 
   "random instr tests" should "sim pass" taggedAs(
@@ -30,7 +34,9 @@ class TopCases extends AnyFlatSpec with Matchers {
     def hw = new YavgTop(tp, YavgCore.default)
     def emu = new TopEmulator(new YavgTopContext(tp))
 
-    new TopInstrRandomTestbench(hw, emu).run(10_000_000)
+    val runner = new TopRunner(hw, emu) {}
+    val cases = InstrRandomCases.all(tp.socketParam.coreParam, runner.supportedInstrs)
+    runner.run(cases)
   }
 
   "mem access all regions" should "sim pass" taggedAs(
@@ -40,8 +46,7 @@ class TopCases extends AnyFlatSpec with Matchers {
     def hw = new YavgTop(tp, YavgCore.default)
     def emu = new TopEmulator(new YavgTopContext(tp))
 
-    new TopFuncDirectedTestbench(hw, emu)
-      .run(FuncDirectedCases.memAccess(tp), 1_000_000_000)
+    new TopRunner(hw, emu) {}.run(FuncDirectedCases.memAccess(tp))
   }
 
   "transpose kernel" should "sim pass" taggedAs(
@@ -51,7 +56,7 @@ class TopCases extends AnyFlatSpec with Matchers {
     def hw = new YavgTop(tp, YavgCore.default)
     def emu = new TopEmulator(new YavgTopContext(tp))
 
-    new TopFuncDirectedTestbench(hw, emu).run(KernelCases.find("transpose").get, 100_000_000)
+    new TopRunner(hw, emu) {}.run(KernelCases.find("transpose").get)
   }
 
   "vectorAdd kernel" should "sim pass" taggedAs(
@@ -61,7 +66,7 @@ class TopCases extends AnyFlatSpec with Matchers {
     def hw = new YavgTop(tp, YavgCore.default)
     def emu = new TopEmulator(new YavgTopContext(tp))
 
-    new TopFuncDirectedTestbench(hw, emu).run(KernelCases.find("vectorAdd").get)
+    new TopRunner(hw, emu) {}.run(KernelCases.find("vectorAdd").get)
   }
 
   "sharedMemoryReduction kernel" should "sim pass" taggedAs(
@@ -71,7 +76,7 @@ class TopCases extends AnyFlatSpec with Matchers {
     def hw = new YavgTop(tp, YavgCore.default)
     def emu = new TopEmulator(new YavgTopContext(tp))
 
-    new TopFuncDirectedTestbench(hw, emu).run(KernelCases.find("sharedMemReduction").get, 8_000_000_000L)
+    new TopRunner(hw, emu) {}.run(KernelCases.find("sharedMemReduction").get)
   }
 
 }

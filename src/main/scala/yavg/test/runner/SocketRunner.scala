@@ -1,6 +1,5 @@
-package yavg.test.kernel
+package yavg.test.runner
 
-import scribe.AnyLogging
 import spinal.core.fiber.Fiber
 import spinal.core.sim._
 import yavg.YavgCoreParam
@@ -10,12 +9,12 @@ import yavg.rtl.YavgSocket
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.test.kernel.base._
+import yavg.test.cases._
 import yavg.trace.{HardTrace, Trace, TraceEvent}
 
 import java.util.concurrent.LinkedBlockingQueue
 
-abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends TestRunner {
+class SocketRunner(hwGen: => YavgSocket, emu: CoreEmulator) extends TestRunner {
   val cp = emu.ctx.host[YavgCoreParam]
   val emuMem = emu.ctx.host[MemPlugin]
 
@@ -33,16 +32,7 @@ abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends 
     _.host.list[ExecutePlugin].flatMap(_.instrs)
   ).toSeq
 
-  // Current program state
-  protected var currentProgram: Program = Program.empty
-
-  override protected def loadProgram(program: Program): Unit = {
-    this.currentProgram = program
-  }
-
-  override def doSim(timeout: Long, name: String): Unit = {
-    val program = currentProgram
-
+  protected def doSim(name: String, program: Program): Unit = {
     compiledHw.doSim(name) { dut =>
       emu.reset()
 
@@ -66,7 +56,7 @@ abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends 
       }
 
       val cd = dut.clockDomain
-      if (timeout > 0) SimTimeout(timeout)
+      SimTimeout(10_000_000)
       cd.forkStimulus(10)
 
       dut.cores.foreach(
@@ -133,8 +123,8 @@ abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends 
       }
 
       onSimEnd {
-        if (timeout > 0 && simTime() >= timeout) {
-          simFailure(s"timeout after ${timeout}")
+        if (simTime() >= 10_000_000) {
+          simFailure(s"timeout after ${simTime()}")
         }
 
         val checkTrace = {
@@ -155,14 +145,3 @@ abstract class SocketTestbench(hwGen: => YavgSocket, emu: CoreEmulator) extends 
     }
   }
 }
-
-// ==================== Concrete testbench classes ====================
-
-class SocketInstrDirectedTestbench(hwGen: => YavgSocket, emu: CoreEmulator)
-  extends SocketTestbench(hwGen, emu) with InstrDirectedTest
-
-class SocketInstrRandomTestbench(hwGen: => YavgSocket, emu: CoreEmulator)
-  extends SocketTestbench(hwGen, emu) with InstrRandomTest
-
-class SocketFuncDirectedTestbench(hwGen: => YavgSocket, emu: CoreEmulator)
-  extends SocketTestbench(hwGen, emu) with FuncDirectedTest

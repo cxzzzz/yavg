@@ -1,6 +1,5 @@
-package yavg.test.kernel
+package yavg.test.runner
 
-import scribe.AnyLogging
 import spinal.core.{Bool, IntToBuilder}
 import spinal.core.fiber.Fiber
 import spinal.core.sim._
@@ -12,13 +11,12 @@ import yavg.rtl.YavgTop
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.test.kernel.base._
-import yavg.test.lib.SystemDebuggerDriver
+import yavg.test.cases._
 import yavg.trace.{HardTrace, Trace, TraceEvent}
 
 import scala.language.postfixOps
 
-abstract class TopTestbench(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
+class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
   val cp = emu.ctx.host[YavgCoreParam]
   val emuMem = emu.ctx.host[MemPlugin]
 
@@ -35,16 +33,7 @@ abstract class TopTestbench(hwGen: => YavgTop, emu: TopEmulator) extends TestRun
     _.host.list[ExecutePlugin].flatMap(_.instrs)
   ).toSeq
 
-  // Current program state
-  protected var currentProgram: Program = Program.empty
-
-  override protected def loadProgram(program: Program): Unit = {
-    this.currentProgram = program
-  }
-
-  override def doSim(timeout: Long, name: String): Unit = {
-    val program = currentProgram
-
+  protected def doSim(name: String, program: Program): Unit = {
     compiledHw.doSim(name) { dut =>
       emu.reset()
 
@@ -60,7 +49,7 @@ abstract class TopTestbench(hwGen: => YavgTop, emu: TopEmulator) extends TestRun
       scribe.Logger.root.withModifier(SimLoggerModifier).replace()
 
       val cd = dut.clockDomain
-      if (timeout > 0) SimTimeout(timeout)
+      SimTimeout(10_000_000_000L)
       cd.forkStimulus(50 ns)
 
       dut.socket.cores.foreach(
@@ -143,8 +132,8 @@ abstract class TopTestbench(hwGen: => YavgTop, emu: TopEmulator) extends TestRun
       )
 
       onSimEnd {
-        if (timeout > 0 && simTime() >= timeout)
-          simFailure(s"timeout after ${timeout}")
+        if (simTime() >= 10_000_000_000L)
+          simFailure(s"timeout after ${simTime()}")
 
         val checkTrace = {
           val simTraces = emu.ctx.host.list[Trace[_ <: TraceEvent]]
@@ -164,14 +153,3 @@ abstract class TopTestbench(hwGen: => YavgTop, emu: TopEmulator) extends TestRun
     }
   }
 }
-
-// ==================== Concrete testbench classes ====================
-
-class TopInstrDirectedTestbench(hwGen: => YavgTop, emu: TopEmulator)
-  extends TopTestbench(hwGen, emu) with InstrDirectedTest
-
-class TopInstrRandomTestbench(hwGen: => YavgTop, emu: TopEmulator)
-  extends TopTestbench(hwGen, emu) with InstrRandomTest
-
-class TopFuncDirectedTestbench(hwGen: => YavgTop, emu: TopEmulator)
-  extends TopTestbench(hwGen, emu) with FuncDirectedTest

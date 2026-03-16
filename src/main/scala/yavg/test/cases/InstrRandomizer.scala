@@ -1,4 +1,4 @@
-package yavg.test.lib
+package yavg.test.cases
 
 import yavg.isa.{Instruction, OperandWrapper}
 import org.scalacheck.Gen

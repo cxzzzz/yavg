@@ -1,4 +1,4 @@
-package yavg.test.kernel
+package yavg.test.runner
 
 import scribe._
 import scribe.message.LoggableMessage
@@ -15,7 +15,7 @@ import yavg.rtl.core.execute.loadstore.LoadStoreService
 import yavg.rtl.core.fetch.FetchService
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.test.kernel.base._
+import yavg.test.cases._
 import yavg.trace.{HardTrace, Trace, TraceEvent}
 import yavg.{YavgCoreParam, ctx}
 
@@ -37,7 +37,7 @@ object SimLoggerModifier extends LogModifier {
   override def withId(id: String): LogModifier = ???
 }
 
-abstract class CoreTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
+class CoreRunner(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
   val cp = emu.ctx.host[YavgCoreParam]
   val emuMem = emu.ctx.host[MemPlugin]
   val hwMem = new MemPlugin()
@@ -54,16 +54,7 @@ abstract class CoreTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends Test
   val supportedInstrs: Seq[yavg.isa.Instruction] =
     compiledHw.dut.host.list[ExecutePlugin].flatMap(_.instrs).toSeq
 
-  // Current program state
-  protected var currentProgram: Program = Program.empty
-
-  override protected def loadProgram(program: Program): Unit = {
-    this.currentProgram = program
-  }
-
-  override def doSim(timeout: Long, name: String): Unit = {
-    val program = currentProgram
-
+  protected def doSim(name: String, program: Program): Unit = {
     compiledHw.doSim(name) { dut =>
       emu.reset()
 
@@ -87,7 +78,7 @@ abstract class CoreTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends Test
       }
 
       val cd = dut.clockDomain
-      if (timeout > 0) SimTimeout(timeout)
+      SimTimeout(10_000_000)
       cd.forkStimulus(10)
       dut.host.list[HardTrace[_]].foreach(_.record())
 
@@ -187,8 +178,8 @@ abstract class CoreTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends Test
       }
 
       onSimEnd {
-        if (timeout > 0 && simTime() >= timeout) {
-          simFailure(s"timeout after ${timeout}")
+        if (simTime() >= 10_000_000) {
+          simFailure(s"timeout after ${simTime()}")
         }
 
         val checkTrace = {
@@ -251,14 +242,3 @@ abstract class CoreTestbench(hwGen: => YavgCore, emu: CoreEmulator) extends Test
     }
   }
 }
-
-// ==================== Concrete testbench classes ====================
-
-class CoreInstrDirectedTestbench(hwGen: => YavgCore, emu: CoreEmulator)
-  extends CoreTestbench(hwGen, emu) with InstrDirectedTest
-
-class CoreInstrRandomTestbench(hwGen: => YavgCore, emu: CoreEmulator)
-  extends CoreTestbench(hwGen, emu) with InstrRandomTest
-
-class CoreFuncDirectedTestbench(hwGen: => YavgCore, emu: CoreEmulator)
-  extends CoreTestbench(hwGen, emu) with FuncDirectedTest

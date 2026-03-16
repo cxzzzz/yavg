@@ -1,4 +1,4 @@
-package yavg.test.lib
+package yavg.test.runner
 
 import spinal.lib.com.jtag.sim.JtagDriver
 

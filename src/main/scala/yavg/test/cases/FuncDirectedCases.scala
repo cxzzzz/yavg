@@ -1,4 +1,4 @@
-package yavg.test.kernel.base
+package yavg.test.cases
 
 import yavg.YavgTopParam
 import yavg.isa.Instruction
