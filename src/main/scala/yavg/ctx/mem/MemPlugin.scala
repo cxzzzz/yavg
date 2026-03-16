@@ -12,7 +12,6 @@ class MemPlugin extends StatefulContextPlugin {
 
   val mem = new mutable.LinkedHashMap[Long,Int]()
   val supportedInstrs = new mutable.LinkedHashSet[Instruction]()
-  var defaultInstr:Option[Instruction] = None
 
   def reset(): Unit = {
     mem.clear()
@@ -70,9 +69,6 @@ class MemPlugin extends StatefulContextPlugin {
   }
 
   def readInstr(addr: Long): Instruction = {
-    if (supportedInstrs.isEmpty) {
-      throw new IllegalStateException(s"No supported instructions registered when reading at addr 0x${addr.toHexString}")
-    }
     val encodedInstr = read(addr, byte = supportedInstrs.head.width/8, checkAlign = true)
     val instrs = (for( instr <- supportedInstrs) yield {
       assert(instr.width % 8 == 0)
@@ -83,10 +79,6 @@ class MemPlugin extends StatefulContextPlugin {
       throw new IllegalArgumentException(s"No instruction decodes at addr 0x${addr.toHexString}, encoded=0x${encodedInstr.toString(16)}, supportedInstrs=${supportedInstrs.map(_.getClass.getSimpleName).take(5).mkString(",")}...")
     }
     else throw new IllegalArgumentException(s"multiple instructions found at addr 0x${addr.toHexString}: ${instrs.mkString(", ")}")
-  }
-
-  def setDefaultInstr(instr: Instruction): Unit = {
-    defaultInstr = Some(instr)
   }
 }
 
