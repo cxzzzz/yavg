@@ -148,16 +148,38 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
             this(RD.value, i) := (this(RS1.value, i).asUInt * this(RS2Value, i).asUInt)(63 downto 32).asBits
           }
           is(OPType.DIV){
-            this(RD.value, i) := (this(RS1.value, i).asSInt / this(RS2Value, i).asSInt).asBits.resized
+            // RISC-V spec: DIV by zero returns -1, overflow returns MIN_INT
+            val dividend = this(RS1.value, i).asSInt
+            val divisor = this(RS2Value, i).asSInt
+            val quotient = dividend / divisor
+            val isDivZero = divisor === 0
+            val isOverflow = dividend === S"32'h80000000" && divisor === S(-1)
+            this(RD.value, i) := Mux(isDivZero, B"32'hFFFFFFFF",
+                                    Mux(isOverflow, B"32'h80000000",
+                                        quotient.asBits.resized))
           }
           is(OPType.DIVU){
-            this(RD.value, i) := (this(RS1.value, i).asUInt / this(RS2Value, i).asUInt).asBits.resized
+            // RISC-V spec: DIVU by zero returns 2^32-1
+            val divisor = this(RS2Value, i).asUInt
+            this(RD.value, i) := Mux(divisor === 0, B"32'hFFFFFFFF",
+                                     (this(RS1.value, i).asUInt / divisor).asBits.resized)
           }
           is(OPType.REM){
-            this(RD.value, i) := (this(RS1.value, i).asSInt % this(RS2Value, i).asSInt).asBits.resized
+            // RISC-V spec: REM by zero returns dividend, overflow returns 0
+            val dividend = this(RS1.value, i).asSInt
+            val divisor = this(RS2Value, i).asSInt
+            val remainder = dividend % divisor
+            val isDivZero = divisor === 0
+            val isOverflow = dividend === S"32'h80000000" && divisor === S(-1)
+            this(RD.value, i) := Mux(isDivZero, dividend.asBits,
+                                    Mux(isOverflow, B"32'h0",
+                                        remainder.asBits.resized))
           }
           is(OPType.REMU){
-            this(RD.value, i) := (this(RS1.value, i).asUInt % this(RS2Value, i).asUInt).asBits.resized
+            // RISC-V spec: REMU by zero returns dividend
+            val divisor = this(RS2Value, i).asUInt
+            this(RD.value, i) := Mux(divisor === 0, this(RS1.value, i),
+                                     (this(RS1.value, i).asUInt % divisor).asBits.resized)
           }
 
           default{
