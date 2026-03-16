@@ -430,7 +430,7 @@ object InstrDirectedCases {
 
     TestCase("SW_basic", "Store word to memory",
       Program.empty.instrAt(0L)(
-        ADDI().RS1(0).RD(1).IMM(0x10),      // base addr
+        ADDI().RS1(0).RD(1).IMM(0x100),     // base addr (avoid code region)
         LUI().RD(2).IMM(0x12345),
         ORI().RS1(2).RD(2).IMM(0x678),      // data
         SW().RS1(1).RS2(2).IMM(0),
@@ -440,7 +440,7 @@ object InstrDirectedCases {
 
     TestCase("SH_basic", "Store halfword to memory",
       Program.empty.instrAt(0L)(
-        (Seq(ADDI().RS1(0).RD(1).IMM(0x10))
+        (Seq(ADDI().RS1(0).RD(1).IMM(0x100))  // base addr (avoid code region)
           ++ loadImmediate(0x1234, 2)
           ++ Seq(
             SH().RS1(1).RS2(2).IMM(0),
@@ -451,7 +451,7 @@ object InstrDirectedCases {
 
     TestCase("SB_basic", "Store byte to memory",
       Program.empty.instrAt(0L)(
-        ADDI().RS1(0).RD(1).IMM(0x10),
+        ADDI().RS1(0).RD(1).IMM(0x100),     // base addr (avoid code region)
         ADDI().RS1(0).RD(2).IMM(0xAB),
         SB().RS1(1).RS2(2).IMM(0),
         LBU().RS1(1).RD(3).IMM(0),

@@ -70,13 +70,18 @@ class MemPlugin extends StatefulContextPlugin {
   }
 
   def readInstr(addr: Long): Instruction = {
+    if (supportedInstrs.isEmpty) {
+      throw new IllegalStateException(s"No supported instructions registered when reading at addr 0x${addr.toHexString}")
+    }
+    val encodedInstr = read(addr, byte = supportedInstrs.head.width/8, checkAlign = true)
     val instrs = (for( instr <- supportedInstrs) yield {
       assert(instr.width % 8 == 0)
-      val encodedInstr = read(addr, byte = instr.width/8, checkAlign = true)
       instr.decode(encodedInstr)
     }).filter(_.nonEmpty)
     if(instrs.size == 1) instrs.head.get
-    else if(instrs.size == 0) defaultInstr.get
+    else if(instrs.size == 0) {
+      throw new IllegalArgumentException(s"No instruction decodes at addr 0x${addr.toHexString}, encoded=0x${encodedInstr.toString(16)}, supportedInstrs=${supportedInstrs.map(_.getClass.getSimpleName).take(5).mkString(",")}...")
+    }
     else throw new IllegalArgumentException(s"multiple instructions found at addr 0x${addr.toHexString}: ${instrs.mkString(", ")}")
   }
 

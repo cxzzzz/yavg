@@ -15,7 +15,6 @@ object InstrRandomCases {
 
   private def forInstr(instr: Instruction, cp: YavgCoreParam): TestCase = instr match {
     case i: RType      => arith(i, cp)
-    case i: IType      => arith(i, cp)
     case i: ShiftIType => shiftI(i, cp)
     case i: BType      => branch(i, cp)
     case _: JAL        => jal(cp)
@@ -32,6 +31,7 @@ object InstrRandomCases {
     case _: LUI        => lui(cp)
     case _: AUIPC      => auipc(cp)
     case _: FENCE      => fence(cp)
+    case i: IType      => arith(i, cp)  // Must be after CSRRS/CSRRC (IType subclasses)
     case _             => generic(instr, cp)
   }
 
@@ -88,7 +88,7 @@ object InstrRandomCases {
     // 3 条 loadImmediate = 24 字节，填充区域 0x04-0x1B
     // targetAddr 需要 >= 0x1C = 28
     // offset = targetAddr / 2 - 2（因为 JAL offset 以半字为单位，且基址是 PC）
-    val offset = Gen.choose(12, 32).sample.get
+    val offset = Gen.choose(12, 32).sample.get & ~1  // ensure even for 4-byte aligned target
     val targetAddr = offset * 2
     TestCase(
       name = "random_JAL",
@@ -109,7 +109,7 @@ object InstrRandomCases {
   }
 
   private def jalr(cp: YavgCoreParam): TestCase = {
-    val targetAddr = Gen.choose(0x20, 0x100).sample.get
+    val targetAddr = Gen.choose(0x20, 0x100).sample.get & ~3  // 4-byte aligned
     TestCase(
       name = "random_JALR",
       description = s"Random JALR to 0x${targetAddr.toHexString}",
@@ -228,7 +228,7 @@ object InstrRandomCases {
 
   private def wspawn(cp: YavgCoreParam): TestCase = {
     val warpNum = Gen.choose(1, cp.warpNum).sample.get
-    val targetPC = Gen.choose(0x20, 0x100).sample.get
+    val targetPC = Gen.choose(0x20, 0x100).sample.get & ~3  // 4-byte aligned
 
     TestCase(
       name = "random_WSPAWN",
