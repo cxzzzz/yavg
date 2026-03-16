@@ -149,8 +149,9 @@ object Yavg extends AreaRoot{
   case class DIV() extends RType {
     val uop = SingleDecoding(M"0000001----------100-----0110011")
     override def simOp(rs1: BigInt, rs2: BigInt): BigInt = {
-      if(rs2 == 0) throw new Exception("Division by zero") //0xffffffffL // unknown behavior, overflow
-      else if(rs1 == 0x80000000L && rs2 == -1) throw new Exception("Overflow") //0xffffffffL // unknown behavior, overflow
+      // RISC-V spec: DIV by zero returns -1, overflow returns MIN_INT
+      if (rs2 == 0) BigInt("FFFFFFFF", 16)  // -1
+      else if (rs1 == 0x80000000L && rs2 == BigInt(-1)) 0x80000000L  // MIN_INT
       else (signed(rs1, width=32) / signed(rs2, width=32)) & 0xffffffffL
     }
   }
@@ -158,7 +159,8 @@ object Yavg extends AreaRoot{
   case class DIVU() extends RType {
     val uop = SingleDecoding(M"0000001----------101-----0110011")
     override def simOp(rs1: BigInt, rs2: BigInt): BigInt = {
-      if(rs2 == 0) 0xffffffffL // unknown behavior, overflow
+      // RISC-V spec: DIVU by zero returns 2^32-1
+      if (rs2 == 0) 0xffffffffL
       else (rs1 / rs2) & 0xffffffffL
     }
   }
@@ -166,8 +168,9 @@ object Yavg extends AreaRoot{
   case class REM() extends RType {
     val uop = SingleDecoding(M"0000001----------110-----0110011")
     override def simOp(rs1: BigInt, rs2: BigInt): BigInt = {
-      if(rs2 == 0) throw new Exception("Division by zero") //0xffffffffL // unknown behavior, overflow
-      else if(rs1 == 0x80000000L && rs2 == -1) throw new Exception("Overflow") //0xffffffffL // unknown behavior, overflow
+      // RISC-V spec: REM by zero returns dividend, overflow returns 0
+      if (rs2 == 0) rs1 & 0xffffffffL  // return dividend
+      else if (rs1 == 0x80000000L && rs2 == BigInt(-1)) 0  // overflow
       else (signed(rs1, width=32) % signed(rs2, width=32)) & 0xffffffffL
     }
   }
@@ -175,7 +178,8 @@ object Yavg extends AreaRoot{
   case class REMU() extends RType {
     val uop = SingleDecoding(M"0000001----------111-----0110011")
     override def simOp(rs1: BigInt, rs2: BigInt): BigInt = {
-      if(rs2 == 0) 0xffffffffL // unknown behavior, overflow
+      // RISC-V spec: REMU by zero returns dividend
+      if (rs2 == 0) rs1 & 0xffffffffL  // return dividend
       else (rs1 % rs2) & 0xffffffffL
     }
   }
