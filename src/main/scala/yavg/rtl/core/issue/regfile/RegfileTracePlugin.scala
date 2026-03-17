@@ -6,11 +6,10 @@ import spinal.core.sim._
 import spinal.core._
 import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
-import yavg.trace.core.RegFileEvent
 import yavg.lib.plugin.Plugin
 import yavg.rtl.lib.FiberPlugin
 import yavg.rtl.lib.pipeline.{NoPayloadArea, TypedNode}
-import yavg.trace.HardTrace
+import yavg.test.trace.{HardTrace, RegFileEvent}
 
 import scala.collection.mutable
 

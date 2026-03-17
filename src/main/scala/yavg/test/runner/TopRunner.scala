@@ -12,7 +12,7 @@ import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.test.cases._
-import yavg.trace.{HardTrace, Trace, TraceEvent}
+import yavg.test.trace.{HardTrace, StreamingComparator, Trace, TraceEvent}
 
 import scala.language.postfixOps
 
@@ -51,6 +51,19 @@ class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
       val cd = dut.clockDomain
       SimTimeout(10_000_000_000L)
       cd.forkStimulus(50 ns)
+
+      // 创建 comparators 并订阅 hwTrace
+      val simTraces = emu.ctx.host.list[Trace[_ <: TraceEvent]]
+      val hwTraces = dut.socket.cores.map(_.host.list[HardTrace[_ <: TraceEvent]]).flatten
+      val comparators = (simTraces zip hwTraces).map { case (simTrace, hwTrace) =>
+        val comparator = new StreamingComparator[TraceEvent](simTrace.events.toSeq.asInstanceOf[Seq[TraceEvent]], 8)
+        hwTrace.asInstanceOf[HardTrace[TraceEvent]].subscribe { event =>
+          comparator.check(event).foreach { diff =>
+            simFailure(s"Trace mismatch: $diff")
+          }
+        }
+        comparator
+      }.toSeq
 
       dut.socket.cores.foreach(
         _.host.list[HardTrace[_]].foreach(_.record())
@@ -136,13 +149,9 @@ class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
           simFailure(s"timeout after ${simTime()}")
 
         val checkTrace = {
-          val simTraces = emu.ctx.host.list[Trace[_ <: TraceEvent]]
-          val hwTraces = dut.socket.cores.map(_.host.list[HardTrace[_ <: TraceEvent]]).flatten
-          for ((simTrace, hwTrace) <- simTraces zip hwTraces) {
-            val diffs = TraceEvent.diffWithTolerance(simTrace.events.toSeq, hwTrace.events.toSeq, 8)
-            for ((group, diff) <- diffs) {
-              assert(diff.isEmpty, s"found diff in group ${group}: ${diff.mkString(", ")}")
-            }
+          comparators.foreach { comparator =>
+            val remaining = comparator.finish()
+            assert(remaining.isEmpty, s"Unmatched reference events: ${remaining.mkString(", ")}")
           }
         }
       }

@@ -6,8 +6,7 @@ import spinal.core.{Bits, Vec, assert}
 
 import yavg.rtl.core.issue.regfile.RegfileService
 import scribe._
-import yavg.trace.Trace
-import yavg.trace.core.RegFileEvent
+import yavg.test.trace.{RegFileEvent, Trace}
 
 import scala.collection.mutable
 
