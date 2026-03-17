@@ -1,8 +1,9 @@
-package yavg.ctx.core
+package yavg.emu.ctx.core
+import yavg.emu.ctx.StatefulContextPlugin
 
 import spinal.core.sim.simFailure
 import yavg.YavgCoreParam
-import yavg.ctx.StatefulContextPlugin
+
 import yavg.rtl.core.schedule.{ScheduleService, WarpStatusIf}
 
 import java.util.concurrent.locks.ReentrantLock

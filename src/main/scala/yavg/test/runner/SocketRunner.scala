@@ -3,7 +3,7 @@ package yavg.test.runner
 import spinal.core.fiber.Fiber
 import spinal.core.sim._
 import yavg.YavgCoreParam
-import yavg.ctx.mem.MemPlugin
+import yavg.emu.ctx.mem.MemPlugin
 import yavg.emu.CoreEmulator
 import yavg.rtl.YavgSocket
 import yavg.rtl.core.execute.ExecutePlugin
@@ -36,10 +36,10 @@ class SocketRunner(hwGen: => YavgSocket, emu: CoreEmulator) extends TestRunner {
       emu.reset()
 
       mem.addSupportedInstrs(supportedInstrs)
-      program.segments.foreach { case (addr, instrs) =>
+      program.code.foreach { case (addr, instrs) =>
         mem.writeInstrs(addr, instrs)
       }
-      program.initData.foreach { case (addr, data) =>
+      program.data.foreach { case (addr, data) =>
         mem.write(addr, data)
       }
       emu.run(program.startupPC)
@@ -47,10 +47,10 @@ class SocketRunner(hwGen: => YavgSocket, emu: CoreEmulator) extends TestRunner {
       scribe.Logger.root.withModifier(SimLoggerModifier).replace()
       mem.reset()
       mem.addSupportedInstrs(supportedInstrs)
-      program.segments.foreach { case (addr, instrs) =>
+      program.code.foreach { case (addr, instrs) =>
         mem.writeInstrs(addr, instrs)
       }
-      program.initData.foreach { case (addr, data) =>
+      program.data.foreach { case (addr, data) =>
         mem.write(addr, data)
       }
 

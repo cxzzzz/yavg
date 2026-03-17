@@ -1,7 +1,7 @@
 package yavg.isa
 
-import yavg.ctx.Context
-import yavg.ctx.core.SchedulePlugin
+import yavg.emu.ctx.Context
+import yavg.emu.ctx.core.SchedulePlugin
 
 trait InstructionModel{
   def sim(warpId:Int)(implicit ctx: Context): Unit

@@ -7,7 +7,8 @@ import spinal.core.assert
 import spinal.core.fiber.Fiber
 import spinal.core.sim._
 import spinal.sim.SimManagerContext
-import yavg.ctx.mem.MemPlugin
+import yavg.emu.ctx.mem.MemPlugin
+import yavg.emu.ctx.core.{RegFilePlugin, SchedulePlugin}
 import yavg.emu.CoreEmulator
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.ExecutePlugin
@@ -17,7 +18,7 @@ import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.test.cases._
 import yavg.trace.{HardTrace, Trace, TraceEvent}
-import yavg.{YavgCoreParam, ctx}
+import yavg.YavgCoreParam
 
 import java.util.concurrent.LinkedBlockingQueue
 
@@ -58,10 +59,10 @@ class CoreRunner(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
       emu.reset()
 
       mem.addSupportedInstrs(supportedInstrs)
-      program.segments.foreach { case (addr, instrs) =>
+      program.code.foreach { case (addr, instrs) =>
         mem.writeInstrs(addr, instrs)
       }
-      program.initData.foreach { case (addr, data) =>
+      program.data.foreach { case (addr, data) =>
         mem.write(addr, data)
       }
       emu.run(program.startupPC, 60)
@@ -69,10 +70,10 @@ class CoreRunner(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
       scribe.Logger.root.withModifier(SimLoggerModifier).replace()
       mem.reset()
       mem.addSupportedInstrs(supportedInstrs)
-      program.segments.foreach { case (addr, instrs) =>
+      program.code.foreach { case (addr, instrs) =>
         mem.writeInstrs(addr, instrs)
       }
-      program.initData.foreach { case (addr, data) =>
+      program.data.foreach { case (addr, data) =>
         mem.write(addr, data)
       }
 
@@ -194,7 +195,7 @@ class CoreRunner(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
 
         val checkRegfile = {
           val hwRegfileValue = dut.host[RegfileService].getRegfileValue
-          val simRegfile = emu.ctx.host[ctx.core.RegFilePlugin]
+          val simRegfile = emu.ctx.host[RegFilePlugin]
           for (warpId <- 0 until cp.warpNum) {
             for (threadId <- 0 until cp.threadNumPerWarp) {
               for (addr <- 0 until cp.gpRegisterNum) {
@@ -211,7 +212,7 @@ class CoreRunner(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
 
         val checkSchedule = {
           val hwWarpStatusIf = dut.host[ScheduleService].getWarpStatusIf
-          val simSchedule = emu.ctx.host[ctx.core.SchedulePlugin]
+          val simSchedule = emu.ctx.host[SchedulePlugin]
 
           val hwActiveWarps = hwWarpStatusIf.activeWarps.toBigInt
           val hwWarpPCs = hwWarpStatusIf.warpPCs.map(_.toBigInt)

@@ -1,7 +1,8 @@
-package yavg.ctx.core
+package yavg.emu.ctx.core
+import yavg.emu.ctx.StatefulContextPlugin
 
 import yavg.YavgCoreParam
-import yavg.ctx.StatefulContextPlugin
+
 
 import scala.collection.mutable
 

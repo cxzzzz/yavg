@@ -1,9 +1,10 @@
-package yavg.ctx.mem
+package yavg.emu.ctx.mem
+import yavg.emu.ctx.StatefulContextPlugin
 
 import scribe.AnyLogging
 import spinal.core.assert
 import spinal.lib.bus.misc.SizeMapping
-import yavg.ctx.StatefulContextPlugin
+
 import yavg.isa.Instruction
 
 import scala.collection.mutable

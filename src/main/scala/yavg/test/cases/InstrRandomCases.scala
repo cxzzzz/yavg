@@ -41,7 +41,7 @@ object InstrRandomCases {
     TestCase(
       name = s"random_${instr.getClass.getSimpleName}",
       description = s"Random test for ${instr.getClass.getSimpleName}",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         (randomWarpSetup(cp) ++ randomRegInit(cp) :+
           InstrRandomizer.sample(instr) :+ exit): _*
       ),
@@ -53,7 +53,7 @@ object InstrRandomCases {
     TestCase(
       name = s"random_${instr.getClass.getSimpleName}",
       description = s"Random shift test with shamt=$shamt",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         (randomWarpSetup(cp) ++ randomRegInit(cp) :+
           InstrRandomizer.sample(instr).IMM(shamt) :+ exit): _*
       ),
@@ -68,7 +68,7 @@ object InstrRandomCases {
     TestCase(
       name = s"random_${instr.getClass.getSimpleName}",
       description = s"Random branch test",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(condVal),
         ADDI().RS1(0).RD(2).IMM(0),
         InstrRandomizer.sample(instr).RS1(1).RS2(2).IMM(4),
@@ -94,13 +94,13 @@ object InstrRandomCases {
       name = "random_JAL",
       description = s"Random JAL with offset=$offset",
       program = Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           (Seq(JAL().RD(1).IMM(offset))
             ++ loadImmediate(0xDEAD, 5)
             ++ loadImmediate(0xDEAD, 5)
             ++ loadImmediate(0xDEAD, 5)): _*
         )
-        .instrAt(targetAddr)(
+        .codeAt(targetAddr)(
           ORI().RS1(0).RD(2).IMM(42),
           exit
         ),
@@ -114,12 +114,12 @@ object InstrRandomCases {
       name = "random_JALR",
       description = s"Random JALR to 0x${targetAddr.toHexString}",
       program = Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           (loadImmediate(targetAddr, 1) ++ Seq(
             JALR().RD(2).RS1(1).IMM(0)
           ) ++ loadImmediate(0xDEAD, 5) ++ loadImmediate(0xDEAD, 5)): _*
         )
-        .instrAt(targetAddr)(
+        .codeAt(targetAddr)(
           ORI().RS1(0).RD(3).IMM(99),
           exit
         ),
@@ -138,7 +138,7 @@ object InstrRandomCases {
       name = s"random_${instr.getClass.getSimpleName}",
       description = s"Random load from 0x${(baseAddr + offset).toHexString}",
       program = Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           (loadImmediate(baseAddr, 1) ++ Seq(
             InstrRandomizer.sample(instr).RS1(1).IMM(offset),
             exit
@@ -157,7 +157,7 @@ object InstrRandomCases {
     TestCase(
       name = s"random_${instr.getClass.getSimpleName}",
       description = s"Random store to 0x${(baseAddr + offset).toHexString}",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         (loadImmediate(baseAddr, 1)
           ++ loadImmediate(data, 2)
           ++ Seq(
@@ -177,7 +177,7 @@ object InstrRandomCases {
     TestCase(
       name = "random_SPLIT",
       description = "Random SPLIT test",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         ORI().RS1(0).RD(1).IMM(fullMask),
         TMC().RS1(1),
         CSRRS().RS1(0).IMM(0xF14).RD(10),
@@ -197,7 +197,7 @@ object InstrRandomCases {
     TestCase(
       name = "random_JOIN",
       description = "Random JOIN test",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         ORI().RS1(0).RD(1).IMM(fullMask),
         TMC().RS1(1),
         CSRRS().RS1(0).IMM(0xF14).RD(10),
@@ -217,7 +217,7 @@ object InstrRandomCases {
     TestCase(
       name = "random_TMC",
       description = s"Random TMC with mask=0x${mask.toHexString}",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         ORI().RS1(0).RD(1).IMM(mask),
         TMC().RS1(1),
         exit
@@ -234,13 +234,13 @@ object InstrRandomCases {
       name = "random_WSPAWN",
       description = s"Random WSPAWN with $warpNum warps",
       program = Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           ADDI().RS1(0).RD(1).IMM(warpNum),
           ADDI().RS1(0).RD(2).IMM(targetPC),
           WSPAWN().RS1(1).RS2(2),
           exit
         )
-        .instrAt(targetPC)(
+        .codeAt(targetPC)(
           exit
         ),
       tags = Set("random")
@@ -254,7 +254,7 @@ object InstrRandomCases {
     TestCase(
       name = "random_BAR",
       description = s"Random BAR with size=$barrierSize, id=$barrierId",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(barrierSize),
         ADDI().RS1(0).RD(2).IMM(12),
         WSPAWN().RS1(1).RS2(2),
@@ -275,7 +275,7 @@ object InstrRandomCases {
     TestCase(
       name = "random_CSRRS",
       description = s"Random CSRRS with csr=0x${csrAddr.toHexString}",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         CSRRS().RS1(0).IMM(csrAddr).RD(1),
         exit
       ),
@@ -288,7 +288,7 @@ object InstrRandomCases {
     TestCase(
       name = "random_CSRRC",
       description = s"Random CSRRC with csr=0x${csrAddr.toHexString}",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         CSRRC().RS1(0).IMM(csrAddr).RD(1),
         exit
       ),
@@ -303,7 +303,7 @@ object InstrRandomCases {
     TestCase(
       name = "random_LUI",
       description = s"Random LUI with imm=0x${imm.toHexString}",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         LUI().RD(1).IMM(imm),
         exit
       ),
@@ -316,7 +316,7 @@ object InstrRandomCases {
     TestCase(
       name = "random_AUIPC",
       description = s"Random AUIPC with imm=0x${imm.toHexString}",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         AUIPC().RD(1).IMM(imm),
         exit
       ),
@@ -328,7 +328,7 @@ object InstrRandomCases {
     TestCase(
       name = "random_FENCE",
       description = "Random FENCE test",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         FENCE(),
         exit
       ),
@@ -339,7 +339,7 @@ object InstrRandomCases {
     TestCase(
       name = s"random_${instr.getClass.getSimpleName}",
       description = s"Random test for ${instr.getClass.getSimpleName}",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         (randomWarpSetup(cp) ++ randomRegInit(cp) :+
           InstrRandomizer.sample(instr) :+ exit): _*
       ),

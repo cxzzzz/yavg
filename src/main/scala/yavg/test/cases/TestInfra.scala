@@ -8,17 +8,17 @@ import yavg.test.cases.InstrRandomizer
 
 /** Test program */
 case class Program(
-  segments: Map[Long, Seq[Instruction]] = Map.empty,
-  initData: Map[Long, Array[Byte]] = Map.empty,
+  code: Map[Long, Seq[Instruction]] = Map.empty,
+  data: Map[Long, Array[Byte]] = Map.empty,
   startupPC: Long = 0L
 ) {
-  /** Add instruction segment */
-  def instrAt(addr: Long)(instrs: Instruction*): Program =
-    copy(segments = segments + (addr -> instrs.toSeq))
+  /** Add code segment */
+  def codeAt(addr: Long)(instrs: Instruction*): Program =
+    copy(code = code + (addr -> instrs.toSeq))
 
   /** Add data segment */
   def dataAt(addr: Long, bytes: Array[Byte]): Program =
-    copy(initData = initData + (addr -> bytes))
+    copy(data = data + (addr -> bytes))
 
   /** Set startup PC */
   def startAt(pc: Long): Program = copy(startupPC = pc)
@@ -108,7 +108,7 @@ object TestInfra {
   }
 
   def allInstrs(program: Program): Seq[Instruction] =
-    program.segments.values.flatten.toSeq
+    program.code.values.flatten.toSeq
 
   def canRun(program: Program, supported: Seq[Instruction]): Boolean =
     allInstrs(program).forall(instr =>

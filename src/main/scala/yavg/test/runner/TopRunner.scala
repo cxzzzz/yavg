@@ -5,7 +5,7 @@ import spinal.core.fiber.Fiber
 import spinal.core.sim._
 import spinal.lib.com.jtag.sim.JtagDriver
 import yavg.YavgCoreParam
-import yavg.ctx.mem.MemPlugin
+import yavg.emu.ctx.mem.MemPlugin
 import yavg.emu.TopEmulator
 import yavg.rtl.YavgTop
 import yavg.rtl.core.execute.ExecutePlugin
@@ -38,10 +38,10 @@ class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
       emu.reset()
 
       emuMem.addSupportedInstrs(supportedInstrs)
-      program.segments.foreach { case (addr, instrs) =>
+      program.code.foreach { case (addr, instrs) =>
         emuMem.writeInstrs(addr, instrs)
       }
-      program.initData.foreach { case (addr, data) =>
+      program.data.foreach { case (addr, data) =>
         emuMem.write(addr, data)
       }
       emu.run(program.startupPC)
@@ -61,7 +61,7 @@ class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
 
       this.logger.info("load init data using debugger driver")
       val memSetter = {
-        program.initData.foreach { case (addr, data) =>
+        program.data.foreach { case (addr, data) =>
           assert(data.length % 4 == 0)
           assert(addr % 4 == 0)
           for (i <- 0.until(data.length, 4)) {
@@ -71,7 +71,7 @@ class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
         }
 
         this.logger.info("load instructions using debugger driver")
-        program.segments.foreach { case (addr, instrs) =>
+        program.code.foreach { case (addr, instrs) =>
           var a = 0
           instrs.zipWithIndex.foreach { case (instr, i) =>
             assert(instr.width == 32)

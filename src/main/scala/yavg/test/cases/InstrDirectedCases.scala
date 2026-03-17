@@ -15,7 +15,7 @@ object InstrDirectedCases {
   private def arith(cp: YavgCoreParam): List[TestCase] = List(
     // R-Type 基本功能
     TestCase("ADD_basic", "x3 = 5 + 3",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(5),
         ADDI().RS1(0).RD(2).IMM(3),
         ADD().RS1(1).RS2(2).RD(3),
@@ -23,7 +23,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("ADD_overflow", "32-bit wrap around",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         LUI().RD(1).IMM(0xfffff),
         ORI().RS1(1).RD(1).IMM(0xfff),
         ADDI().RS1(0).RD(2).IMM(1),
@@ -32,7 +32,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("SUB_basic", "x3 = 10 - 3",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(10),
         ADDI().RS1(0).RD(2).IMM(3),
         SUB().RS1(1).RS2(2).RD(3),
@@ -40,7 +40,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("SLL_basic", "x3 = 1 << 4",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(1),
         ADDI().RS1(0).RD(2).IMM(4),
         SLL().RS1(1).RS2(2).RD(3),
@@ -48,7 +48,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("SRL_basic", "x3 = 16 >> 2",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(16),
         ADDI().RS1(0).RD(2).IMM(2),
         SRL().RS1(1).RS2(2).RD(3),
@@ -56,7 +56,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("SRA_basic", "Arithmetic right shift of negative",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         LUI().RD(1).IMM(0xfffff),
         ORI().RS1(1).RD(1).IMM(0xff0),  // -16
         ADDI().RS1(0).RD(2).IMM(2),
@@ -65,7 +65,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("SLT_basic", "Signed less than",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(-1),  // -1
         ADDI().RS1(0).RD(2).IMM(1),
         SLT().RS1(1).RS2(2).RD(3),     // -1 < 1 → 1
@@ -73,7 +73,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("SLTU_basic", "Unsigned less than",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         LUI().RD(1).IMM(0xfffff),
         ORI().RS1(1).RD(1).IMM(0xff0),  // large unsigned
         ADDI().RS1(0).RD(2).IMM(1),
@@ -82,7 +82,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("XOR_basic", "x3 = 0xFF ^ 0x0F",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(0xFF),
         ADDI().RS1(0).RD(2).IMM(0x0F),
         XOR().RS1(1).RS2(2).RD(3),
@@ -90,7 +90,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("OR_basic", "x3 = 0xF0 | 0x0F",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(0xF0),
         ADDI().RS1(0).RD(2).IMM(0x0F),
         OR().RS1(1).RS2(2).RD(3),
@@ -98,7 +98,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("AND_basic", "x3 = 0xFF & 0x0F",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(0xFF),
         ADDI().RS1(0).RD(2).IMM(0x0F),
         AND().RS1(1).RS2(2).RD(3),
@@ -107,7 +107,7 @@ object InstrDirectedCases {
 
     // M-Type
     TestCase("MUL_basic", "x3 = 6 * 7",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(6),
         ADDI().RS1(0).RD(2).IMM(7),
         MUL().RS1(1).RS2(2).RD(3),
@@ -115,7 +115,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("MULH_basic", "High 32 bits of signed multiply",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         LUI().RD(1).IMM(0x80000),  // 0x80000000
         LUI().RD(2).IMM(0x80000),  // 0x80000000
         MULH().RS1(1).RS2(2).RD(3),
@@ -124,7 +124,7 @@ object InstrDirectedCases {
 
     // DIV-Type 边界测试
     TestCase("DIV_basic", "x3 = 123 / 7",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(123),
         ADDI().RS1(0).RD(2).IMM(7),
         DIV().RS1(1).RS2(2).RD(3),
@@ -132,7 +132,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("DIV_by_zero", "Division by zero returns -1",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(123),
         ADDI().RS1(0).RD(2).IMM(0),
         DIV().RS1(1).RS2(2).RD(3),
@@ -140,7 +140,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("DIV_overflow", "MIN_INT / -1 returns MIN_INT",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         LUI().RD(1).IMM(0x80000),  // MIN_INT
         ADDI().RS1(0).RD(2).IMM(-1),
         DIV().RS1(1).RS2(2).RD(3),
@@ -148,7 +148,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("DIVU_by_zero", "Unsigned division by zero",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(123),
         ADDI().RS1(0).RD(2).IMM(0),
         DIVU().RS1(1).RS2(2).RD(3),
@@ -156,7 +156,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("REM_basic", "x3 = 123 % 7",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(123),
         ADDI().RS1(0).RD(2).IMM(7),
         REM().RS1(1).RS2(2).RD(3),
@@ -164,7 +164,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("REM_by_zero", "Remainder by zero returns dividend",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(123),
         ADDI().RS1(0).RD(2).IMM(0),
         REM().RS1(1).RS2(2).RD(3),
@@ -172,7 +172,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("REMU_by_zero", "Unsigned remainder by zero",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(123),
         ADDI().RS1(0).RD(2).IMM(0),
         REMU().RS1(1).RS2(2).RD(3),
@@ -181,21 +181,21 @@ object InstrDirectedCases {
 
     // I-Type
     TestCase("ADDI_basic", "x2 = x1 + 100",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(5),
         ADDI().RS1(1).RD(2).IMM(100),
         exit
       )),
 
     TestCase("ADDI_negative", "ADDI with negative immediate",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(100),
         ADDI().RS1(1).RD(2).IMM(-50),
         exit
       )),
 
     TestCase("SLTI_basic", "Signed less than immediate",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(-1),
         SLTI().RS1(1).RD(2).IMM(0),  // -1 < 0 → 1
         exit
@@ -203,21 +203,21 @@ object InstrDirectedCases {
 
     // ShiftI
     TestCase("SLLI_basic", "x2 = 1 << 10",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(1),
         SLLI().RS1(1).RD(2).IMM(10),
         exit
       )),
 
     TestCase("SLLI_zero", "Shift by 0",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(0x55),
         SLLI().RS1(1).RD(2).IMM(0),
         exit
       )),
 
     TestCase("SRLI_basic", "x2 = 1024 >> 5",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(1024 >> 5),
         LUI().RD(1).IMM(0x1),  // 1024
         ORI().RS1(1).RD(1).IMM(0),
@@ -226,7 +226,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("SRAI_basic", "Arithmetic right shift immediate",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         LUI().RD(1).IMM(0xfffff),
         ORI().RS1(1).RD(1).IMM(0xff0),  // -16
         SRAI().RS1(1).RD(2).IMM(2),
@@ -238,7 +238,7 @@ object InstrDirectedCases {
 
   private def branch(cp: YavgCoreParam): List[TestCase] = List(
     TestCase("BEQ_taken", "Branch taken when equal",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(5),
         ADDI().RS1(0).RD(2).IMM(5),
         BEQ().RS1(1).RS2(2).IMM(4),      // branch to +16 if equal
@@ -249,7 +249,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("BEQ_notTaken", "Branch not taken when not equal",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(5),
         ADDI().RS1(0).RD(2).IMM(6),
         BEQ().RS1(1).RS2(2).IMM(2),
@@ -258,7 +258,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("BNE_taken", "Branch taken when not equal",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(5),
         ADDI().RS1(0).RD(2).IMM(6),
         BNE().RS1(1).RS2(2).IMM(4),
@@ -269,7 +269,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("BLT_taken", "Branch if less than (signed)",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(-1),     // -1
         ADDI().RS1(0).RD(2).IMM(1),
         BLT().RS1(1).RS2(2).IMM(4),      // -1 < 1 → taken
@@ -280,7 +280,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("BGE_taken", "Branch if greater or equal (signed)",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(0),
         ADDI().RS1(0).RD(2).IMM(-1),
         BGE().RS1(1).RS2(2).IMM(4),      // 0 >= -1 → taken
@@ -291,7 +291,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("BLTU_taken", "Branch if less than (unsigned)",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(1),
         LUI().RD(2).IMM(0xfffff),
         ORI().RS1(2).RD(2).IMM(0xfff),   // large unsigned
@@ -303,7 +303,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("BGEU_notTaken", "Branch if greater or equal (unsigned)",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         LUI().RD(1).IMM(0xfffff),
         ORI().RS1(1).RD(1).IMM(0xfff),   // large unsigned
         ADDI().RS1(0).RD(2).IMM(1),
@@ -318,32 +318,32 @@ object InstrDirectedCases {
   private def jump(cp: YavgCoreParam): List[TestCase] = List(
     TestCase("JAL_forward", "JAL forward jump, RD = PC + 4",
       Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           (Seq(JAL().RD(1).IMM(18))   // jump to 0x24 (4 + 4*8/2 = 4 + 16 = 20? No: offset*2 = target)
             ++ loadImmediate(0xDEAD, 5)   // fall-through (skip), each is 8 bytes
             ++ loadImmediate(0xDEAD, 5)
             ++ loadImmediate(0xDEAD, 5)
             ++ loadImmediate(0xDEAD, 5)): _*   // 4 * 8 = 32 bytes, target at 0x24
         )
-        .instrAt(0x24L)(
+        .codeAt(0x24L)(
           ORI().RS1(0).RD(2).IMM(42),       // jump target
           exit
         )),
 
     TestCase("JAL_backward", "JAL backward jump",
       Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           ORI().RS1(0).RD(3).IMM(99),       // before jump
           exit
         )
-        .instrAt(0x20L)(
+        .codeAt(0x20L)(
           (Seq(JAL().RD(1).IMM(-0x20 / 2))   // jump back to 0
             ++ loadImmediate(0xDEAD, 5)): _*    // should not execute
         )),
 
     TestCase("JALR_basic", "JALR register indirect jump",
       Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           (Seq(
             LUI().RD(1).IMM(0),               // target = 0x1C
             ORI().RS1(1).RD(1).IMM(0x1C),
@@ -351,21 +351,21 @@ object InstrDirectedCases {
           ) ++ loadImmediate(0xDEAD, 5)       // fall-through (skip), each 8 bytes
             ++ loadImmediate(0xDEAD, 5)): _*   // total 16 bytes, ends at 0x1C
         )
-        .instrAt(0x1CL)(
+        .codeAt(0x1CL)(
           ORI().RS1(0).RD(3).IMM(99),       // jump target
           exit
         )),
 
     TestCase("JALR_with_offset", "JALR with base + offset",
       Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           (Seq(
             LUI().RD(1).IMM(0),               // base = 0x18
             ORI().RS1(1).RD(1).IMM(0x18),
             JALR().RD(2).RS1(1).IMM(0x08)     // base + 0x08 = 0x20
           ) ++ loadImmediate(0xDEAD, 5)): _*    // 8 bytes, ends at 0x14
         )
-        .instrAt(0x20L)(
+        .codeAt(0x20L)(
           ORI().RS1(0).RD(3).IMM(88),
           exit
         ))
@@ -376,7 +376,7 @@ object InstrDirectedCases {
   private def loadStore(cp: YavgCoreParam): List[TestCase] = List(
     TestCase("LW_basic", "Load word from memory",
       Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           ADDI().RS1(0).RD(1).IMM(0x10),    // base addr
           LW().RS1(1).RD(2).IMM(0),         // load from 0x10
           exit
@@ -385,7 +385,7 @@ object InstrDirectedCases {
 
     TestCase("LW_with_offset", "Load word with offset",
       Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           ADDI().RS1(0).RD(1).IMM(0x10),
           LW().RS1(1).RD(2).IMM(4),         // load from 0x14
           exit
@@ -394,7 +394,7 @@ object InstrDirectedCases {
 
     TestCase("LB_signExtend", "Load byte with sign extension",
       Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           ADDI().RS1(0).RD(1).IMM(0x10),
           LB().RS1(1).RD(2).IMM(0),
           exit
@@ -403,7 +403,7 @@ object InstrDirectedCases {
 
     TestCase("LBU_zeroExtend", "Load byte unsigned",
       Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           ADDI().RS1(0).RD(1).IMM(0x10),
           LBU().RS1(1).RD(2).IMM(0),
           exit
@@ -412,7 +412,7 @@ object InstrDirectedCases {
 
     TestCase("LH_signExtend", "Load halfword with sign extension",
       Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           ADDI().RS1(0).RD(1).IMM(0x10),
           LH().RS1(1).RD(2).IMM(0),
           exit
@@ -421,7 +421,7 @@ object InstrDirectedCases {
 
     TestCase("LHU_zeroExtend", "Load halfword unsigned",
       Program.empty
-        .instrAt(0L)(
+        .codeAt(0L)(
           ADDI().RS1(0).RD(1).IMM(0x10),
           LHU().RS1(1).RD(2).IMM(0),
           exit
@@ -429,7 +429,7 @@ object InstrDirectedCases {
         .dataAt(0x10L, Array(0x00, 0x80.toByte))),
 
     TestCase("SW_basic", "Store word to memory",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(0x100),     // base addr (avoid code region)
         LUI().RD(2).IMM(0x12345),
         ORI().RS1(2).RD(2).IMM(0x678),      // data
@@ -439,7 +439,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("SH_basic", "Store halfword to memory",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         (Seq(ADDI().RS1(0).RD(1).IMM(0x100))  // base addr (avoid code region)
           ++ loadImmediate(0x1234, 2)
           ++ Seq(
@@ -450,7 +450,7 @@ object InstrDirectedCases {
       )),
 
     TestCase("SB_basic", "Store byte to memory",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(0x100),     // base addr (avoid code region)
         ADDI().RS1(0).RD(2).IMM(0xAB),
         SB().RS1(1).RS2(2).IMM(0),
@@ -467,7 +467,7 @@ object InstrDirectedCases {
 
     List(
       TestCase("TMC_basic", "Set thread mask",
-        Program.empty.instrAt(0L)(
+        Program.empty.codeAt(0L)(
           ORI().RS1(0).RD(1).IMM(fullMask),
           TMC().RS1(1),
           ORI().RS1(0).RD(2).IMM(1),
@@ -476,7 +476,7 @@ object InstrDirectedCases {
         )),
 
       TestCase("SPLIT_JOIN_full_diverge", "Full divergence with SPLIT/JOIN",
-        Program.empty.instrAt(0L)(
+        Program.empty.codeAt(0L)(
           ORI().RS1(0).RD(1).IMM(fullMask),
           TMC().RS1(1),
           CSRRS().RS1(0).IMM(0xF14).RD(10),     // thread ID
@@ -493,7 +493,7 @@ object InstrDirectedCases {
         )),
 
       TestCase("SPLIT_JOIN_no_diverge", "No divergence path",
-        Program.empty.instrAt(0L)(
+        Program.empty.codeAt(0L)(
           ORI().RS1(0).RD(1).IMM(fullMask),
           TMC().RS1(1),
           ADDI().RS1(0).RD(11).IMM(1),           // all threads: cond = 1
@@ -506,7 +506,7 @@ object InstrDirectedCases {
         )),
 
       TestCase("BAR_sync", "Barrier synchronization",
-        Program.empty.instrAt(0L)(
+        Program.empty.codeAt(0L)(
           ORI().RS1(0).RD(1).IMM(2),             // spawn 2 warps
           ADDI().RS1(0).RD(2).IMM(12),
           WSPAWN().RS1(1).RS2(2),
@@ -523,31 +523,31 @@ object InstrDirectedCases {
 
   private def other(cp: YavgCoreParam): List[TestCase] = List(
     TestCase("LUI_basic", "Load upper immediate",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         LUI().RD(1).IMM(0x12345),
         exit
       )),
 
     TestCase("AUIPC_basic", "Add upper immediate to PC",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         AUIPC().RD(1).IMM(0x1),
         exit
       )),
 
     TestCase("FENCE_basic", "Fence instruction",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         FENCE(),
         exit
       )),
 
     TestCase("CSRRS_threadId", "Read thread ID CSR",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         CSRRS().RS1(0).IMM(0xF14).RD(1),     // thread ID
         exit
       )),
 
     TestCase("CSRRS_warpId", "Read warp ID CSR",
-      Program.empty.instrAt(0L)(
+      Program.empty.codeAt(0L)(
         CSRRS().RS1(0).IMM(0xCC1).RD(1),     // warp ID
         exit
       ))

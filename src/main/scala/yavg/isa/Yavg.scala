@@ -7,9 +7,9 @@ import yavg.rtl.lib.MultiRange
 import yavg.lib.BigIntUtil._
 
 import scala.util.control.Breaks.{break, breakable}
-import yavg.ctx.Context
-import yavg.ctx.core.{BarrierPlugin, RegFilePlugin, RegFileService, RegFileTracePlugin, SchedulePlugin, SimtStackPlugin}
-import yavg.ctx.mem.{MemPlugin, MemWithPeripheralPlugin, Uart}
+import yavg.emu.ctx.Context
+import yavg.emu.ctx.core.{BarrierPlugin, RegFilePlugin, RegFileService, RegFileTracePlugin, SchedulePlugin, SimtStackPlugin}
+import yavg.emu.ctx.mem.{MemPlugin, MemWithPeripheralPlugin, Uart}
 
 import scala.collection.mutable.ArrayBuffer
 

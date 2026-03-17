@@ -1,8 +1,9 @@
-package yavg.ctx.core
+package yavg.emu.ctx.core
+import yavg.emu.ctx.StatefulContextPlugin
 
 import spinal.core.sim._
 import spinal.core.{Bits, Vec, assert}
-import yavg.ctx.StatefulContextPlugin
+
 import yavg.rtl.core.issue.regfile.RegfileService
 import scribe._
 import yavg.trace.Trace

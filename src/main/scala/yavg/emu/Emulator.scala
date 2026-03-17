@@ -2,15 +2,15 @@ package yavg.emu
 
 import yavg.YavgCoreParam
 import yavg.isa.{Instruction, InstructionModel, Yavg}
-import yavg.ctx.Context
+import yavg.emu.ctx.Context
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.{Await, ExecutionContext, Future, TimeoutException}
 import scala.concurrent.duration._
 import scala.util.control.Breaks.{break, breakable}
 import scribe._
-import yavg.ctx.core.SchedulePlugin
-import yavg.ctx.mem.MemPlugin
+import yavg.emu.ctx.core.SchedulePlugin
+import yavg.emu.ctx.mem.MemPlugin
 
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong

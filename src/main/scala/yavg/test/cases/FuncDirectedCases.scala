@@ -25,7 +25,7 @@ object FuncDirectedCases {
     TestCase(
       name = "mem_access_all_regions",
       description = "Test memory access across all regions",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         (Seq(
           ORI().RS1(0).RD(1).IMM(1),
           TMC().RS1(1)
@@ -45,7 +45,7 @@ object FuncDirectedCases {
     TestCase(
       name = "csr_access_all",
       description = "Test all CSR registers",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         CSRRS().RS1(0).IMM(0xCC0).RD(1),   // thread ID in warp
         CSRRS().RS1(0).IMM(0xCC1).RD(2),   // warp ID
         CSRRS().RS1(0).IMM(0xF14).RD(3),   // global thread ID
@@ -58,13 +58,13 @@ object FuncDirectedCases {
     TestCase(
       name = "multi_warp_basic",
       description = "Test multi-warp execution",
-      program = Program.empty.instrAt(0L)(
+      program = Program.empty.codeAt(0L)(
         ORI().RS1(0).RD(1).IMM(tp.socketParam.coreParam.warpNum),
         ADDI().RS1(0).RD(2).IMM(20),
         WSPAWN().RS1(1).RS2(2),
         ORI().RS1(0).RD(3).IMM(42),
         exit
-      ).instrAt(20L)(
+      ).codeAt(20L)(
         ORI().RS1(0).RD(4).IMM(99),
         exit
       )
