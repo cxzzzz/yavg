@@ -1,7 +1,8 @@
 package yavg.isa
 
 import spinal.core.{AreaRoot, LiteralBuilder, log2Up}
-import yavg.{YavgCoreParam, YavgTopParam}
+import spinal.lib.bus.misc.SizeMapping
+import yavg.{YavgCoreParam, YavgSocketParam, YavgTopParam}
 import yavg.rtl.lib.MultiRange
 import yavg.lib.BigIntUtil._
 
@@ -24,22 +25,21 @@ case class IPDOMItem(nextPC:Long, nextThreadMask:Seq[Boolean], isLast: Boolean)
 
 class YavgCoreContext(val cp:YavgCoreParam) extends Context {
   host.services.addOne(cp)
+  val uart = new Uart(SizeMapping(0xffff_0000L, 32))
   val plugins = List(
     new RegFilePlugin(cp.warpNum, cp.threadNumPerWarp, cp.gpRegisterNum, 32),
     new RegFileTracePlugin(cp.warpNum, cp.threadNumPerWarp, cp.gpRegisterNum, 32).withPriority(1),
     new SchedulePlugin(cp),
     new SimtStackPlugin[IPDOMItem](cp),
-    new MemPlugin(),
+    new MemWithPeripheralPlugin(uart :: Nil),
     new BarrierPlugin(cp.warpNum/2),
   )
   plugins.foreach(_.setHost(host))
 }
 
-class YavgTopContext(val tp: YavgTopParam) extends YavgCoreContext(tp.socketParam.coreParam) {
-  val uart = new Uart(tp.uartMap)
-  val mem = new MemWithPeripheralPlugin( uart::Nil )
-  host.replace[MemPlugin](mem)
-}
+class YavgSocketContext(val sp: YavgSocketParam) extends YavgCoreContext(sp.coreParam)
+
+class YavgTopContext(val tp: YavgTopParam) extends YavgCoreContext(tp.socketParam.coreParam)
 
 object Yavg extends AreaRoot{
   val RS1 = RegSrcOperand(dataWidth = 32, addrWidth = 5)
@@ -601,7 +601,7 @@ object Yavg extends AreaRoot{
           if (oldWarps == 1) {
             for (i <- (0 until cp.warpNum) if i != warpId) {
               if (i < newActiveWarpNum) {
-                sch.activeWarps(i).update(i < newActiveWarpNum)
+                sch.activeWarps(i).update(true)
                 sch.warpPCs(i).update(newPC, bySelf = false)
                 for(j <- 0 until cp.threadNumPerWarp){
                   sch.activeThreads(i)(j).update(j == 0)
@@ -642,6 +642,7 @@ object Yavg extends AreaRoot{
       val lastActiveThreadIndex = getLastActiveThreadIndex(oldThreadMasks)
       val isDvg = thenMasks.exists(x=>x) && elseMasks.exists(x=>x)
       val elsePC = reg.read(warpId)(lastActiveThreadIndex)(RS2.addr).toLong
+
       for(i <- 0 until cp.threadNumPerWarp){
         if(oldThreadMasks(i)){
           assert(reg.read(warpId)(i)(RS2.addr) == elsePC, "the branch's else target divaricated")
@@ -658,7 +659,6 @@ object Yavg extends AreaRoot{
             nextThreadMask = elseMasks, isLast = false))
         sch.activeThreads(warpId).lazyZip(thenMasks).foreach(_.update(_))
       }
-      //sch.warpPCs(warpId).update(sch.warpPCs(warpId).get + cp.instrByte)
     }
   }
 

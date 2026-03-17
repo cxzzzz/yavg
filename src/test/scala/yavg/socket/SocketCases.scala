@@ -4,7 +4,7 @@ import org.scalatest.Tag
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import yavg.YavgSocketParam
-import yavg.isa.YavgCoreContext
+import yavg.isa.YavgSocketContext
 import yavg.rtl.YavgSocket
 import yavg.rtl.core.YavgCore
 import yavg.emu.CoreEmulator
@@ -18,7 +18,7 @@ class SocketCases extends AnyFlatSpec with Matchers {
   ) in {
     val sp = new YavgSocketParam()
     def hw = new YavgSocket(sp, YavgCore.default)
-    def emu = new CoreEmulator(new YavgCoreContext(sp.coreParam))
+    def emu = new CoreEmulator(new YavgSocketContext(sp))
 
     val runner = new SocketRunner(hw, emu) {}
     val cases = InstrDirectedCases.all(sp.coreParam).filter(tc =>
@@ -32,7 +32,7 @@ class SocketCases extends AnyFlatSpec with Matchers {
   ) in {
     val sp = new YavgSocketParam()
     def hw = new YavgSocket(sp, YavgCore.default)
-    def emu = new CoreEmulator(new YavgCoreContext(sp.coreParam))
+    def emu = new CoreEmulator(new YavgSocketContext(sp))
 
     val runner = new SocketRunner(hw, emu) {}
     val cases = InstrRandomCases.all(sp.coreParam, runner.supportedInstrs)
@@ -44,7 +44,7 @@ class SocketCases extends AnyFlatSpec with Matchers {
   ) in {
     val sp = new YavgSocketParam()
     def hw = new YavgSocket(sp, YavgCore.default)
-    def emu = new CoreEmulator(new YavgCoreContext(sp.coreParam))
+    def emu = new CoreEmulator(new YavgSocketContext(sp))
 
     val tc = TestCase(
       name = "socket_sharedMem_rw",
@@ -65,7 +65,7 @@ class SocketCases extends AnyFlatSpec with Matchers {
   ) in {
     val sp = new YavgSocketParam()
     def hw = new YavgSocket(sp, YavgCore.default)
-    def emu = new CoreEmulator(new YavgCoreContext(sp.coreParam))
+    def emu = new CoreEmulator(new YavgSocketContext(sp))
 
     new SocketRunner(hw, emu) {}.run(KernelCases.find("transpose").get)
   }

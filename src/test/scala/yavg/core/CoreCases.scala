@@ -83,7 +83,7 @@ class CoreCases extends AnyFlatSpec with Matchers {
     def hw = YavgCore.default(cp)
     def emu = new CoreEmulator(new YavgCoreContext(cp))
 
-    new CoreRunner(hw, emu) {}.run(KernelCases.find("transpose").get)
+    new CoreRunner(hw, emu).run(KernelCases.find("transpose").get)
   }
 
 }

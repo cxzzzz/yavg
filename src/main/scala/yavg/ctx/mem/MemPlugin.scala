@@ -128,16 +128,21 @@ class Uart(sizeMapping: SizeMapping) extends Peripheral(sizeMapping) {
   override def read(addr: Long, byte: Int, checkAlign: Boolean = true): BigInt = {
     assert(byte == 4)
     assert(addr % 4 == 0)
-    (addr - sizeMapping.base).toInt match {
-      case 4 => 1 // uart write fifo available
+    val offset = (addr - sizeMapping.base).toInt
+    offset match {
+      case 4 => 1 // write_fifo_available
+      case 8 => 0 // putchar busy-wait loop checks this, return 0 to exit loop
+      case _ => 0
     }
   }
   override def write(addr: Long, byte: Int, data: BigInt, strb: BigInt = -1, checkAlign: Boolean = true): Unit = {
     assert(byte == 4)
     assert(strb == 0xf || strb == -1)
     assert(addr % 4 == 0)
-    (addr - sizeMapping.base).toInt match {
-      case 0 => print((data & 0xff).toChar) // write data to uart
+    val offset = (addr - sizeMapping.base).toInt
+    offset match {
+      case 0 => print((data & 0xff).toChar) // write_data
+      case _ => // ignore other writes
     }
   }
   override def reset(): Unit = {}

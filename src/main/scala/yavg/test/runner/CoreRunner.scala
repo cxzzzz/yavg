@@ -39,8 +39,7 @@ object SimLoggerModifier extends LogModifier {
 
 class CoreRunner(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
   val cp = emu.ctx.host[YavgCoreParam]
-  val emuMem = emu.ctx.host[MemPlugin]
-  val hwMem = new MemPlugin()
+  val mem = emu.ctx.host[MemPlugin]
 
   val compiledHw = SpinalSimConfig().withVcdWave.compile {
     val hw = hwGen
@@ -58,23 +57,23 @@ class CoreRunner(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
     compiledHw.doSim(name) { dut =>
       emu.reset()
 
-      emuMem.addSupportedInstrs(supportedInstrs)
+      mem.addSupportedInstrs(supportedInstrs)
       program.segments.foreach { case (addr, instrs) =>
-        emuMem.writeInstrs(addr, instrs)
+        mem.writeInstrs(addr, instrs)
       }
       program.initData.foreach { case (addr, data) =>
-        emuMem.write(addr, data)
+        mem.write(addr, data)
       }
-      emu.run(program.startupPC)
+      emu.run(program.startupPC, 60)
 
       scribe.Logger.root.withModifier(SimLoggerModifier).replace()
-      hwMem.reset()
-      hwMem.addSupportedInstrs(supportedInstrs)
+      mem.reset()
+      mem.addSupportedInstrs(supportedInstrs)
       program.segments.foreach { case (addr, instrs) =>
-        hwMem.writeInstrs(addr, instrs)
+        mem.writeInstrs(addr, instrs)
       }
       program.initData.foreach { case (addr, data) =>
-        hwMem.write(addr, data)
+        mem.write(addr, data)
       }
 
       val cd = dut.clockDomain
@@ -110,7 +109,7 @@ class CoreRunner(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
           while (true) {
             if (reqQueue.size > 0) {
               val (addr, tag) = reqQueue.poll()
-              val rspData = hwMem.readInstr(addr)
+              val rspData = mem.readInstr(addr)
               iCacheIf.rsp.valid #= true
               iCacheIf.rsp.data #= rspData.encode()
               iCacheIf.rsp.tag.wid #= tag._1
@@ -139,7 +138,7 @@ class CoreRunner(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
               val strb = memIf(i).req.mask.toBigInt
               this.logger.trace(s"recv req: addr=${addr}, tag=${tag}, write=${write}, mask=0b${strb.toString(2)}, data = 0x${data.toString(16)}")
               if (write) {
-                hwMem.write(addr, dataByte, data, strb = strb)
+                mem.write(addr, dataByte, data, strb = strb)
               } else {
                 reqQueue.put((addr, tag, write, data))
               }
@@ -152,7 +151,7 @@ class CoreRunner(hwGen: => YavgCore, emu: CoreEmulator) extends TestRunner {
               if (reqQueue.size > 0) {
                 val (addr, tag, write, data) = reqQueue.poll()
                 assert(write == false)
-                val rspData = hwMem.read(addr, dataByte)
+                val rspData = mem.read(addr, dataByte)
                 this.logger.trace(s"send rsp: addr=${addr}, tag=${tag}, data=0x${rspData.toString(16)}")
                 memIf(i).rsp.valid #= true
                 memIf(i).rsp.data #= rspData

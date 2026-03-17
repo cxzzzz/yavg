@@ -24,8 +24,6 @@ private[emu] class WarpEmulator(val warpId:Int, val ctx: Context, tickCounter: A
     val pc = sch.warpPCs(warpId).get
     val instr = mem.readInstr(pc).asInstanceOf[InstructionModel]
 
-    scribe.debug(s"warp $warpId @0x${pc.toHexString}: ${instr}")
-
     instr.sim(warpId)(ctx)
     sch.tick(warpId)
   }
@@ -37,7 +35,9 @@ private[emu] class WarpEmulator(val warpId:Int, val ctx: Context, tickCounter: A
         val warpActives = sch.activeWarps.map(_.get)
         if(warpActives(warpId)) tick()
         sch.exit()
-        if(!warpActives.exists(_ == true)) break()
+        if(!warpActives.exists(_ == true)) {
+          break()
+        }
       }
     }
   }
