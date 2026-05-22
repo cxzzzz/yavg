@@ -80,21 +80,24 @@ class SystemDebuggerDriver(jtagDriver: JtagDriver) {
   }
 
   def memAccess(
-                 addr: BigInt,
-                 data: BigInt = 0,
-                 sizeBytes: Int = 4,
+                  addr: BigInt,
+                  data: BigInt = 0,
+                  sizeBytes: Int = 4,
                  write: Boolean = false,
                  retryLimit: Int = 100
-               ): JtagMemRsp = {
+                ): JtagMemRsp = {
+    require(sizeBytes == 1 || sizeBytes == 2 || sizeBytes == 4, s"Unsupported access size: $sizeBytes")
+    require((addr & 0x3) + sizeBytes <= 4, s"Access crosses 32-bit word boundary: addr=0x${addr.toString(16)}, size=$sizeBytes")
+
     val sizeLog2 = sizeBytes match {
       case 1 => 0
       case 2 => 1
       case 4 => 2
-      case _ => 2
     }
+    val alignedData = if (write) data << ((addr & 0x3).toInt * 8) else data
 
     val cmd = (addr << 8) |
-      (data << 40) |
+      (alignedData << 40) |
       (BigInt(if (write) 1 else 0) << 72) |
       (BigInt(sizeLog2) << 73)
 

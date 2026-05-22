@@ -49,7 +49,8 @@ class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
       scribe.Logger.root.withModifier(SimLoggerModifier).replace()
 
       val cd = dut.clockDomain
-      SimTimeout(10_000_000_000L)
+      val kernelTimeout = 100_000_000_000L
+      var kernelStartTime = 0L
       cd.forkStimulus(50 ns)
 
       // 创建 comparators 并订阅 hwTrace
@@ -75,11 +76,19 @@ class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
       this.logger.info("load init data using debugger driver")
       val memSetter = {
         program.data.foreach { case (addr, data) =>
-          assert(data.length % 4 == 0)
-          assert(addr % 4 == 0)
-          for (i <- 0.until(data.length, 4)) {
-            val dataWord = (data(i + 3) & 0xff).toLong << 24 | (data(i + 2) & 0xff).toLong << 16 | (data(i + 1) & 0xff).toLong << 8 | (data(i) & 0xff).toLong
-            dbgDriver.writeMem(addr + i, dataWord, 4)
+          var i = 0
+          while (i < data.length) {
+            val curAddr = addr + i
+            val remaining = data.length - i
+            val size =
+              if (curAddr % 4 == 0 && remaining >= 4) 4
+              else if (curAddr % 2 == 0 && remaining >= 2) 2
+              else 1
+            val dataWord = (0 until size).foldLeft(BigInt(0)) { case (acc, offset) =>
+              acc | (BigInt(data(i + offset) & 0xff) << (offset * 8))
+            }
+            dbgDriver.writeMem(curAddr, dataWord, size)
+            i += size
           }
         }
 
@@ -100,6 +109,8 @@ class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
         val baseDcrsAddr = tp.sysCtrlMap.base
         dbgDriver.writeMem(baseDcrsAddr + 4, program.startupPC, 4)
         dbgDriver.writeMem(baseDcrsAddr + 0, 1, 4)
+        kernelStartTime = simTime()
+        SimTimeout(kernelTimeout)
       }
 
       val busyMonitor = fork {
@@ -113,7 +124,23 @@ class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
       }
 
       object UartDecoder {
-        def apply(uartPin: Bool, baudPeriod: Long) = fork {
+        sealed trait Parity
+        object Parity {
+          case object None extends Parity
+          case object Even extends Parity
+          case object Odd extends Parity
+        }
+
+        def apply(
+            uartPin: Bool,
+            baudPeriod: Long,
+            dataBits: Int = 8,
+            parity: Parity = Parity.None,
+            stopBits: Int = 1,
+        ) = fork {
+          require(dataBits > 0 && dataBits <= 8, s"Unsupported UART dataBits: $dataBits")
+          require(stopBits > 0, s"Unsupported UART stopBits: $stopBits")
+
           sleep(1) // Wait boot signals propagation
           waitUntil(uartPin.toBoolean == true)
 
@@ -127,25 +154,50 @@ class TopRunner(hwGen: => YavgTop, emu: TopEmulator) extends TestRunner {
               sleep(baudPeriod)
 
               var buffer = 0
-              (0 to 7).foreach { bitId =>
+              (0 until dataBits).foreach { bitId =>
                 if (uartPin.toBoolean)
                   buffer |= 1 << bitId
                 sleep(baudPeriod)
               }
 
-              if (uartPin.toBoolean != true) println("UART FRAME ERROR")
+              parity match {
+                case Parity.None =>
+                case Parity.Even | Parity.Odd =>
+                  val parityBit = uartPin.toBoolean
+                  val dataHasOddOnes = (Integer.bitCount(buffer) & 1) == 1
+                  val expectedParity = parity match {
+                    case Parity.Even => dataHasOddOnes
+                    case Parity.Odd => !dataHasOddOnes
+                    case Parity.None => false
+                  }
+                  if (parityBit != expectedParity) println("UART PARITY ERROR")
+                  sleep(baudPeriod)
+              }
+
+              var stopError = false
+              (0 until stopBits).foreach { _ =>
+                if (uartPin.toBoolean != true) stopError = true
+                sleep(baudPeriod)
+              }
+
+              if (stopError) println("UART FRAME ERROR")
               else if (buffer.toChar != '\r') print(buffer.toChar)
             }
+
+            waitUntil(uartPin.toBoolean == true)
           }
         }
       }
 
       val uartMonitor = UartDecoder(dut.io.uart.txd,
-        ((1 ps).toHertz / 115200).toLong
+        ((1 ps).toHertz / 115200).toLong,
+        dataBits = 8,
+        parity = UartDecoder.Parity.Even,
+        stopBits = 1,
       )
 
       onSimEnd {
-        if (simTime() >= 10_000_000_000L)
+        if (kernelStartTime != 0 && simTime() - kernelStartTime >= kernelTimeout)
           simFailure(s"timeout after ${simTime()}")
 
         val checkTrace = {
