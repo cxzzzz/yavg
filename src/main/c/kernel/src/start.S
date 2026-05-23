@@ -38,10 +38,10 @@ _copy_data_1:
     bltu a0, a1, _copy_data_1
 _copy_data_2:
 
-    /* 3.1 从 ROM 拷贝 .shared 段到共享内存 */
-    la a0, _shared_start  # 共享内存目标地址
-    la a1, _shared_end
-    la a2, _shared_load   # ROM 中的加载地址
+    /* 3.1 从 ROM 拷贝 .shared.data 段到共享内存 */
+    la a0, _shared_data_start  # 共享内存目标地址
+    la a1, _shared_data_end
+    la a2, _shared_data_load   # ROM 中的加载地址
     bgeu a0, a1, _copy_shared_2
 _copy_shared_1:
     lw t0, 0(a2)        # 从 ROM 读取 32 位数据
@@ -108,14 +108,16 @@ _init_thread_end:
     sub sp, sp, t0
 
 
-    /* 3.2 从 ROM 拷贝 .local 段到 RAM */
+    /* 3.2 初始化 tp，并从 ROM 拷贝 .local.data 模板到当前线程本地内存 */
     //初始化tp
-    la a0, _local_start
-    la a1, _local_end
-    la a2, _local_load   /* 添加这一行，设置正确的ROM加载地址 */
+    la a0, _local_template_start
     la t1, __per_thread_local_size_log2
     sll t0, s2, t1
     add tp, a0, t0
+
+    la a0, _local_data_start
+    la a1, _local_data_end
+    la a2, _local_data_load
     add a0, a0, t0
     add a1, a1, t0
 

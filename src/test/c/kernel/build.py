@@ -146,7 +146,7 @@ def CreateObjectToExecutableBuilder(env):
 def CreateExecutableToBinaryBuilder(env):
     builder = Builder(
         action=[
-            f"$LLVM_OBJCOPY -O binary $SOURCE $TARGET --only-section=.text --only-section=.rodata --only-section=.got --only-section=.data",
+            f"$LLVM_OBJCOPY -O binary $SOURCE $TARGET --only-section=.text --only-section=.rodata --only-section=.got --only-section=.local.data --only-section=.data --only-section=.shared.data",
         ]
         ,suffix = '.bin',
         src_suffix = '.elf'
@@ -170,7 +170,7 @@ def CreateExecutableToDisassemblyBuilder(env):
 def CreateSimulationBuilder(env):
     builder = Builder(
         action=[
-            f"$LLVM_OBJCOPY -O binary $SOURCE $TARGET --only-section=.text --only-section=.rodata --only-section=.got --only-section=.data",
+            f"$LLVM_OBJCOPY -O binary $SOURCE $TARGET --only-section=.text --only-section=.rodata --only-section=.got --only-section=.local.data --only-section=.data --only-section=.shared.data",
         ]
         ,suffix = '.sim',
         src_suffix = '.elf'

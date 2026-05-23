@@ -6,6 +6,12 @@ MEMORY {
     RAM (rwx) : ORIGIN = 0x90000000, LENGTH = 1024K /* RAM 起始地址 */
 }
 
+__thread_num = 16;
+__per_thread_local_size = 1K;
+__per_thread_local_size_log2 = 10;
+__per_thread_stack_size = 16K;
+__per_thread_stack_size_log2 = 14;
+
 ENTRY(_start)  /* 入口点为 _start */
 
 SECTIONS {
@@ -30,17 +36,26 @@ SECTIONS {
     /* 定义.got段在ROM中的加载地址 */
     _got_load = LOADADDR(.got);
 
-    /* .local 段 - 每个线程的本地数据，映射到共享内存区域 */
-    .local : {
-        _local_start = .;
-        *(.local .local.*)
-        _local_end = .;
+    /* .local.data 段 - 每线程本地数据的初始化模板，LMA 在 ROM */
+    _local_template_start = ORIGIN(LOCAL_MEM);
+    .local.data _local_template_start : {
+        _local_data_start = .;
+        *(.local.data .local.data.*)
+        . = ALIGN(4);
+        _local_data_end = .;
     } > LOCAL_MEM AT> ROM
 
-    /* 定义 .local 段在 ROM 中的加载地址 */
-    _local_load = LOADADDR(.local);
-    __per_thread_local_size = 1K;
-    __per_thread_local_size_log2 = 10;
+    _local_data_load = LOADADDR(.local.data);
+
+    /* .local 段 - 每线程本地/TLS scratch，NOLOAD 表示没有 ROM 初值 */
+    .local (NOLOAD) : {
+        _local_start = .;
+        *(.local .local.*)
+        *(.local.bss .local.bss.*)
+        . = ALIGN(4);
+        _local_end = .;
+    } > LOCAL_MEM
+    _local_template_end = _local_end;
 
     /* 初始化数据段（需从 ROM 拷贝到 RAM） */
     .data : {
@@ -52,16 +67,26 @@ SECTIONS {
     /* 定义 .data 段在 ROM 中的加载地址 */
     _data_load = LOADADDR(.data);
 
-    /* 添加自定义段定义 */
-    /* .shared 段 - 用于线程间共享的数据，映射到专门的共享内存区域 */
-    .shared : {
-        _shared_start = .;
-        *(.shared .shared.*)
-        _shared_end = .;
+    /* .shared.data 段 - shared memory 的初始化模板，LMA 在 ROM */
+    _shared_template_start = ORIGIN(SHARED_MEM);
+    .shared.data _shared_template_start : {
+        _shared_data_start = .;
+        *(.shared.data .shared.data.*)
+        . = ALIGN(4);
+        _shared_data_end = .;
     } > SHARED_MEM AT> ROM
 
-    /* 定义 .shared 段在 ROM 中的加载地址 */
-    _shared_load = LOADADDR(.shared);
+    _shared_data_load = LOADADDR(.shared.data);
+
+    /* .shared 段 - block 内共享 scratch，NOLOAD 表示没有 ROM 初值 */
+    .shared (NOLOAD) : {
+        _shared_start = .;
+        *(.shared .shared.*)
+        *(.shared.bss .shared.bss.*)
+        . = ALIGN(4);
+        _shared_end = .;
+    } > SHARED_MEM
+    _shared_template_end = _shared_end;
 
 
     /* .bss 段（需在启动代码中清零） */
@@ -73,7 +98,14 @@ SECTIONS {
     } > RAM
 
     __stack_pool_end = ORIGIN(RAM) + LENGTH(RAM);
-    __per_thread_stack_size = 16K;
-    __per_thread_stack_size_log2 = 14;
+
+    ASSERT((_shared_template_end - _shared_template_start) <= LENGTH(SHARED_MEM),
+           "shared storage exceeds SHARED_MEM")
+    ASSERT((_local_template_end - _local_template_start) <= __per_thread_local_size,
+           "local static storage exceeds per-thread local size")
+    ASSERT((__per_thread_local_size * __thread_num) <= LENGTH(LOCAL_MEM),
+           "LOCAL_MEM too small for per-thread local storage")
+    ASSERT(((_bss_end - ORIGIN(RAM)) + (__per_thread_stack_size * __thread_num)) <= LENGTH(RAM),
+           "RAM sections and per-thread stacks overlap")
 
 }
