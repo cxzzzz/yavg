@@ -45,3 +45,17 @@ bin/
 simWorkspace/
 tmp/
 null
+
+# Generated build outputs
+/build/
+
+# FPGA / Gowin generated outputs
+fpga/**/impl/
+fpga/**/*.gprj.user
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local editor/temp files
+*.swp

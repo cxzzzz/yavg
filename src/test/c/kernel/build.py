@@ -29,7 +29,7 @@ def Init(env):
 
     env['IR_OPT_LEVEL'] = '0'
 
-    env['LD_SCRIPT'] = os.path.join(env['ROOT_DIR'], 'src/main/c/kernel/linker.ld')
+    env['LD_SCRIPT'] = os.environ.get('LD_SCRIPT', os.path.join(env['ROOT_DIR'], 'src/main/c/kernel/linker.ld'))
     
     env['INC_FLAGS'] = f"-I{os.path.join(env['ROOT_DIR'], 'src/main/c/kernel/include')}"
     env['IR_FLAGS'] = "-target $TRIPLE -march=$MARCH -mabi=$MABI -O0 -nostdlib -ffreestanding -fno-discard-value-names $INC_FLAGS"
