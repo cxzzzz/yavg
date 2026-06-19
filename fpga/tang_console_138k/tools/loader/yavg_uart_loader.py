@@ -67,6 +67,48 @@ def load_image(port, base, image, verify):
         )
     if total_words >= 64 and (index + 1) % max(1, total_words // 20) == 0:
       print(f"loaded {index + 1}/{total_words} words", file=sys.stderr)
+  return padded
+
+
+def verify_image(port, base, image):
+  total_words = len(image) // 4
+  for index in range(total_words):
+    address = base + index * 4
+    value = struct.unpack_from("<I", image, index * 4)[0]
+    actual = read32(port, address)
+    if actual != value:
+      raise RuntimeError(
+        f"verify failed at 0x{address:08x}: expected 0x{value:08x}, got 0x{actual:08x}"
+      )
+
+
+def repair_image(port, base, image, passes):
+  total_words = len(image) // 4
+  for pass_index in range(passes):
+    fixed = 0
+    for index in range(total_words):
+      address = base + index * 4
+      value = struct.unpack_from("<I", image, index * 4)[0]
+      actual = read32(port, address)
+      if actual != value:
+        write32(port, address, value)
+        fixed += 1
+    print(f"repair pass {pass_index + 1}: rewrote {fixed} words", file=sys.stderr)
+    if fixed == 0:
+      return
+
+
+def dump_words(port, base, count):
+  for index in range(count):
+    address = base + index * 4
+    print(f"0x{address:08x}: 0x{read32(port, address):08x}")
+
+
+def dump_words_repeat(port, base, count, repeats):
+  for repeat in range(repeats):
+    if repeats > 1:
+      print(f"repeat {repeat + 1}/{repeats}")
+    dump_words(port, base, count)
 
 
 def main():
@@ -78,6 +120,12 @@ def main():
   parser.add_argument("--start", type=lambda x: int(x, 0), default=0, help="startup PC")
   parser.add_argument("--arg", type=lambda x: int(x, 0), default=0, help="startup argument")
   parser.add_argument("--verify", action="store_true", help="read back every written word")
+  parser.add_argument("--verify-after-load", action="store_true", help="read back the image after all writes complete")
+  parser.add_argument("--repair-passes", type=int, default=0, help="rewrite mismatched words for N verify passes")
+  parser.add_argument("--dump-words", type=int, default=0, help="dump N words from the load base after loading")
+  parser.add_argument("--dump-repeats", type=int, default=1, help="repeat --dump-words N times")
+  parser.add_argument("--skip-load", action="store_true", help="sync and debug an already-loaded image without writing it")
+  parser.add_argument("--no-start", action="store_true", help="load/debug only, do not send START")
   parser.add_argument("--terminal", action="store_true", help="print UART output after START")
   args = parser.parse_args()
 
@@ -92,7 +140,17 @@ def main():
   with serial.Serial(args.port, args.baud, timeout=1.0, write_timeout=1.0) as port:
     time.sleep(0.1)
     sync_loader(port)
-    load_image(port, args.base, image, args.verify)
+    padded = image + bytes((-len(image)) % 4)
+    if not args.skip_load:
+      padded = load_image(port, args.base, image, args.verify)
+      if args.repair_passes:
+        repair_image(port, args.base, padded, args.repair_passes)
+      if args.verify_after_load:
+        verify_image(port, args.base, padded)
+    if args.dump_words:
+      dump_words_repeat(port, args.base, args.dump_words, args.dump_repeats)
+    if args.no_start:
+      return
     start(port, args.start, args.arg)
     print(f"started pc=0x{args.start:08x} arg=0x{args.arg:08x}", file=sys.stderr)
 

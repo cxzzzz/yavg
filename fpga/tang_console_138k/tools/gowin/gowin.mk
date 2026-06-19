@@ -5,7 +5,6 @@ TARGET_DIR := $(abspath $(GOWIN_TOOLS_DIR)/../..)
 BUILD_TCL ?= $(GOWIN_TOOLS_DIR)/build-project.tcl
 
 GOWIN_SH ?= gw_sh
-GOWIN_GLOBAL_FREQ ?= default
 PROGRAMMER_CLI ?= programmer_cli
 
 DEVICE ?= GW5AST-138B
@@ -15,15 +14,22 @@ CABLE_INDEX ?= 4
 LOCATION ?=
 
 export LOCATION
+export PROGRAMMER_CLI
 
-.PHONY: all build program-sram scan scan-cables clean
+.PHONY: all build synth program-sram scan scan-cables clean
 
 all: build
 
 build:
-	$(GOWIN_SH) $(BUILD_TCL) $(GPRJ) $(GOWIN_GLOBAL_FREQ)
+	$(GOWIN_SH) $(BUILD_TCL) $(GPRJ) all
+
+synth:
+	$(GOWIN_SH) $(BUILD_TCL) $(GPRJ) syn
 
 program-sram:
+	@if [ -x "$(TARGET_DIR)/tools/program/ftdi-mode.sh" ]; then \
+		"$(TARGET_DIR)/tools/program/ftdi-mode.sh" status; \
+	fi
 	$(TARGET_DIR)/tools/program/program-sram.sh $(FS) $(DEVICE) $(FREQ) $(CABLE_INDEX)
 
 scan scan-cables:
