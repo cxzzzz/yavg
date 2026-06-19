@@ -15,9 +15,7 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
   def tailNodes() = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, ADD,SUB,SLT, XOR,OR,AND, SLL, SRL, SRA, SLTU, LUI,
-      MUL, MULH, MULHSU, MULHU,
-      DIV, DIVU, REM, REMU = newElement()
+    val NONE, ADD, SUB, SLT, XOR, OR, AND, SLL, SRL, SRA, SLTU, LUI = newElement()
   }
 
 
@@ -40,17 +38,6 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
     add(Yavg.XOR()).decode(intOp -> OPType.XOR, isImm -> False)
     add(Yavg.OR()).decode(intOp -> OPType.OR, isImm -> False)
     add(Yavg.AND()).decode(intOp -> OPType.AND, isImm -> False)
-
-    add(Yavg.MUL()).decode(intOp -> OPType.MUL, isImm -> False)
-    add(Yavg.MULH()).decode(intOp -> OPType.MULH, isImm -> False)
-    add(Yavg.MULHSU()).decode(intOp -> OPType.MULHSU, isImm -> False)
-    add(Yavg.MULHU()).decode(intOp -> OPType.MULHU, isImm -> False)
-
-    add(Yavg.DIV()).decode(intOp -> OPType.DIV, isImm -> False)
-    add(Yavg.REM()).decode(intOp -> OPType.REM, isImm -> False)
-    add(Yavg.DIVU()).decode(intOp -> OPType.DIVU, isImm -> False)
-    add(Yavg.REMU()).decode(intOp -> OPType.REMU, isImm -> False)
-
 
     add(Yavg.ADDI()).decode(intOp -> OPType.ADD, isImm -> True)
     add(Yavg.XORI()).decode(intOp -> OPType.XOR, isImm -> True)
@@ -77,7 +64,7 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
     val rwNode = pre.rwNode
 
     inNode >> ForkL(synchronous = false)>> Seq(opNode, rwNode)
-    opNode >> aluNode >-> wbNode
+    opNode >-> aluNode >-> wbNode
 
     val RS2Value = Payload(Bits(32 bits))
     val op = new opNode.Area{
@@ -135,53 +122,6 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
           is(OPType.LUI){
             this(RD.value, i) := this(RS2Value, i)
           }
-          is(OPType.MUL){
-            this(RD.value, i) := (this(RS1.value, i).asSInt * this(RS2Value, i).asSInt).asBits.resized
-          }
-          is(OPType.MULH){
-            this(RD.value, i) := (this(RS1.value, i).asSInt * this(RS2Value, i).asSInt)(63 downto 32).asBits
-          }
-          is(OPType.MULHSU){
-            this(RD.value, i) := (this(RS1.value, i).asSInt * this(RS2Value, i).asUInt.intoSInt)(63 downto 32).asBits
-          }
-          is(OPType.MULHU){
-            this(RD.value, i) := (this(RS1.value, i).asUInt * this(RS2Value, i).asUInt)(63 downto 32).asBits
-          }
-          is(OPType.DIV){
-            // RISC-V spec: DIV by zero returns -1, overflow returns MIN_INT
-            val dividend = this(RS1.value, i).asSInt
-            val divisor = this(RS2Value, i).asSInt
-            val quotient = dividend / divisor
-            val isDivZero = divisor === 0
-            val isOverflow = dividend === S"32'h80000000" && divisor === S(-1)
-            this(RD.value, i) := Mux(isDivZero, B"32'hFFFFFFFF",
-                                    Mux(isOverflow, B"32'h80000000",
-                                        quotient.asBits.resized))
-          }
-          is(OPType.DIVU){
-            // RISC-V spec: DIVU by zero returns 2^32-1
-            val divisor = this(RS2Value, i).asUInt
-            this(RD.value, i) := Mux(divisor === 0, B"32'hFFFFFFFF",
-                                     (this(RS1.value, i).asUInt / divisor).asBits.resized)
-          }
-          is(OPType.REM){
-            // RISC-V spec: REM by zero returns dividend, overflow returns 0
-            val dividend = this(RS1.value, i).asSInt
-            val divisor = this(RS2Value, i).asSInt
-            val remainder = dividend % divisor
-            val isDivZero = divisor === 0
-            val isOverflow = dividend === S"32'h80000000" && divisor === S(-1)
-            this(RD.value, i) := Mux(isDivZero, dividend.asBits,
-                                    Mux(isOverflow, B"32'h0",
-                                        remainder.asBits.resized))
-          }
-          is(OPType.REMU){
-            // RISC-V spec: REMU by zero returns dividend
-            val divisor = this(RS2Value, i).asUInt
-            this(RD.value, i) := Mux(divisor === 0, this(RS1.value, i),
-                                     (this(RS1.value, i).asUInt % divisor).asBits.resized)
-          }
-
           default{
             this(RD.value, i).assignDontCare()
           }
