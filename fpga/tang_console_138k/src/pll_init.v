@@ -16,8 +16,8 @@ output O_LOCK
 
 );
 
-localparam WAIT_TIME = 'd2000_000;
-localparam WAIT_CNT = (WAIT_TIME + CLK_PERIOD - 1) / CLK_PERIOD;
+localparam WAIT_TIME = 'd2000_000;      
+localparam WAIT_CNT = (WAIT_TIME + CLK_PERIOD - 1) / CLK_PERIOD; 
 localparam WAIT_WIDTH = $clog2(WAIT_CNT + 1);
 
 reg [WAIT_WIDTH-1:0] waitcnt = 'd0;
@@ -42,14 +42,14 @@ begin
         begin
             enable_r <= {enable_r[0], 1'b1};
         end
-end
+end 
 
 always @(posedge CLKIN or negedge Enable)
 begin
     if (Enable == 1'b0)
         begin
             RomDreg <= 16'h0000;
-
+            
             Rom[00] <= 16'h1400;    //1
             Rom[01] <= (MULTI_FAC > 34) ? 16'h1401
                     :  (MULTI_FAC > 16) ? 16'h1400
@@ -67,7 +67,7 @@ begin
                     :  (MULTI_FAC > 16) ? 16'h0602
                     :                     16'h0601;    //6
             Rom[06] <= 16'h0000;    //over
-
+                        
             Rom[07] <= (MULTI_FAC > 34) ? 16'h1402
                     :  (MULTI_FAC > 16) ? 16'h1401
                     :                     16'h1400;    //2.5
@@ -103,7 +103,7 @@ always @ (*) begin
         6'bx01_110  :   RomAddrVld = 4'd2;
         6'b011_10x  :   RomAddrVld = 4'd3;
         6'b111_0xx  :   RomAddrVld = 4'd4;
-
+                                     
         6'bxxx_011  :   RomAddrVld = 4'd1;
         6'bxx0_110  :   RomAddrVld = 4'd7;
         6'bx01_100  :   RomAddrVld = 4'd8;
@@ -115,11 +115,11 @@ always @ (*) begin
         6'bx01_000  :   RomAddrVld = 4'd3;
         6'b010_000  :   RomAddrVld = 4'd4;
         6'b100_000  :   RomAddrVld = 4'd5;
-
+                                     
         6'b000_000  :   RomAddrVld = 4'd8;
-
+                                     
         default     :   RomAddrVld = 4'd8;
-    endcase
+    endcase                          
 end
 
 
@@ -146,7 +146,7 @@ begin
     else
         begin
             case (state)
-                IDLE:
+                IDLE: 
                     begin
                     state<=STATE1;
                     end
@@ -170,7 +170,7 @@ begin
                     end
                 STATE4:
                     begin
-                    state<=STATE5;
+                    state<=STATE5;               
                     end
                 STATE5:
                     begin
@@ -202,10 +202,10 @@ always @(posedge CLKIN)
 begin
 
 
-    Waitlock <= (&waitcnt == 1'b1) ? 1'b1 : 1'b0;
-
+    Waitlock <= (&waitcnt == 1'b1) ? 1'b1 : 1'b0; 
+    
     waitcnt <= (state==STATE3) ? (waitcnt+1) : 'd0;
-
+    
     if (~Enable)    locksig <= 8'b0000_0000;
     else    if (state==STATE4)   locksig[RomAddr[3:0]] <= PLLLOCK;
 
@@ -218,3 +218,6 @@ assign O_RST = (~Enable) || (state==STATE2) ? 1'b1 : 1'b0;
 assign O_LOCK = (state==STATE7) ? PLLLOCK : 1'b0;
 
 endmodule
+
+
+

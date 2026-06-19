@@ -87,7 +87,7 @@ object TangConsoleYavgTopMain extends App {
     globalMemMap = SizeMapping(0x9000_0000L, 64 KiB),
     localMemMap = SizeMapping(0x8800_0000L, 64 KiB),
     romMemMap = SizeMapping(0x0000_0000L, 32 KiB),
-    defaultFreq = 6 MHz
+    defaultFreq = 10 MHz
   )
 
   SpinalConfig(
