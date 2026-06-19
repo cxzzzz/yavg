@@ -90,8 +90,7 @@ class UartLoader(cp: yavg.YavgCoreParam,
   val respData = Reg(Bits(32 bits)) init 0
   val respIndex = Reg(UInt(3 bits)) init 0
   val sendSyncAck = RegInit(False)
-  val writeCmdDone = RegInit(False)
-  val writeDataDone = RegInit(False)
+  val deactivateAfterResp = RegInit(False)
 
   def captureByte(target: Bits, index: UInt): Bits = {
     val next = Bits(target.getWidth bits)
@@ -136,6 +135,7 @@ class UartLoader(cp: yavg.YavgCoreParam,
         respData := B(0x55555555L, 32 bits)
         respIndex := 0
         sendSyncAck := True
+        deactivateAfterResp := False
         goto(sendResp)
       }
     }
@@ -158,6 +158,7 @@ class UartLoader(cp: yavg.YavgCoreParam,
           respStatus := B(0xee, 8 bits)
           respData := B(1, 32 bits)
           respIndex := 0
+          deactivateAfterResp := False
           goto(sendResp)
         }
       }
@@ -177,6 +178,7 @@ class UartLoader(cp: yavg.YavgCoreParam,
               respStatus := B(0xee, 8 bits)
               respData := B(2, 32 bits)
               respIndex := 0
+              deactivateAfterResp := False
               goto(sendResp)
             } otherwise {
               goto(axiReadCmd)
@@ -199,10 +201,9 @@ class UartLoader(cp: yavg.YavgCoreParam,
               respStatus := B(0xee, 8 bits)
               respData := B(2, 32 bits)
               respIndex := 0
+              deactivateAfterResp := False
               goto(sendResp)
             } otherwise {
-              writeCmdDone := False
-              writeDataDone := False
               goto(axiWrite)
             }
           }
@@ -211,18 +212,12 @@ class UartLoader(cp: yavg.YavgCoreParam,
     }
 
     axiWrite.whenIsActive {
-      axi.arw.valid := !writeCmdDone
+      axi.arw.valid := True
       axi.arw.addr := addr.resized
       axi.arw.write := True
-      axi.w.valid := !writeDataDone
+      axi.w.valid := True
       axi.w.data := data
-      when(axi.arw.fire) {
-        writeCmdDone := True
-      }
-      when(axi.w.fire) {
-        writeDataDone := True
-      }
-      when((writeCmdDone || axi.arw.fire) && (writeDataDone || axi.w.fire)) {
+      when(axi.arw.fire && axi.w.fire) {
         goto(axiWriteRsp)
       }
     }
@@ -233,6 +228,7 @@ class UartLoader(cp: yavg.YavgCoreParam,
         respStatus := Mux(axi.b.resp === Axi4.resp.OKAY, B(0x00, 8 bits), B(0xee, 8 bits))
         respData := B(0, 32 bits)
         respIndex := 0
+        deactivateAfterResp := False
         goto(sendResp)
       }
     }
@@ -252,6 +248,7 @@ class UartLoader(cp: yavg.YavgCoreParam,
         respStatus := Mux(axi.r.resp === Axi4.resp.OKAY, B(0x00, 8 bits), B(0xee, 8 bits))
         respData := axi.r.data
         respIndex := 0
+        deactivateAfterResp := False
         goto(sendResp)
       }
     }
@@ -264,7 +261,7 @@ class UartLoader(cp: yavg.YavgCoreParam,
         respStatus := B(0x00, 8 bits)
         respData := B(0, 32 bits)
         respIndex := 0
-        active := False
+        deactivateAfterResp := True
         goto(sendResp)
       }
     }
@@ -276,6 +273,10 @@ class UartLoader(cp: yavg.YavgCoreParam,
         respIndex := respIndex + 1
         when(respIndex === 5) {
           sendSyncAck := False
+          when(deactivateAfterResp) {
+            active := False
+            deactivateAfterResp := False
+          }
           goto(waitMagic)
         }
       }

@@ -22,6 +22,7 @@ module Ram_1wrs #(
     localparam integer BANK_SEL_WIDTH = BANK_COUNT <= 2 ? 1 : $clog2(BANK_COUNT);
 
     wire [BANK_SEL_WIDTH-1:0] bank_sel = addr[ADDR_WIDTH-1:BANK_ADDR_WIDTH];
+    reg [BANK_SEL_WIDTH-1:0] bank_sel_reg;
     wire [BANK_ADDR_WIDTH-1:0] bank_addr = addr[BANK_ADDR_WIDTH-1:0];
     wire [wordWidth-1:0] bank_rdData [0:BANK_COUNT-1];
 
@@ -32,9 +33,15 @@ module Ram_1wrs #(
     always @(*) begin
         rd_mux = {wordWidth{1'b0}};
         for (i = 0; i < BANK_COUNT; i = i + 1) begin
-            if (bank_sel == i[BANK_SEL_WIDTH-1:0]) begin
+            if (bank_sel_reg == i[BANK_SEL_WIDTH-1:0]) begin
                 rd_mux = bank_rdData[i];
             end
+        end
+    end
+
+    always @(posedge clk) begin
+        if (en) begin
+            bank_sel_reg <= bank_sel;
         end
     end
 
