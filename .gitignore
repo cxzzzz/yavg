@@ -59,3 +59,7 @@ __pycache__/
 
 # Local editor/temp files
 *.swp
+
+# Gowin PLL implementation generated locally from gowin_pll.mod
+fpga/tang_console_138k/src/gowin_pll/gowin_pll_mod.v
+fpga/tang_console_138k/src/gowin_pll/*_tmp.v

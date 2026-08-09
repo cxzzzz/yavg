@@ -7,17 +7,17 @@ object KernelCases {
     TestCase(
       name = "transpose",
       description = "Transpose kernel",
-      program = Program.fromBinary("src/test/c/kernel/transpose/build/transpose.bin")
+      program = Program.fromBinary("src/test/c/kernel/transpose/transpose.bin")
     ),
     TestCase(
       name = "vectorAdd",
       description = "Vector addition kernel",
-      program = Program.fromBinary("src/test/c/kernel/vector_add/build/vector_add.bin")
+      program = Program.fromBinary("src/test/c/kernel/vector_add/vector_add.bin")
     ),
     TestCase(
       name = "sharedMemReduction",
       description = "Shared memory reduction kernel",
-      program = Program.fromBinary("src/test/c/kernel/shared_memory_reduction/build/shared_memory_reduction.bin")
+      program = Program.fromBinary("src/test/c/kernel/shared_memory_reduction/shared_memory_reduction.bin")
     )
   )
 

@@ -7,7 +7,7 @@
 
 -mod_name Gowin_PLL_MOD
 -file_name gowin_pll_mod
--path /home/cxzzzz/Programming/hardware/yavg/fpga/tang_console_138k/src/gowin_pll/
+-path ./
 -type PLL_ADV
 -file_type vlg
 -ip_version 1.0

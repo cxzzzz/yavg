@@ -2,6 +2,7 @@ from SCons.Builder import Builder
 
 import os
 import glob
+import shutil
 
 def Init(env):
     env['ROOT_DIR'] = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../../'))
@@ -67,10 +68,21 @@ def Build(env):
     elf_target = env.OtoE(target=f"build/{env['PROJECT']}.elf", source=c_object_targets + asm_object_targets)
     env.Alias('elf', elf_target)
     bin_target = env.EtoB(target=f"build/{env['PROJECT']}.bin", source=f"build/{env['PROJECT']}.elf")
-    env.Alias('bin', bin_target)
+
+    def copyKernelImage(target, source, _env):
+        shutil.copy2(str(source[0]), str(target[0]))
+        return 0
+
+    image_target = env.Command(
+        target=f"{env['PROJECT']}.bin",
+        source=bin_target,
+        action=copyKernelImage,
+    )
+    env.NoClean(image_target)
+    env.Alias('bin', image_target)
     disassemble_target = env.EtoD(target=f"build/{env['PROJECT']}.dis", source=f"build/{env['PROJECT']}.elf")
     env.Alias('disassemble', disassemble_target)
-    env.Default(bin_target)
+    env.Default(image_target)
 
     env.Alias('clean', env.Command(
         target='clean', #fake target
