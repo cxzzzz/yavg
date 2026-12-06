@@ -9,7 +9,7 @@ import yavg.isa.Yavg.ADDI
 import yavg.isa.YavgTopContext
 import yavg.rtl.board.tangconsole.TangConsoleYavgTop
 import yavg.rtl.core.YavgCore
-import yavg.test.cases.{Program, TestCase, TestInfra}
+import yavg.test.cases.{Asm, Program, TestCase}
 import yavg.test.runner.{SimRunner, TangConsoleTarget}
 import yavg.{YavgCoreParam, YavgSocketParam, YavgTopParam}
 
@@ -38,7 +38,7 @@ class TangConsoleYavgTopCases extends AnyFlatSpec with Matchers {
       description = "Load a tiny program, start warp 0, execute one ADDI, then exit",
       program = Program.empty.codeAt(0L)(
         ADDI().RS1(0).RD(1).IMM(1),
-        TestInfra.exit
+        Asm.EXIT()
       )
     )
 

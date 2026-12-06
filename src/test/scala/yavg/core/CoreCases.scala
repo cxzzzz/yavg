@@ -10,7 +10,7 @@ import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.loadstore.{CoalescedLoadStorePlugin, LoadStoreService}
 import yavg.rtl.core.issue.scoreboard.EntryBasedWarpScoreboardPlugin
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
-import yavg.test.cases.{InstrDirectedCases, InstrRandomCases, KernelCases, TestInfra}
+import yavg.test.cases.{InstrDirectedCases, InstrRandomCases, KernelCases}
 import yavg.test.runner._
 
 class CoreCases extends AnyFlatSpec with Matchers {
@@ -27,7 +27,7 @@ class CoreCases extends AnyFlatSpec with Matchers {
     new Tag("directedInstr"),
   ) in {
     val supported = defaultRunner.supportedInstrs
-    val cases = InstrDirectedCases.all(defaultCp).filter(tc => TestInfra.canRun(tc.program, supported))
+    val cases = InstrDirectedCases.all(defaultCp).filter(_.program.canRun(supported))
     defaultRunner.run(cases)
   }
 

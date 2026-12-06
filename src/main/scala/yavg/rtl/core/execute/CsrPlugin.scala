@@ -47,25 +47,25 @@ class CsrPlugin(cp:YavgCoreParam) extends ExecutePlugin{
       RD.strb.setAll()
 
       switch(this(IMM_I.value)){
-        is(0xCC0){
+        is(Yavg.CSR.TID){
           for(i <- 0 until cp.threadNumPerWarp){
             this(RD.value, i) := i
           }
         }
 
-        is(0xCC1){
+        is(Yavg.CSR.WID){
           for(i <- 0 until cp.threadNumPerWarp){
             this(RD.value, i) := cp.warpId.asBits.resized
           }
         }
 
-        is(0xCC4){
+        is(Yavg.CSR.TMASK){
           for(i <- 0 until cp.threadNumPerWarp){
             this(RD.value, i) := this(cp.threadMask).resized
           }
         }
 
-        is(0xF14){
+        is(Yavg.CSR.GID){
           for(i <- 0 until cp.threadNumPerWarp){
             this(RD.value, i) := (cp.warpId*cp.threadNumPerWarp + i).asBits.resized
           }

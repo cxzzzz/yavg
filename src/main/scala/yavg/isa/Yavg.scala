@@ -296,41 +296,42 @@ object Yavg extends AreaRoot{
   //  }
   //}
 
+  /** Named CSR addresses for YAVG. */
+  object CSR {
+    val TID   = 0xCC0 // thread ID within warp
+    val WID   = 0xCC1 // warp ID within core
+    val TMASK = 0xCC4 // active thread mask of current warp
+    val GID   = 0xF14 // global thread ID (warpId * threadNumPerWarp + threadId)
+    val ALL   = IndexedSeq(TID, WID, TMASK, GID)
+  }
+
+  private def readCsr(addr: Int, warpId: Int, threadId: Int)(implicit ctx: Context): Int = {
+    val cp = ctx.host[YavgCoreParam]
+    addr match {
+      case CSR.TID   => threadId
+      case CSR.WID   => warpId
+      case CSR.TMASK => ctx.host[SchedulePlugin].activeThreadMask(warpId)
+      case CSR.GID   => warpId * cp.threadNumPerWarp + threadId
+    }
+  }
+
   case class CSRRS() extends IType with ThreadIndependentInstructionModel {
     val uop = SingleDecoding(M"-----------------010-----1110011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
-    override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
+    override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      val cp = ctx.host[YavgCoreParam]
-
       assert(RS1.addr == 0, "csrrs only support rs=0")
-      var rdValue = 0
-      IMM.value.toInt match {
-        case 0xCC0 => rdValue =  threadId
-        case 0xCC1 => rdValue =  warpId
-        case 0xCC4 => rdValue =  ctx.host[SchedulePlugin].activeThreadMask(warpId)
-        case 0xF14 => rdValue =  warpId * cp.threadNumPerWarp + threadId
-      }
-      reg.write(warpId)(threadId)(RD.addr, rdValue)
+      reg.write(warpId)(threadId)(RD.addr, readCsr(IMM.value.toInt, warpId, threadId))
     }
   }
 
   case class CSRRC() extends IType with ThreadIndependentInstructionModel {
     val uop = SingleDecoding(M"-----------------011-----1110011")
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
-    override def threadSim(warpId:Int, threadId: Int)(implicit ctx: Context): Unit = {
+    override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      val cp = ctx.host[YavgCoreParam]
-
-      assert(RS1.addr == 0, "csrrs only support rs=0")
-      var rdValue = 0
-      IMM.value.toInt match {
-        case 0xCC0 => rdValue =  threadId
-        case 0xCC1 => rdValue =  warpId
-        case 0xCC4 => rdValue =  ctx.host[SchedulePlugin].activeThreadMask(warpId)
-        case 0xF14 => rdValue =  warpId * cp.threadNumPerWarp + threadId
-      }
-      reg.write(warpId)(threadId)(RD.addr, rdValue)
+      assert(RS1.addr == 0, "csrrc only support rs=0")
+      reg.write(warpId)(threadId)(RD.addr, readCsr(IMM.value.toInt, warpId, threadId))
     }
   }
 

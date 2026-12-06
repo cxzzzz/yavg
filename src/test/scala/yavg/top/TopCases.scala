@@ -33,7 +33,7 @@ class TopCases extends AnyFlatSpec with Matchers {
           ADDI().RS1(0).RD(1).IMM(0x20),
           LW().RS1(1).RD(2).IMM(0),
           ADDI().RS1(2).RD(3).IMM(1),
-          TestInfra.exit
+          Asm.EXIT()
         )
         .dataAt(0x20L, Array(0x78, 0x56, 0x34, 0x12))
     )
@@ -43,8 +43,8 @@ class TopCases extends AnyFlatSpec with Matchers {
   "directed instr tests" should "sim pass" taggedAs(
     new Tag("directedInstr"),
   ) in {
-    val cases = InstrDirectedCases.all(defaultTp.socketParam.coreParam).filter(tc =>
-      TestInfra.canRun(tc.program, defaultRunner.supportedInstrs)
+    val cases = InstrDirectedCases.all(defaultTp.socketParam.coreParam).filter(
+      _.program.canRun(defaultRunner.supportedInstrs)
     )
     defaultRunner.run(cases)
   }
