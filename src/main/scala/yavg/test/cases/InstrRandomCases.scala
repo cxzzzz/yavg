@@ -23,6 +23,7 @@ object InstrRandomCases {
     case i: Store      => store(i, cp)
     case _: SPLIT      => split(cp)
     case _: JOIN       => join(cp)
+    case _: PRED       => pred(cp)
     case _: TMC        => tmc(cp)
     case _: WSPAWN     => wspawn(cp)
     case _: BAR        => bar(cp)
@@ -212,6 +213,30 @@ object InstrRandomCases {
     )
   }
 
+  private def pred(cp: YavgCoreParam): TestCase = {
+    val fullMask = fullThreadMask(cp)
+    val neg = Gen.oneOf(0, 1).sample.get
+    val exitCond = if (neg == 1) 1 else 0
+    TestCase(
+      name = "random_PRED",
+      description = s"Random PRED test (neg=$neg)",
+      program = Program.empty.codeAt(0L)(
+        ORI().RS1(0).RD(1).IMM(fullMask),
+        TMC().RS1(1),
+        CSRRS().RS1(0).IMM(0xCC4).RD(2),
+        CSRRS().RS1(0).IMM(0xCC0).RD(10),
+        ANDI().RS1(10).RD(11).IMM(1),
+        PRED().RS1(11).RS2(2).NEG(neg),
+        ORI().RS1(0).RD(6).IMM(100),
+        ADDI().RS1(0).RD(11).IMM(exitCond),
+        PRED().RS1(11).RS2(2).NEG(neg),
+        ORI().RS1(0).RD(7).IMM(200),
+        exit
+      ),
+      tags = Set("random")
+    )
+  }
+
   private def tmc(cp: YavgCoreParam): TestCase = {
     val mask = randomThreadMask(cp)
     TestCase(
@@ -271,7 +296,7 @@ object InstrRandomCases {
   // ==================== CSR 指令 ====================
 
   private def csrrs(cp: YavgCoreParam): TestCase = {
-    val csrAddr = Gen.oneOf(Seq(0xCC0, 0xCC1, 0xF14)).sample.get
+    val csrAddr = Gen.oneOf(Seq(0xCC0, 0xCC1, 0xCC4, 0xF14)).sample.get
     TestCase(
       name = "random_CSRRS",
       description = s"Random CSRRS with csr=0x${csrAddr.toHexString}",
@@ -284,7 +309,7 @@ object InstrRandomCases {
   }
 
   private def csrrc(cp: YavgCoreParam): TestCase = {
-    val csrAddr = Gen.oneOf(Seq(0xCC0, 0xCC1, 0xF14)).sample.get
+    val csrAddr = Gen.oneOf(Seq(0xCC0, 0xCC1, 0xCC4, 0xF14)).sample.get
     TestCase(
       name = "random_CSRRC",
       description = s"Random CSRRC with csr=0x${csrAddr.toHexString}",

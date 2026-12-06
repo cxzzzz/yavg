@@ -20,7 +20,7 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
   def tailNodes = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, SPLIT , JOIN = newElement()
+    val NONE, SPLIT, JOIN, PRED = newElement()
   }
 
   case class IPDOMItem(pcWidth:Int, threadNum:Int) extends Bundle{
@@ -35,7 +35,7 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
     decodeDefault(op -> OPType.NONE)
     add(Yavg.SPLIT()).decode(op -> OPType.SPLIT)
     add(Yavg.JOIN()).decode(op -> OPType.JOIN)
-    //add(Vortex.PRED()).decode(op -> OPType.PRED)
+    add(Yavg.PRED()).decode(op -> OPType.PRED)
 
     val uwsNode = host[ScheduleService].addUpdateWarpStatusNode()
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
@@ -148,6 +148,25 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
             pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := cp.threadMask)
             pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := cp.pc + cp.instrByte)
           }
+        }
+
+        is(OPType.PRED) {
+          val isNeg = this(Yavg.PRED().NEG)(0)
+          val predCond = Mux(isNeg, ~cond, cond)
+          val nextTMask = cp.threadMask & predCond
+          val fallbackTMask = rs2Values(lastActiveThreadIdx)(0 until cp.threadNumPerWarp)
+
+          when(this.isFiring) {
+            for (i <- 0 until cp.threadNumPerWarp) {
+              when(cp.threadMask(i)) {
+                assert(rs2Values(i)(0 until cp.threadNumPerWarp) === fallbackTMask, "pred fallback tmask divaricated")
+              }
+            }
+            assert(fallbackTMask.orR, "pred fallback tmask must be non-zero")
+          }
+
+          pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := Mux(nextTMask.orR, nextTMask, fallbackTMask))
+          pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := cp.pc + cp.instrByte)
         }
       }
 

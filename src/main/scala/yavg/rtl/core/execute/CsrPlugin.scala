@@ -59,6 +59,12 @@ class CsrPlugin(cp:YavgCoreParam) extends ExecutePlugin{
           }
         }
 
+        is(0xCC4){
+          for(i <- 0 until cp.threadNumPerWarp){
+            this(RD.value, i) := this(cp.threadMask).resized
+          }
+        }
+
         is(0xF14){
           for(i <- 0 until cp.threadNumPerWarp){
             this(RD.value, i) := (cp.warpId*cp.threadNumPerWarp + i).asBits.resized

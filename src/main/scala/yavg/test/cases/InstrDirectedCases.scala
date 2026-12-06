@@ -505,6 +505,86 @@ object InstrDirectedCases {
           exit
         )),
 
+      TestCase("PRED_reduce_and_restore", "PRED reduces active threads and restores fallback on all-false",
+        Program.empty.codeAt(0L)(
+          ORI().RS1(0).RD(1).IMM(fullMask),
+          TMC().RS1(1),
+          CSRRS().RS1(0).IMM(0xCC4).RD(2),       // saved tmask = fullMask
+          CSRRS().RS1(0).IMM(0xCC0).RD(3),       // tid in warp
+          ADDI().RS1(0).RD(4).IMM(half),
+          SLT().RS1(3).RS2(4).RD(5),             // cond = tid < half
+          PRED().RS1(5).RS2(2).NEG(0),           // keep tid < half
+          ORI().RS1(0).RD(6).IMM(100),           // only tid < half execute
+          ADDI().RS1(0).RD(5).IMM(0),            // all active threads cond = 0
+          PRED().RS1(5).RS2(2).NEG(0),           // all false -> restore fullMask
+          CSRRS().RS1(0).IMM(0xCC4).RD(7),       // verify restored tmask == fullMask
+          ORI().RS1(0).RD(8).IMM(200),           // all threads execute
+          exit
+        )),
+
+      TestCase("PRED_neg_reduce_and_restore", "PRED(neg=1) keeps cond==0 threads and restores fallback on all-true",
+        Program.empty.codeAt(0L)(
+          ORI().RS1(0).RD(1).IMM(fullMask),
+          TMC().RS1(1),
+          CSRRS().RS1(0).IMM(0xCC4).RD(2),       // saved tmask = fullMask
+          CSRRS().RS1(0).IMM(0xCC0).RD(3),       // tid in warp
+          ADDI().RS1(0).RD(4).IMM(half),
+          SLT().RS1(3).RS2(4).RD(5),             // exit_cond = tid < half
+          PRED().RS1(5).RS2(2).NEG(1),           // keep tid >= half (exit_cond == 0)
+          ORI().RS1(0).RD(6).IMM(111),           // only tid >= half execute
+          ADDI().RS1(0).RD(5).IMM(1),            // all active threads exit_cond = 1
+          PRED().RS1(5).RS2(2).NEG(1),           // all true -> restore fullMask
+          CSRRS().RS1(0).IMM(0xCC4).RD(7),       // verify restored tmask == fullMask
+          ORI().RS1(0).RD(8).IMM(222),           // all threads execute
+          exit
+        )),
+
+      TestCase("PRED_all_false_immediate_restore", "PRED with all threads false keeps fallback mask intact",
+        Program.empty.codeAt(0L)(
+          ORI().RS1(0).RD(1).IMM(fullMask),
+          TMC().RS1(1),
+          CSRRS().RS1(0).IMM(0xCC4).RD(2),       // saved tmask
+          ADDI().RS1(0).RD(5).IMM(0),            // all false
+          PRED().RS1(5).RS2(2).NEG(0),           // immediately restore saved tmask
+          CSRRS().RS1(0).IMM(0xCC4).RD(7),       // verify tmask still fullMask
+          ORI().RS1(0).RD(8).IMM(333),
+          exit
+        )),
+
+      TestCase("PRED_multi_iter_divergent_loop", "Divergent loop where each thread runs tid+1 iterations",
+        Program.empty.codeAt(0L)(
+          // 0: activate all threads in warp
+          ORI().RS1(0).RD(1).IMM(fullMask),
+          // 1: tmc fullMask
+          TMC().RS1(1),
+          // 2: r2 = saved tmask
+          CSRRS().RS1(0).IMM(0xCC4).RD(2),
+          // 3: r3 = tid in warp (remaining iterations = tid + 1)
+          CSRRS().RS1(0).IMM(0xCC0).RD(3),
+          // 4: r3 = tid + 1
+          ADDI().RS1(3).RD(3).IMM(1),
+          // 5: r4 = accumulator = 0
+          ADDI().RS1(0).RD(4).IMM(0),
+          // 6 (loop header): r5 = (0 < r3) i.e. r3 > 0
+          SLT().RS1(0).RS2(3).RD(5),
+          // 7: pred r5, r2  (mute threads with r3==0; when all finish, restore fullMask)
+          PRED().RS1(5).RS2(2).NEG(0),
+          // 8: if r5 == 0, jump +4 instrs (+16 bytes -> IMM=8) to 12 (loop exit)
+          BEQ().RS1(5).RS2(0).IMM(8),
+          // 9 (body): r4 += 10
+          ADDI().RS1(4).RD(4).IMM(10),
+          // 10: r3 -= 1
+          ADDI().RS1(3).RD(3).IMM(-1),
+          // 11: jump back -5 instrs (-20 bytes -> IMM=-10) to 6 (loop header)
+          JAL().RD(0).IMM(-10),
+          // 12 (exit): all threads active again! write post-loop marker and read tmask
+          CSRRS().RS1(0).IMM(0xCC4).RD(7),
+          // 13: post-loop work by all threads
+          ADDI().RS1(4).RD(8).IMM(1),
+          // 14: exit
+          exit
+        )),
+
       TestCase("BAR_sync", "Barrier synchronization",
         Program.empty.codeAt(0L)(
           ORI().RS1(0).RD(1).IMM(2),             // spawn 2 warps
@@ -549,6 +629,14 @@ object InstrDirectedCases {
     TestCase("CSRRS_warpId", "Read warp ID CSR",
       Program.empty.codeAt(0L)(
         CSRRS().RS1(0).IMM(0xCC1).RD(1),     // warp ID
+        exit
+      )),
+
+    TestCase("CSRRS_tmask", "Read active thread mask CSR",
+      Program.empty.codeAt(0L)(
+        ORI().RS1(0).RD(2).IMM(fullThreadMask(cp)),
+        TMC().RS1(2),
+        CSRRS().RS1(0).IMM(0xCC4).RD(1),     // active thread mask
         exit
       ))
   )

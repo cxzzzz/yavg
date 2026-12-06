@@ -308,6 +308,7 @@ object Yavg extends AreaRoot{
       IMM.value.toInt match {
         case 0xCC0 => rdValue =  threadId
         case 0xCC1 => rdValue =  warpId
+        case 0xCC4 => rdValue =  ctx.host[SchedulePlugin].activeThreadMask(warpId)
         case 0xF14 => rdValue =  warpId * cp.threadNumPerWarp + threadId
       }
       reg.write(warpId)(threadId)(RD.addr, rdValue)
@@ -326,6 +327,7 @@ object Yavg extends AreaRoot{
       IMM.value.toInt match {
         case 0xCC0 => rdValue =  threadId
         case 0xCC1 => rdValue =  warpId
+        case 0xCC4 => rdValue =  ctx.host[SchedulePlugin].activeThreadMask(warpId)
         case 0xF14 => rdValue =  warpId * cp.threadNumPerWarp + threadId
       }
       reg.write(warpId)(threadId)(RD.addr, rdValue)
@@ -730,13 +732,38 @@ object Yavg extends AreaRoot{
       }
     }
   }
-  /*
   val PRED_NEG = ImmOperand(1)
-  case class PRED() extends VortexInstr with WarpIndependentInstructionModel[VortexSimContext] {
-    val RS1 = registerOperand(Vortex.RS1,  MultiRange(15 to 19))
-    val RS2 = registerOperand(Vortex.RS2,  MultiRange(20 to 24))
-    val NEG = registerOperand(PRED_NEG,  MultiRange(7 to 7))
-    val uop = SingleDecoding(M"0001000----------000-----0000011")
-    override def warpSim(warpId: Int)(implicit ctx: VortexSimContext): Unit = ???
-  }*/
+  case class PRED() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
+    val RS1 = registerOperand(Yavg.RS1, MultiRange(15 to 19))
+    val RS2 = registerOperand(Yavg.RS2, MultiRange(20 to 24))
+    val NEG = registerOperand(PRED_NEG, MultiRange(25 to 25))
+    val uop = SingleDecoding(M"000000-----------010000000001011")
+
+    override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
+      val sch = ctx.host[SchedulePlugin]
+      val reg = ctx.host[RegFileService]
+      val cp = ctx.host[YavgCoreParam]
+
+      val oldThreadMasks = sch.activeThreads(warpId).map(_.get)
+      val lastActiveThreadIndex = getLastActiveThreadIndex(oldThreadMasks)
+      val maskBitMask = (BigInt(1) << cp.threadNumPerWarp) - 1
+      val fallbackTMask = reg.read(warpId)(lastActiveThreadIndex)(RS2.addr) & maskBitMask
+      val isNeg = (NEG.value & 1) == 1
+
+      for (i <- 0 until cp.threadNumPerWarp if oldThreadMasks(i)) {
+        assert((reg.read(warpId)(i)(RS2.addr) & maskBitMask) == fallbackTMask, "pred fallback tmask divaricated")
+      }
+      assert(fallbackTMask != 0, "pred fallback tmask must be non-zero")
+
+      val nextThreadMasks = for (i <- 0 until cp.threadNumPerWarp) yield {
+        val rawCond = (reg.read(warpId)(i)(RS1.addr) & 1) == 1
+        val predCond = if (isNeg) !rawCond else rawCond
+        oldThreadMasks(i) && predCond
+      }
+
+      val fallbackThreadMasks = (0 until cp.threadNumPerWarp).map(i => ((fallbackTMask >> i) & 1) == 1)
+      val targetThreadMasks = if (nextThreadMasks.exists(identity)) nextThreadMasks else fallbackThreadMasks
+      sch.activeThreads(warpId).lazyZip(targetThreadMasks).foreach(_.update(_))
+    }
+  }
 }

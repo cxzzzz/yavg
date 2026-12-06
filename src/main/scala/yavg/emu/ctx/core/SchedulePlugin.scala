@@ -39,6 +39,9 @@ class SchedulePlugin(cp:YavgCoreParam) extends StatefulContextPlugin {
     warpPCs.foreach(_.update(pc, bySelf = false))
   }
 
+  def activeThreadMask(warpId: Int): Int =
+    activeThreads(warpId).zipWithIndex.filter(_._1.get).map(p => 1 << p._2).sum
+
   for(warpId <- 0 until cp.warpNum){
     warpPCs(warpId).addListener((pc:Long) => {
       isWarpPCsUpdated(warpId) = true
