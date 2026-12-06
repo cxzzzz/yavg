@@ -76,16 +76,14 @@ sbt 'testOnly yavg.top.TopCases -- -z "divergentControlFlow kernel"'
 
 ### Build kernels
 
-Build the LLVM plugin under `compiler/yavg-pass/` and compile a kernel with standard LLVM/Clang:
+Build the LLVM plugin under `compiler/yavg-pass/` and compile kernels with standard LLVM/Clang:
 
 ```bash
-# Build the LLVM plugin
-cmake -S compiler/yavg-pass -B compiler/yavg-pass/build \
-  -DLLVM_DIR=/usr/lib/llvm-20/lib/cmake/llvm
-cmake --build compiler/yavg-pass/build
+# Build the LLVM plugin and all kernels
+make kernels -j
 
-# Compile a kernel to .bin
-TOOLCHAIN_PATH=/usr/lib/llvm-20/bin scons -C src/test/c/kernel/vector_add
+# Or compile a single kernel (override TOOLCHAIN_PATH / LLVM_DIR if needed)
+make kernel-vector_add TOOLCHAIN_PATH=/usr/lib/llvm-20/bin
 ```
 
 ## Repository layout

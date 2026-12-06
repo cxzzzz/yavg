@@ -82,13 +82,11 @@ sbt 'testOnly yavg.top.TopCases -- -z "divergentControlFlow kernel"'
 使用标准 LLVM/Clang 构建 `compiler/yavg-pass/` 中的插件并编译 kernel：
 
 ```bash
-# 编译 LLVM 插件
-cmake -S compiler/yavg-pass -B compiler/yavg-pass/build \
-  -DLLVM_DIR=/usr/lib/llvm-20/lib/cmake/llvm
-cmake --build compiler/yavg-pass/build
+# 编译 LLVM 插件与全部 kernel
+make kernels -j
 
-# 编译 kernel 生成 .bin
-TOOLCHAIN_PATH=/usr/lib/llvm-20/bin scons -C src/test/c/kernel/vector_add
+# 或编译单个 kernel（可按需覆盖 TOOLCHAIN_PATH / LLVM_DIR）
+make kernel-vector_add TOOLCHAIN_PATH=/usr/lib/llvm-20/bin
 ```
 
 ## 仓库结构

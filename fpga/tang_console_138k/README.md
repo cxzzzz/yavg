@@ -115,9 +115,9 @@ make program-sram LOCATION=4162
 Use the static small-memory linker for this target:
 
 ```bash
-TOOLCHAIN_PATH=/path/to/llvm/bin \
-LD_SCRIPT=$PWD/src/main/c/kernel/linker_tang_console.ld \
-scons
+make kernel-vector_add \
+  TOOLCHAIN_PATH=/path/to/llvm/bin \
+  LD_SCRIPT=$PWD/src/main/c/kernel/linker_tang_console.ld
 ```
 
 Memory map:
