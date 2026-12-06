@@ -9,7 +9,7 @@ __local__ dim3 threadIdx;
 inline int yavg_thread_id_in_warp(){
     int result;
     asm volatile (
-        "csrr %[out], 0xCC0"
+        "csrr %[out], " TO_STR(CSR_THREADID_IN_WARP)
         : [out] "=r" (result)        
         : 
     );
@@ -19,7 +19,7 @@ inline int yavg_thread_id_in_warp(){
 inline int yavg_thread_id(){
     int result;
     asm volatile (
-        "csrr %[out], 0xF14" 
+        "csrr %[out], " TO_STR(CSR_THREADID)
         : [out] "=r" (result)         
         : 
     );
@@ -29,7 +29,7 @@ inline int yavg_thread_id(){
 inline int yavg_warp_id(){
     int result;
     asm volatile (
-        "csrr %[out], 0xCC1" 
+        "csrr %[out], " TO_STR(CSR_WARPID)
         : [out] "=r" (result)         
         : 
     );
@@ -38,7 +38,7 @@ inline int yavg_warp_id(){
 
 static inline void yavg_barrier(int barrier_id, int warp_num){
     asm volatile (
-        "bar %[barrier_id], %[warp_num]"
+        ".insn r " TO_STR(OPC_CUSTOM0) ", " TO_STR(F3_BAR) ", " TO_STR(F7_BAR) ", x0, %[barrier_id], %[warp_num]"
         :
         : [barrier_id] "r" (barrier_id), [warp_num] "r" (warp_num)
         : "memory"

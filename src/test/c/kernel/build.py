@@ -8,20 +8,26 @@ def Init(env):
     env['ROOT_DIR'] = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../../'))
 
     env['TOOLCHAIN_PATH'] = os.environ.get('TOOLCHAIN_PATH', '')
-    env['CLANG'] = os.path.join(env['TOOLCHAIN_PATH'], 'clang')
-    env['OPT'] = os.path.join(env['TOOLCHAIN_PATH'], 'opt')
-    env['LLC'] = os.path.join(env['TOOLCHAIN_PATH'], 'llc')
-    env['LLVM_MC'] = os.path.join(env['TOOLCHAIN_PATH'], 'llvm-mc')
-    env['LLD'] = os.path.join(env['TOOLCHAIN_PATH'], 'ld.lld')
-    env['LLVM_OBJCOPY'] = os.path.join(env['TOOLCHAIN_PATH'], 'llvm-objcopy')
-    env['LLVM_OBJDUMP'] = os.path.join(env['TOOLCHAIN_PATH'], 'llvm-objdump')
-    env['LLVM_STRIP'] = os.path.join(env['TOOLCHAIN_PATH'], 'llvm-strip')
-    env['LLVM_READELF'] = os.path.join(env['TOOLCHAIN_PATH'], 'llvm-readelf')
-    env['LLVM_AR'] = os.path.join(env['TOOLCHAIN_PATH'], 'llvm-ar')
-    env['LLVM_NM'] = os.path.join(env['TOOLCHAIN_PATH'], 'llvm-nm')
-    env['LLVM_SIZE'] = os.path.join(env['TOOLCHAIN_PATH'], 'llvm-size')
+    def tool_path(name):
+        return os.path.join(env['TOOLCHAIN_PATH'], name) if env['TOOLCHAIN_PATH'] else name
 
-    env['CLANG_LIB_PATH'] = os.environ.get('CLANG_LIB_PATH', os.path.join(os.path.dirname(env['TOOLCHAIN_PATH']), 'lib'))
+    env['CLANG'] = tool_path('clang')
+    env['OPT'] = tool_path('opt')
+    env['LLC'] = tool_path('llc')
+    env['LLVM_MC'] = tool_path('llvm-mc')
+    env['LLD'] = tool_path('ld.lld')
+    env['LLVM_OBJCOPY'] = tool_path('llvm-objcopy')
+    env['LLVM_OBJDUMP'] = tool_path('llvm-objdump')
+    env['LLVM_STRIP'] = tool_path('llvm-strip')
+    env['LLVM_READELF'] = tool_path('llvm-readelf')
+    env['LLVM_AR'] = tool_path('llvm-ar')
+    env['LLVM_NM'] = tool_path('llvm-nm')
+    env['LLVM_SIZE'] = tool_path('llvm-size')
+
+    env['YAVG_PASS_PLUGIN'] = os.environ.get(
+        'YAVG_PASS_PLUGIN',
+        os.path.join(env['ROOT_DIR'], 'compiler/yavg-pass/build/LLVMYAVG.so')
+    )
 
     env['TRIPLE'] = 'riscv32-none-elf'
     env['MARCH'] = 'rv32ima'
@@ -33,7 +39,7 @@ def Init(env):
     env['LD_SCRIPT'] = os.environ.get('LD_SCRIPT', os.path.join(env['ROOT_DIR'], 'src/main/c/kernel/linker.ld'))
     
     env['INC_FLAGS'] = f"-I{os.path.join(env['ROOT_DIR'], 'src/main/c/kernel/include')}"
-    env['IR_FLAGS'] = "-target $TRIPLE -march=$MARCH -mabi=$MABI -O0 -nostdlib -ffreestanding -fno-discard-value-names $INC_FLAGS"
+    env['IR_FLAGS'] = "-target $TRIPLE -march=$MARCH -mabi=$MABI -O0 -Xclang -disable-O0-optnone -nostdlib -ffreestanding -fno-discard-value-names $INC_FLAGS"
     env['LLC_FLAGS'] = "-mtriple=$TRIPLE -march=riscv32 -O$IR_OPT_LEVEL"
     env['MC_FLAGS'] = "-filetype=obj -triple=$TRIPLE"
     env['LD_FLAGS'] = "-T $LD_SCRIPT -m $EMULATION -nostdlib -static"
@@ -69,7 +75,7 @@ def Build(env):
     env.Alias('elf', elf_target)
     bin_target = env.EtoB(target=f"build/{env['PROJECT']}.bin", source=f"build/{env['PROJECT']}.elf")
 
-    def copyKernelImage(target, source, _env):
+    def copyKernelImage(target, source, env):
         shutil.copy2(str(source[0]), str(target[0]))
         return 0
 
@@ -108,7 +114,7 @@ def CreateCToIRBuilder(env):
     builder = Builder(
         action=[
             f"$CLANG $IR_FLAGS -S -emit-llvm $SOURCE -o ${{TARGET.base}}.tmp.ll",
-            f"$OPT -S ${{TARGET.base}}.tmp.ll -o ${{TARGET.base}}.ll -load $CLANG_LIB_PATH/LLVMYAVG.so --bugpoint-enable-legacy-pm -structurizecfg  -gpgpu-branch-instrumentation" # -print-after-all" 
+            f"$OPT -S ${{TARGET.base}}.tmp.ll -o ${{TARGET.base}}.ll -load-pass-plugin=$YAVG_PASS_PLUGIN -passes='mergereturn,loop-simplify,structurizecfg,yavg-lower-simt-cf'"
         ]
         ,suffix = '.ll',
         src_suffix = '.c',

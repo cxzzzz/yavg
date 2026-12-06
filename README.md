@@ -18,7 +18,7 @@ The current implementation includes:
 - RV32M multiplication, division, and remainder operations;
 - branches, jumps, and basic CSR operations;
 - byte, halfword, and word loads and stores;
-- SIMT control operations including `TMC`, `WSPAWN`, `SPLIT`, `JOIN`, and `BAR`.
+- SIMT control operations including `TMC`, `WSPAWN`, `SPLIT`, `JOIN`, `PRED`, and `BAR`.
 
 ## Implementation
 
@@ -31,7 +31,7 @@ The default YAVG implementation is composed from the implementations below. Some
 | Register dependency tracking | `BitmapWarpScoreboardPlugin` | `EntryBasedWarpScoreboardPlugin` | The default implementation tracks pending writeback with a register bitmap; the entry-based implementation uses a fixed number of entries to record destination registers and thread masks |
 | Register file | `WarpRegfilePlugin` | — | Each warp has an independent register file with per-thread register values |
 | Memory access | `SimpleLoadStorePlugin` | `CoalescedLoadStorePlugin` | The default implementation provides a basic load/store path; the experimental implementation attempts to coalesce memory accesses within a warp |
-| SIMT control flow | `WarpDivergencePlugin` | — | `SPLIT`, `JOIN`, and a per-warp reconvergence stack handle control-flow divergence |
+| SIMT control flow | `WarpDivergencePlugin` | — | `SPLIT`, `JOIN`, `PRED`, and a per-warp reconvergence stack handle branch and loop divergence |
 
 ## Quick start
 
@@ -71,6 +71,21 @@ Precompiled kernel images and their C sources are stored together under `src/tes
 sbt 'testOnly yavg.top.TopCases -- -z "vectorAdd kernel"'
 sbt 'testOnly yavg.top.TopCases -- -z "transpose kernel"'
 sbt 'testOnly yavg.top.TopCases -- -z "sharedMemoryReduction kernel"'
+sbt 'testOnly yavg.top.TopCases -- -z "divergentControlFlow kernel"'
+```
+
+### Build kernels
+
+Build the LLVM plugin under `compiler/yavg-pass/` and compile a kernel with standard LLVM/Clang:
+
+```bash
+# Build the LLVM plugin
+cmake -S compiler/yavg-pass -B compiler/yavg-pass/build \
+  -DLLVM_DIR=/usr/lib/llvm-20/lib/cmake/llvm
+cmake --build compiler/yavg-pass/build
+
+# Compile a kernel to .bin
+TOOLCHAIN_PATH=/usr/lib/llvm-20/bin scons -C src/test/c/kernel/vector_add
 ```
 
 ## Repository layout
@@ -84,6 +99,8 @@ src/
 │   └── test/        # Simulation cases, runners, and trace comparison
 ├── test/scala/yavg/ # ScalaTest suites
 └── test/c/kernel/   # Small C kernel programs
+compiler/
+└── yavg-pass/       # LLVM plugin for SIMT control flow
 fpga/
 └── tang_console_138k/ # Experimental board bring-up flow
 ```

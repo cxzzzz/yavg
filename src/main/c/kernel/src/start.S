@@ -141,7 +141,7 @@ _copy_local_2:
     call main
 
     /* 8. 退出线程 */
-    .insn r 0xb, 0x4, 0x0, x0, x0, x0
+    tmc x0
 
     /* 9. 主程序返回后死循环 */
     j .

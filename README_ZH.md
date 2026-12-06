@@ -19,7 +19,7 @@ YAVG 使用 32 位、RISC-V 派生的指令基础，并加入了受 Vortex 启�
 - RV32M 乘法、除法和取余操作；
 - 分支、跳转和基础 CSR 操作；
 - 字节、半字和字粒度的 load/store；
-- `TMC`、`WSPAWN`、`SPLIT`、`JOIN` 和 `BAR` 等面向 SIMT 的控制操作。
+- `TMC`、`WSPAWN`、`SPLIT`、`JOIN`、`PRED` 和 `BAR` 等面向 SIMT 的控制操作。
 
 
 ## 实现
@@ -34,7 +34,7 @@ YAVG 的默认实现由下表中的实现组合而成。部分模块可以通过
 | 寄存器依赖跟踪 | `BitmapWarpScoreboardPlugin` | `EntryBasedWarpScoreboardPlugin` | 默认实现用寄存器位图跟踪未完成写回；条目式实现用固定数量的 entry 记录目标寄存器和 thread mask |
 | 寄存器文件 | `WarpRegfilePlugin` | — | 每个 warp 使用独立寄存器文件，并按线程保存寄存器值 |
 | 内存访问 | `SimpleLoadStorePlugin` | `CoalescedLoadStorePlugin` | 默认实现提供基本 load/store 路径；实验实现尝试合并同一 warp 内的内存访问 |
-| SIMT 控制流 | `WarpDivergencePlugin` | — | 使用 `SPLIT`、`JOIN` 和每 warp 的 reconvergence stack 处理控制流分歧 |
+| SIMT 控制流 | `WarpDivergencePlugin` | — | 使用 `SPLIT`、`JOIN`、`PRED` 和每 warp 的 reconvergence stack 处理分支与循环分歧 |
 
 ## 快速开始
 
@@ -74,6 +74,21 @@ sbt test
 sbt 'testOnly yavg.top.TopCases -- -z "vectorAdd kernel"'
 sbt 'testOnly yavg.top.TopCases -- -z "transpose kernel"'
 sbt 'testOnly yavg.top.TopCases -- -z "sharedMemoryReduction kernel"'
+sbt 'testOnly yavg.top.TopCases -- -z "divergentControlFlow kernel"'
+```
+
+### 编译 Kernel
+
+使用标准 LLVM/Clang 构建 `compiler/yavg-pass/` 中的插件并编译 kernel：
+
+```bash
+# 编译 LLVM 插件
+cmake -S compiler/yavg-pass -B compiler/yavg-pass/build \
+  -DLLVM_DIR=/usr/lib/llvm-20/lib/cmake/llvm
+cmake --build compiler/yavg-pass/build
+
+# 编译 kernel 生成 .bin
+TOOLCHAIN_PATH=/usr/lib/llvm-20/bin scons -C src/test/c/kernel/vector_add
 ```
 
 ## 仓库结构
@@ -87,6 +102,8 @@ src/
 │   └── test/        # 仿真用例、runner 与 trace 对比
 ├── test/scala/yavg/ # ScalaTest 测试套件
 └── test/c/kernel/   # 小型 C kernel 程序
+compiler/
+└── yavg-pass/       # LLVM SIMT 控制流插件
 fpga/
 └── tang_console_138k/ # 实验性开发板 bring-up 流程
 ```

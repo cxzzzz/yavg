@@ -18,6 +18,11 @@ object KernelCases {
       name = "sharedMemReduction",
       description = "Shared memory reduction kernel",
       program = Program.fromBinary("src/test/c/kernel/shared_memory_reduction/shared_memory_reduction.bin")
+    ),
+    TestCase(
+      name = "divergentControlFlow",
+      description = "Divergent loops, nested if-else, break/continue, and nested divergent loops kernel",
+      program = Program.fromBinary("src/test/c/kernel/divergent_control_flow/divergent_control_flow.bin")
     )
   )
 

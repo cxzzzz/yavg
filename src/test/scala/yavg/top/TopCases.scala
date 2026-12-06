@@ -79,4 +79,14 @@ class TopCases extends AnyFlatSpec with Matchers {
     new TopRunner(hw, emu) {}.run(KernelCases.find("sharedMemReduction").get)
   }
 
+  "divergentControlFlow kernel" should "sim pass" taggedAs(
+    new Tag("defaultConfig"), new Tag("divergentControlFlowKernel")
+  ) in {
+    val tp = new YavgTopParam()
+    def hw = new YavgTop(tp, YavgCore.default)
+    def emu = new TopEmulator(new YavgTopContext(tp))
+
+    new TopRunner(hw, emu) {}.run(KernelCases.find("divergentControlFlow").get)
+  }
+
 }

@@ -48,6 +48,7 @@ null
 
 # Generated build outputs
 /build/
+compiler/yavg-pass/build/
 
 # FPGA / Gowin generated outputs
 fpga/**/impl/
