@@ -1,13 +1,20 @@
+#include "llvm/Analysis/CycleAnalysis.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/PostDominators.h"
+#include "llvm/Analysis/TargetTransformInfo.h"
+#include "llvm/Analysis/TargetTransformInfoImpl.h"
+#include "llvm/Analysis/UniformityAnalysis.h"
+#include "llvm/ADT/GenericUniformityImpl.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/Passes/PassBuilder.h"
@@ -24,6 +31,68 @@
 using namespace llvm;
 
 namespace {
+
+/// Minimal TargetTransformInfo implementation describing YAVG SIMT divergence
+/// sources so we can directly reuse LLVM's battle-tested UniformityInfo.
+class YavgTTIImpl : public TargetTransformInfoImplCRTPBase<YavgTTIImpl> {
+public:
+  explicit YavgTTIImpl(const DataLayout &DL)
+      : TargetTransformInfoImplCRTPBase<YavgTTIImpl>(DL) {}
+
+  bool hasBranchDivergence(const Function *F = nullptr) const { return true; }
+
+  bool isSourceOfDivergence(const Value *V) const {
+    // 1. Thread-private stack slots (any alloca surviving mem2reg).
+    if (isa<AllocaInst>(V)) {
+      return true;
+    }
+
+    // 2. Thread-local globals (e.g. __local__ threadIdx).
+    if (auto *GV = dyn_cast<GlobalVariable>(V)) {
+      return GV->isThreadLocal();
+    }
+
+    // 3. Conservative: non-entry function arguments may vary per thread.
+    if (auto *Arg = dyn_cast<Argument>(V)) {
+      return Arg->getParent()->getName() != "main";
+    }
+
+    // 4. Volatile loads (e.g. MMIO polling) may return different values per lane.
+    if (auto *LI = dyn_cast<LoadInst>(V)) {
+      return LI->isVolatile();
+    }
+
+    // 5. Calls & inline asm.
+    if (auto *CB = dyn_cast<CallBase>(V)) {
+      if (auto *IA = dyn_cast<InlineAsm>(CB->getCalledOperand())) {
+        StringRef Asm = IA->getAsmString();
+        // Warp-uniform CSRs (warpId=0xCC1, tmask=0xCC4), fences, and barriers.
+        if (Asm.contains_insensitive("0xCC1") ||
+            Asm.contains_insensitive("0xCC4") ||
+            Asm.contains_insensitive("fence") ||
+            Asm.contains(".insn r 0x0b, 3,")) {
+          return false;
+        }
+        // Thread-ID CSRs (0xCC0, 0xF14) and any other unknown inline asm.
+        return true;
+      }
+
+      if (auto *Callee = CB->getCalledFunction()) {
+        if (Callee->getIntrinsicID() == Intrinsic::threadlocal_address) {
+          return true;
+        }
+        // Pure LLVM intrinsics (e.g. llvm.abs/smin/smax) only depend on operands.
+        if (Callee->isIntrinsic() && Callee->doesNotAccessMemory()) {
+          return false;
+        }
+      }
+      // Conservative for arbitrary function calls.
+      return true;
+    }
+
+    return false;
+  }
+};
 
 struct SplitSite {
   BasicBlock *BranchBB;
@@ -50,19 +119,30 @@ public:
     auto &DT = FAM.getResult<DominatorTreeAnalysis>(F);
     auto &PDT = FAM.getResult<PostDominatorTreeAnalysis>(F);
     auto &LI = FAM.getResult<LoopAnalysis>(F);
+    auto &CI = FAM.getResult<CycleAnalysis>(F);
+
+    // Run LLVM's official UniformityInfo using YAVG's divergence source rules.
+    TargetTransformInfo YavgTTI(YavgTTIImpl(F.getDataLayout()));
+    UniformityInfo UI(DT, CI, &YavgTTI);
+    UI.compute();
 
     LLVMContext &Ctx = F.getContext();
     Type *I32Ty = Type::getInt32Ty(Ctx);
     Type *I1Ty = Type::getInt1Ty(Ctx);
     Type *VoidTy = Type::getVoidTy(Ctx);
 
-    // 1. Classify all conditional branches into loop-exit vs. normal branches.
+    // 1. Classify divergent conditional branches into loop-exit vs. normal branches,
+    //    skipping provably uniform branches.
     std::vector<LoopExitSite> LoopExits;
     std::vector<BasicBlock *> NormalBranches;
 
     for (BasicBlock &BB : F) {
       auto *BI = dyn_cast<BranchInst>(BB.getTerminator());
       if (!BI || !BI->isConditional()) {
+        continue;
+      }
+
+      if (UI.isUniform(BI)) {
         continue;
       }
 
@@ -119,7 +199,7 @@ public:
       PDT.recalculate(F);
     }
 
-    // 3. Insert SPLIT before each normal conditional branch and record its IPDOM.
+    // 3. Insert SPLIT before each divergent normal conditional branch and record its IPDOM.
     std::map<BasicBlock *, std::vector<SplitSite>> JoinsByIPDOM;
 
     FunctionType *SplitFTy = FunctionType::get(I32Ty, {I1Ty}, false);
@@ -176,7 +256,7 @@ public:
       }
     }
 
-    // 5. Insert PRED before each loop-exit conditional branch (AFTER any
+    // 5. Insert PRED before each divergent loop-exit conditional branch (AFTER any
     //    JOINs that also landed in the latch/Flow block).
     FunctionType *PredFTy = FunctionType::get(VoidTy, {I1Ty, I32Ty}, false);
     InlineAsm *PredAsm =
@@ -194,7 +274,21 @@ public:
       PredCall->addFnAttr(Attribute::Convergent);
     }
 
-    // 6. Verify generated IR integrity before returning.
+    // 6. Refine undef/poison PHI incoming values (introduced by StructurizeCFG
+    //    on Flow blocks) to deterministic zero so llc -O0 never loads
+    //    uninitialized stack memory (which differs between RTL and Emulator).
+    for (BasicBlock &BB : F) {
+      for (PHINode &PN : BB.phis()) {
+        for (unsigned Idx = 0, E = PN.getNumIncomingValues(); Idx < E; ++Idx) {
+          Value *Inc = PN.getIncomingValue(Idx);
+          if (isa<UndefValue>(Inc)) {
+            PN.setIncomingValue(Idx, Constant::getNullValue(PN.getType()));
+          }
+        }
+      }
+    }
+
+    // 7. Verify generated IR integrity before returning.
     if (verifyFunction(F, &errs())) {
       report_fatal_error("LowerSimtControlFlowPass produced invalid IR");
     }

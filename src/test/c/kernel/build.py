@@ -114,7 +114,7 @@ def CreateCToIRBuilder(env):
     builder = Builder(
         action=[
             f"$CLANG $IR_FLAGS -S -emit-llvm $SOURCE -o ${{TARGET.base}}.tmp.ll",
-            f"$OPT -S ${{TARGET.base}}.tmp.ll -o ${{TARGET.base}}.ll -load-pass-plugin=$YAVG_PASS_PLUGIN -passes='mergereturn,loop-simplify,structurizecfg,yavg-lower-simt-cf'"
+            f"$OPT -S ${{TARGET.base}}.tmp.ll -o ${{TARGET.base}}.ll -load-pass-plugin=$YAVG_PASS_PLUGIN -passes='mem2reg,mergereturn,loop-simplify,structurizecfg,yavg-lower-simt-cf'"
         ]
         ,suffix = '.ll',
         src_suffix = '.c',
