@@ -204,7 +204,7 @@ public:
 
     FunctionType *SplitFTy = FunctionType::get(I32Ty, {I1Ty}, false);
     InlineAsm *SplitAsm =
-        InlineAsm::get(SplitFTy, ".insn r 0x0b, 0, 0, $0, $1, x0", "=r,r", true);
+        InlineAsm::get(SplitFTy, ".insn r 0x0b, 0, 0, $0, $1, x0", "=&r,r", true);
 
     for (BasicBlock *BB : NormalBranches) {
       auto *BI = cast<BranchInst>(BB->getTerminator());

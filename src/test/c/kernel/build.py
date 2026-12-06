@@ -34,13 +34,13 @@ def Init(env):
     env['MABI'] = 'ilp32'
     env['EMULATION'] = 'elf32lriscv'
 
-    env['IR_OPT_LEVEL'] = '0'
+    env['LLC_OPT_LEVEL'] = os.environ.get('LLC_OPT_LEVEL', '2')
 
     env['LD_SCRIPT'] = os.environ.get('LD_SCRIPT', os.path.join(env['ROOT_DIR'], 'src/main/c/kernel/linker.ld'))
     
     env['INC_FLAGS'] = f"-I{os.path.join(env['ROOT_DIR'], 'src/main/c/kernel/include')}"
     env['IR_FLAGS'] = "-target $TRIPLE -march=$MARCH -mabi=$MABI -O0 -Xclang -disable-O0-optnone -nostdlib -ffreestanding -fno-discard-value-names $INC_FLAGS"
-    env['LLC_FLAGS'] = "-mtriple=$TRIPLE -march=riscv32 -O$IR_OPT_LEVEL"
+    env['LLC_FLAGS'] = "-mtriple=$TRIPLE -march=riscv32 -O$LLC_OPT_LEVEL"
     env['MC_FLAGS'] = "-filetype=obj -triple=$TRIPLE"
     env['LD_FLAGS'] = "-T $LD_SCRIPT -m $EMULATION -nostdlib -static"
 
@@ -114,7 +114,7 @@ def CreateCToIRBuilder(env):
     builder = Builder(
         action=[
             f"$CLANG $IR_FLAGS -S -emit-llvm $SOURCE -o ${{TARGET.base}}.tmp.ll",
-            f"$OPT -S ${{TARGET.base}}.tmp.ll -o ${{TARGET.base}}.ll -load-pass-plugin=$YAVG_PASS_PLUGIN -passes='mem2reg,mergereturn,loop-simplify,structurizecfg,yavg-lower-simt-cf'"
+            f"$OPT -S ${{TARGET.base}}.tmp.ll -o ${{TARGET.base}}.ll -load-pass-plugin=$YAVG_PASS_PLUGIN -passes='always-inline,function(mem2reg,mergereturn,loop-simplify,structurizecfg,yavg-lower-simt-cf)'"
         ]
         ,suffix = '.ll',
         src_suffix = '.c',
