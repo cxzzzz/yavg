@@ -10,7 +10,7 @@ import yavg.isa.YavgTopContext
 import yavg.rtl.board.tangconsole.TangConsoleYavgTop
 import yavg.rtl.core.YavgCore
 import yavg.test.cases.{Program, TestCase, TestInfra}
-import yavg.test.runner.TangConsoleYavgTopRunner
+import yavg.test.runner.{SimRunner, TangConsoleTarget}
 import yavg.{YavgCoreParam, YavgSocketParam, YavgTopParam}
 
 class TangConsoleYavgTopCases extends AnyFlatSpec with Matchers {
@@ -42,6 +42,6 @@ class TangConsoleYavgTopCases extends AnyFlatSpec with Matchers {
       )
     )
 
-    new TangConsoleYavgTopRunner(hw, emu).run(test)
+    SimRunner(hw, emu, TangConsoleTarget).run(test)
   }
 }

@@ -20,6 +20,9 @@ trait Trace[E <: TraceEvent] {
   /** Subscribe to event notifications. */
   def subscribe(listener: E => Unit): Unit = listeners += listener
 
+  /** Remove all subscribed listeners (used when reusing a compiled DUT across simulations). */
+  def clearListeners(): Unit = listeners.clear()
+
   /** Reset the trace, clearing all events. Subscribers are preserved. */
   def reset(): Unit = {
     events.clear()

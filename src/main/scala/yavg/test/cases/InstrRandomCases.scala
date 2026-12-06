@@ -131,7 +131,7 @@ object InstrRandomCases {
   // ==================== Load/Store ====================
 
   private def load(instr: Load, cp: YavgCoreParam): TestCase = {
-    val baseAddr = Gen.choose(0x1000, 0x10000).sample.get & ~3  // aligned
+    val baseAddr = Gen.choose(0x1000, 0x7000).sample.get & ~3  // aligned, within 32 KiB ROM
     val offset = Gen.choose(0, 0x100).sample.get & ~3
     val data = Gen.choose(0, 0xffffffffL).sample.get
 
@@ -151,22 +151,24 @@ object InstrRandomCases {
   }
 
   private def store(instr: Store, cp: YavgCoreParam): TestCase = {
-    val baseAddr = Gen.choose(0x1000, 0x10000).sample.get & ~3
+    val baseAddr = Gen.choose(0x1000, 0x7000).sample.get & ~3
     val offset = Gen.choose(0, 0x100).sample.get & ~3
     val data = Gen.choose(0, 0xffffffffL).sample.get
 
     TestCase(
       name = s"random_${instr.getClass.getSimpleName}",
       description = s"Random store to 0x${(baseAddr + offset).toHexString}",
-      program = Program.empty.codeAt(0L)(
-        (loadImmediate(baseAddr, 1)
-          ++ loadImmediate(data, 2)
-          ++ Seq(
-            InstrRandomizer.sample(instr).RS1(1).RS2(2).IMM(offset),
-            LW().RS1(1).RD(3).IMM(offset),       // read back
-            exit
-          )): _*
-      ),
+      program = Program.empty
+        .codeAt(0L)(
+          (loadImmediate(baseAddr, 1)
+            ++ loadImmediate(data, 2)
+            ++ Seq(
+              InstrRandomizer.sample(instr).RS1(1).RS2(2).IMM(offset),
+              LW().RS1(1).RD(3).IMM(offset),       // read back
+              exit
+            )): _*
+        )
+        .dataAt(baseAddr + offset, Array(0x55, 0xaa.toByte, 0x33, 0xcc.toByte)),
       tags = Set("random")
     )
   }

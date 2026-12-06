@@ -5,6 +5,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import yavg.YavgTopParam
 import yavg.emu.TopEmulator
+import yavg.isa.Yavg.{ADDI, LW}
 import yavg.isa.YavgTopContext
 import yavg.rtl.YavgTop
 import yavg.rtl.core.YavgCore
@@ -12,81 +13,77 @@ import yavg.test.cases._
 import yavg.test.runner._
 
 class TopCases extends AnyFlatSpec with Matchers {
+  private val defaultTp = new YavgTopParam()
+  private lazy val defaultRunner = SimRunner(
+    new YavgTop(defaultTp, YavgCore.default),
+    new TopEmulator(new YavgTopContext(defaultTp)),
+    JtagTopTarget(JtagTopTarget.LoadMode.Backdoor)
+  )
+  private lazy val jtagRunner =
+    defaultRunner.copy(target = JtagTopTarget(JtagTopTarget.LoadMode.Jtag))
+
+  "jtag loader smoke" should "sim pass" taggedAs(
+    new Tag("defaultConfig"), new Tag("jtagLoader"),
+  ) in {
+    val smokeCase = TestCase(
+      name = "jtag_loader_smoke",
+      description = "Load code and data over JTAG with readback verification",
+      program = Program.empty
+        .codeAt(0L)(
+          ADDI().RS1(0).RD(1).IMM(0x20),
+          LW().RS1(1).RD(2).IMM(0),
+          ADDI().RS1(2).RD(3).IMM(1),
+          TestInfra.exit
+        )
+        .dataAt(0x20L, Array(0x78, 0x56, 0x34, 0x12))
+    )
+    jtagRunner.run(smokeCase)
+  }
 
   "directed instr tests" should "sim pass" taggedAs(
     new Tag("directedInstr"),
   ) in {
-    val tp = new YavgTopParam()
-    def hw = new YavgTop(tp, YavgCore.default)
-    def emu = new TopEmulator(new YavgTopContext(tp))
-
-    val runner = new TopRunner(hw, emu) {}
-    val cases = InstrDirectedCases.all(tp.socketParam.coreParam).filter(tc =>
-      TestInfra.canRun(tc.program, runner.supportedInstrs)
+    val cases = InstrDirectedCases.all(defaultTp.socketParam.coreParam).filter(tc =>
+      TestInfra.canRun(tc.program, defaultRunner.supportedInstrs)
     )
-    runner.run(cases)
+    defaultRunner.run(cases)
   }
 
   "random instr tests" should "sim pass" taggedAs(
     new Tag("randomInstr"),
   ) in {
-    val tp = new YavgTopParam()
-    def hw = new YavgTop(tp, YavgCore.default)
-    def emu = new TopEmulator(new YavgTopContext(tp))
-
-    val runner = new TopRunner(hw, emu) {}
-    val cases = InstrRandomCases.all(tp.socketParam.coreParam, runner.supportedInstrs)
-    runner.run(cases)
+    val cases = InstrRandomCases.all(defaultTp.socketParam.coreParam, defaultRunner.supportedInstrs)
+    defaultRunner.run(cases)
   }
 
   "mem access all regions" should "sim pass" taggedAs(
     new Tag("defaultConfig"), new Tag("memAccess"),
   ) in {
-    val tp = new YavgTopParam()
-    def hw = new YavgTop(tp, YavgCore.default)
-    def emu = new TopEmulator(new YavgTopContext(tp))
-
-    new TopRunner(hw, emu) {}.run(FuncDirectedCases.memAccess(tp))
+    defaultRunner.run(FuncDirectedCases.memAccess(defaultTp))
   }
 
   "transpose kernel" should "sim pass" taggedAs(
     new Tag("defaultConfig"), new Tag("transposeKernel")
   ) in {
-    val tp = new YavgTopParam()
-    def hw = new YavgTop(tp, YavgCore.default)
-    def emu = new TopEmulator(new YavgTopContext(tp))
-
-    new TopRunner(hw, emu) {}.run(KernelCases.find("transpose").get)
+    defaultRunner.run(KernelCases.find("transpose").get)
   }
 
   "vectorAdd kernel" should "sim pass" taggedAs(
     new Tag("defaultConfig"), new Tag("vectorAddKernel")
   ) in {
-    val tp = new YavgTopParam()
-    def hw = new YavgTop(tp, YavgCore.default)
-    def emu = new TopEmulator(new YavgTopContext(tp))
-
-    new TopRunner(hw, emu) {}.run(KernelCases.find("vectorAdd").get)
+    defaultRunner.run(KernelCases.find("vectorAdd").get)
   }
 
   "sharedMemoryReduction kernel" should "sim pass" taggedAs(
     new Tag("defaultConfig"), new Tag("sharedMemoryReductionKernel")
   ) in {
-    val tp = new YavgTopParam()
-    def hw = new YavgTop(tp, YavgCore.default)
-    def emu = new TopEmulator(new YavgTopContext(tp))
-
-    new TopRunner(hw, emu) {}.run(KernelCases.find("sharedMemReduction").get)
+    defaultRunner.run(KernelCases.find("sharedMemReduction").get)
   }
 
   "divergentControlFlow kernel" should "sim pass" taggedAs(
     new Tag("defaultConfig"), new Tag("divergentControlFlowKernel")
   ) in {
-    val tp = new YavgTopParam()
-    def hw = new YavgTop(tp, YavgCore.default)
-    def emu = new TopEmulator(new YavgTopContext(tp))
-
-    new TopRunner(hw, emu) {}.run(KernelCases.find("divergentControlFlow").get)
+    defaultRunner.run(KernelCases.find("divergentControlFlow").get)
   }
 
 }

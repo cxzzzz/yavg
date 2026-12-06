@@ -1,8 +1,11 @@
 package yavg.test.runner
 
+import spinal.core.sim._
 import spinal.lib.com.jtag.sim.JtagDriver
 
 class SystemDebuggerDriver(jtagDriver: JtagDriver) {
+  private var currentIr: Option[Int] = None
+
   def boolsFrom(value: BigInt, width: Int): Seq[Boolean] =
     (0 until width).map(i => ((value >> i) & 1) == 1)
 
@@ -12,12 +15,19 @@ class SystemDebuggerDriver(jtagDriver: JtagDriver) {
     }
 
   def reset(): Unit = {
-    // 5 TMS=1 to enter Test-Logic-Reset
-    jtagDriver.doTmsSeq(Seq.fill(5)(true))
-    // 1 TMS=0 to enter Run-Test/Idle
+    currentIr = None
+    // Drive TCK low first so the initial doTmsSeq step produces a real rising edge
+    // (JtagDriver.doClockCycles asserts tck=true before tck=false).
+    jtagDriver.jtag.tck #= false
+    jtagDriver.jtag.tms #= true
+    jtagDriver.jtag.tdi #= false
+    sleep(jtagDriver.clockPeriod / 2)
+    // >=6 TMS=1 rising edges guarantee Test-Logic-Reset from any random boot state
+    jtagDriver.doTmsSeq(Seq.fill(6)(true))
+    // Enter Run-Test/Idle
     jtagDriver.doTmsSeq(Seq.fill(10)(false))
 
-    // TODO: to avoid random jtag state when boot (which may toggle random mem access)
+    // Flush any boot transient in FlowCCUnsafeByToggle / SystemDebugger dispatcher
     writeMem(0, 0, sizeBytes = 4)
   }
 
@@ -34,9 +44,11 @@ class SystemDebuggerDriver(jtagDriver: JtagDriver) {
       else Seq(true, true, false))
 
   def shiftIR(ir: Int, width: Int): Unit = {
+    if (currentIr.contains(ir)) return
     gotoShiftIR()
     jtagDriver.doScanChain(boolsFrom(ir, width), flipTms = true)
     exitShift(flipTms = true)
+    currentIr = Some(ir)
   }
 
   def shiftDR(value: BigInt, width: Int): BigInt = {
