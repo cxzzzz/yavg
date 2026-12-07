@@ -26,6 +26,15 @@ SECTIONS {
         *(.rodata .rodata.*)
     } > ROM
 
+    /* C++ 全局构造函数表 */
+    .init_array : {
+        . = ALIGN(4);
+        __init_array_start = .;
+        KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*) SORT_BY_INIT_PRIORITY(.ctors.*)))
+        KEEP(*(.init_array .ctors))
+        __init_array_end = .;
+    } > ROM
+
     /* 添加GOT表段定义 */
     .got : {
         _got_start = .;

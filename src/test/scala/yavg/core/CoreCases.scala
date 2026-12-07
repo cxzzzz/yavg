@@ -98,4 +98,10 @@ class CoreCases extends AnyFlatSpec with Matchers {
     defaultRunner.run(KernelCases.find("divergentControlFlow").get)
   }
 
+  "cppFeatures kernel" should "sim pass" taggedAs(
+    new Tag("cppFeaturesKernel"),
+  ) in {
+    defaultRunner.run(KernelCases.find("cppFeatures").get)
+  }
+
 }

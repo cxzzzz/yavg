@@ -53,8 +53,10 @@ public:
     }
 
     // 3. Conservative: non-entry function arguments may vary per thread.
+    //    main() and __global__ kernels (.text.kernel) receive warp-uniform args.
     if (auto *Arg = dyn_cast<Argument>(V)) {
-      return Arg->getParent()->getName() != "main";
+      const Function *F = Arg->getParent();
+      return F->getName() != "main" && F->getSection() != ".text.kernel";
     }
 
     // 4. Volatile loads (e.g. MMIO polling) may return different values per lane.

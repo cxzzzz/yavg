@@ -23,6 +23,11 @@ object KernelCases {
       name = "divergentControlFlow",
       description = "Divergent loops, nested if-else, break/continue, and nested divergent loops kernel",
       program = Program.fromBinary("src/test/c/kernel/divergent_control_flow/divergent_control_flow.bin")
+    ),
+    TestCase(
+      name = "cppFeatures",
+      description = "C++ global ctors, templates, device methods, RAII, and multi-launch kernel",
+      program = Program.fromBinary("src/test/c/kernel/cpp_features/cpp_features.bin")
     )
   )
 

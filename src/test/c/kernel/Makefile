@@ -4,10 +4,11 @@ RUNTIME_INC  := $(RUNTIME_DIR)/include
 RUNTIME_SRC  := $(RUNTIME_DIR)/src
 BUILD_DIR    := build
 
-TOOLCHAIN_PATH ?= $(if $(wildcard /usr/lib/llvm-20/bin/clang),/usr/lib/llvm-20/bin,)
+TOOLCHAIN_PATH ?= $(if $(wildcard /usr/lib/llvm-20/bin/clang++),/usr/lib/llvm-20/bin,)
 TOOL_PREFIX    := $(if $(TOOLCHAIN_PATH),$(TOOLCHAIN_PATH)/,)
 
 CLANG        := $(TOOL_PREFIX)clang
+CLANGXX      := $(TOOL_PREFIX)clang++
 OPT          := $(TOOL_PREFIX)opt
 LLC          := $(TOOL_PREFIX)llc
 LLD          := $(TOOL_PREFIX)ld.lld
@@ -24,22 +25,24 @@ MABI          := ilp32
 EMULATION     := elf32lriscv
 PASS_PIPELINE := always-inline,function(mem2reg,mergereturn,loop-simplify,structurizecfg,yavg-lower-simt-cf)
 
-IR_FLAGS  := -target $(TRIPLE) -march=$(MARCH) -mabi=$(MABI) -O0 -Xclang -disable-O0-optnone \
+CXX_FLAGS := -target $(TRIPLE) -march=$(MARCH) -mabi=$(MABI) -O0 -Xclang -disable-O0-optnone \
+             -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit \
              -nostdlib -ffreestanding -fno-discard-value-names -I$(RUNTIME_INC)
 LLC_FLAGS := -mtriple=$(TRIPLE) -march=riscv32 -O$(LLC_OPT_LEVEL)
 ASM_FLAGS := -target $(TRIPLE) -march=$(MARCH) -mabi=$(MABI) -I$(RUNTIME_INC)
 LD_FLAGS  := -T $(LD_SCRIPT) -m $(EMULATION) -nostdlib -static
-OBJCOPY_SECTIONS := --only-section=.text --only-section=.rodata --only-section=.got \
-                    --only-section=.local.data --only-section=.data --only-section=.shared.data
+OBJCOPY_SECTIONS := --only-section=.text --only-section=.rodata --only-section=.init_array \
+                    --only-section=.got --only-section=.local.data \
+                    --only-section=.data --only-section=.shared.data
 
-RUNTIME_C_SRCS   := $(sort $(wildcard $(RUNTIME_SRC)/*.c))
+RUNTIME_CXX_SRCS := $(sort $(wildcard $(RUNTIME_SRC)/*.cpp))
 RUNTIME_ASM_SRCS := $(sort $(wildcard $(RUNTIME_SRC)/*.S))
-RUNTIME_OBJS     := $(patsubst $(RUNTIME_SRC)/%.c,$(BUILD_DIR)/runtime/%.o,$(RUNTIME_C_SRCS)) \
+RUNTIME_OBJS     := $(patsubst $(RUNTIME_SRC)/%.cpp,$(BUILD_DIR)/runtime/%.o,$(RUNTIME_CXX_SRCS)) \
                     $(patsubst $(RUNTIME_SRC)/%.S,$(BUILD_DIR)/runtime/%.o,$(RUNTIME_ASM_SRCS))
-RUNTIME_DEPS     := $(patsubst $(RUNTIME_SRC)/%.c,$(BUILD_DIR)/runtime/%.d,$(RUNTIME_C_SRCS)) \
+RUNTIME_DEPS     := $(patsubst $(RUNTIME_SRC)/%.cpp,$(BUILD_DIR)/runtime/%.d,$(RUNTIME_CXX_SRCS)) \
                     $(patsubst $(RUNTIME_SRC)/%.S,$(BUILD_DIR)/runtime/%.d,$(RUNTIME_ASM_SRCS))
 
-KERNELS := $(sort $(patsubst %/,%,$(dir $(wildcard */*.c))))
+KERNELS := $(sort $(patsubst %/,%,$(dir $(wildcard */*.cpp))))
 ALL_DEPS := $(RUNTIME_DEPS)
 
 .SECONDARY:
@@ -50,9 +53,9 @@ all: $(KERNELS)
 dis: $(addsuffix .dis,$(KERNELS))
 
 # Shared runtime compilation rules
-$(BUILD_DIR)/runtime/%.raw.ll: $(RUNTIME_SRC)/%.c
+$(BUILD_DIR)/runtime/%.raw.ll: $(RUNTIME_SRC)/%.cpp
 	@mkdir -p $(dir $@)
-	$(CLANG) $(IR_FLAGS) -MMD -MP -MF $(@:.raw.ll=.d) -MT $@ -S -emit-llvm $< -o $@
+	$(CLANGXX) $(CXX_FLAGS) -MMD -MP -MF $(@:.raw.ll=.d) -MT $@ -S -emit-llvm $< -o $@
 
 $(BUILD_DIR)/runtime/%.o: $(RUNTIME_SRC)/%.S
 	@mkdir -p $(dir $@)
@@ -76,17 +79,17 @@ $(BUILD_DIR)/runtime/%.o: $(RUNTIME_SRC)/%.S
 
 # Per-kernel target template
 define KERNEL_TEMPLATE
-$(1)_C_SRCS   := $$(sort $$(wildcard $(1)/*.c))
+$(1)_CXX_SRCS := $$(sort $$(wildcard $(1)/*.cpp))
 $(1)_ASM_SRCS := $$(sort $$(wildcard $(1)/*.S))
-$(1)_OBJS     := $$(patsubst $(1)/%.c,$(BUILD_DIR)/$(1)/%.o,$$($(1)_C_SRCS)) \
+$(1)_OBJS     := $$(patsubst $(1)/%.cpp,$(BUILD_DIR)/$(1)/%.o,$$($(1)_CXX_SRCS)) \
                  $$(patsubst $(1)/%.S,$(BUILD_DIR)/$(1)/%.o,$$($(1)_ASM_SRCS))
-$(1)_DEPS     := $$(patsubst $(1)/%.c,$(BUILD_DIR)/$(1)/%.d,$$($(1)_C_SRCS)) \
+$(1)_DEPS     := $$(patsubst $(1)/%.cpp,$(BUILD_DIR)/$(1)/%.d,$$($(1)_CXX_SRCS)) \
                  $$(patsubst $(1)/%.S,$(BUILD_DIR)/$(1)/%.d,$$($(1)_ASM_SRCS))
 ALL_DEPS      += $$($(1)_DEPS)
 
-$(BUILD_DIR)/$(1)/%.raw.ll: $(1)/%.c
+$(BUILD_DIR)/$(1)/%.raw.ll: $(1)/%.cpp
 	@mkdir -p $$(dir $$@)
-	$$(CLANG) $$(IR_FLAGS) -MMD -MP -MF $$(@:.raw.ll=.d) -MT $$@ -S -emit-llvm $$< -o $$@
+	$$(CLANGXX) $$(CXX_FLAGS) -MMD -MP -MF $$(@:.raw.ll=.d) -MT $$@ -S -emit-llvm $$< -o $$@
 
 $(BUILD_DIR)/$(1)/%.o: $(1)/%.S
 	@mkdir -p $$(dir $$@)

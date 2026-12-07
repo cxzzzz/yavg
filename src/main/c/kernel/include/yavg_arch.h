@@ -1,5 +1,4 @@
-#ifndef YAVG_ARCH_H
-#define YAVG_ARCH_H
+#pragma once
 
 #define THREAD_NUM_PER_WARP 4
 #define WARP_NUM 4
@@ -22,6 +21,10 @@
 #define F7_WSPAWN 8
 
 #ifdef __ASSEMBLER__
+.macro bar rs1, rs2
+    .insn r OPC_CUSTOM0, F3_BAR, F7_BAR, x0, \rs1, \rs2
+.endm
+
 .macro wspawn rs1, rs2
     .insn r OPC_CUSTOM0, F3_WSPAWN, F7_WSPAWN, x0, \rs1, \rs2
 .endm
@@ -30,5 +33,3 @@
     .insn r OPC_CUSTOM0, F3_TMC, F7_TMC, x0, \rs1, x0
 .endm
 #endif
-
-#endif /* YAVG_ARCH_H */

@@ -24,6 +24,14 @@ SECTIONS {
         *(.rodata .rodata.*)
     } > ROM
 
+    .init_array : {
+        . = ALIGN(4);
+        __init_array_start = .;
+        KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*) SORT_BY_INIT_PRIORITY(.ctors.*)))
+        KEEP(*(.init_array .ctors))
+        __init_array_end = .;
+    } > ROM
+
     .got : {
         _got_start = .;
         *(.got .got.*)
