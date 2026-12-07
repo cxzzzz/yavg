@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Random seed for YAVG_SEED (leave empty for random)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Compiler & Core Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+
+      - name: Set up sbt
+        uses: sbt/setup-sbt@v1
+
+      - name: Install toolchain & Verilator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            verilator \
+            cmake \
+            llvm-20-dev \
+            clang-20 \
+            llvm-20 \
+            lld-20 \
+            zlib1g-dev \
+            libzstd-dev \
+            libedit-dev \
+            libcurl4-openssl-dev
+
+      - name: Build LLVM pass & kernels
+        run: make kernels -j"$(nproc)"
+
+      - name: Run CoreCases
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SEED: ${{ inputs.seed }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            export YAVG_SEED="$INPUT_SEED"
+          else
+            export YAVG_SEED="20261207"
+          fi
+          sbt "testOnly yavg.test.CoreCases"

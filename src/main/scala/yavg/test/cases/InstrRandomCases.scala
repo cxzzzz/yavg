@@ -14,7 +14,9 @@ object InstrRandomCases extends AnyLogging {
   def resolveSeed(): Long =
     sys.props.get("yavg.seed")
       .orElse(sys.env.get("YAVG_SEED"))
-      .map(_.trim.toLong)
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .map(_.toLong)
       .getOrElse(Random.nextLong())
 
   def all(

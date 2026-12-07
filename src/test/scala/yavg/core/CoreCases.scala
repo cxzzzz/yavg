@@ -80,4 +80,22 @@ class CoreCases extends AnyFlatSpec with Matchers {
     defaultRunner.run(KernelCases.find("transpose").get)
   }
 
+  "vectorAdd kernel" should "sim pass" taggedAs(
+    new Tag("vectorAddKernel"),
+  ) in {
+    defaultRunner.run(KernelCases.find("vectorAdd").get)
+  }
+
+  "sharedMemoryReduction kernel" should "sim pass" taggedAs(
+    new Tag("sharedMemoryReductionKernel"),
+  ) in {
+    defaultRunner.run(KernelCases.find("sharedMemReduction").get)
+  }
+
+  "divergentControlFlow kernel" should "sim pass" taggedAs(
+    new Tag("divergentControlFlowKernel"),
+  ) in {
+    defaultRunner.run(KernelCases.find("divergentControlFlow").get)
+  }
+
 }
