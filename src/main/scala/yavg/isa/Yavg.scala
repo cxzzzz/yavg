@@ -541,9 +541,10 @@ object Yavg extends AreaRoot{
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val sch = ctx.host[SchedulePlugin]
       val reg = ctx.host[RegFileService]
+      val cp = ctx.host[YavgCoreParam]
 
       val pc = sch.warpPCs(warpId).get
-      val newValue = pc + (IMM.value << 12)
+      val newValue = mask(pc + (IMM.value << 12), width = cp.xlen)
       reg.write(warpId)(threadId)(RD.addr, newValue)
     }
   }
