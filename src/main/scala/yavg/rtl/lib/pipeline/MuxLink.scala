@@ -1,11 +1,9 @@
 package yavg.rtl.lib.pipeline
 
 import spinal.core._
-import spinal.lib.StreamMux
 import spinal.lib.misc.pipeline._
-import yavg.rtl.lib
 
-case class MuxLink(val ups:Seq[Node], val down:Node)(val select: UInt) extends Link{
+case class MuxLink(val ups: Seq[Node], val down: Node)(val select: UInt) extends Link {
   down.up = this
   ups.foreach(_.down = this)
 
@@ -13,24 +11,39 @@ case class MuxLink(val ups:Seq[Node], val down:Node)(val select: UInt) extends L
 
   override def propagateDown(): Unit = {
     propagateDownAll()
-    down.valid
+    if (ups.exists(_.ctrl.valid.nonEmpty)) down.valid
   }
 
   override def propagateUp(): Unit = {
     propagateUpAll()
     ups.foreach(_.ready)
+    if (down.ctrl.cancel.nonEmpty) ups.foreach(_.cancel)
   }
 
   override def build(): Unit = {
+    assert(ups.nonEmpty, s"MuxLink ${this.getName()} requires at least one upstream node")
     new Composite(this) {
-      val payloads = ups.flatMap(_.fromDown.payload).intersect(down.fromUp.payload.toSeq)
-
-      val mux = new StreamMux(lib.HardMap(payloads), ups.length)
-      mux.io.select := select
-      for (i <- ups.indices) {
-        mux.io.inputs(i).translateWith(ups(i).toStream(node => lib.HardMap(payloads).assignFromNode(node)))
+      if (down.ctrl.valid.nonEmpty) {
+        down.valid := Vec(ups.map(_.isValid))(select)
       }
-      down.driveFrom(mux.io.output)((node, data) => node.assignFromHardMap(data.asInstanceOf[lib.HardMap]))
+
+      for ((u, i) <- ups.zipWithIndex) {
+        u.ready := down.isReady && (select === i)
+      }
+
+      if (down.ctrl.cancel.nonEmpty) {
+        for ((u, i) <- ups.zipWithIndex) {
+          u.cancel := down.isCancel && (select === i)
+        }
+      }
+
+      for (key <- down.fromUp.payload if ups.exists(_.fromDown.payload.contains(key))) {
+        assert(
+          ups.forall(_.fromDown.payload.contains(key)),
+          s"MuxLink ${this.getName()}: payload $key is not driven by all upstream nodes"
+        )
+        down(key) := Vec(ups.map(_(key)))(select)
+      }
     }
   }
 }

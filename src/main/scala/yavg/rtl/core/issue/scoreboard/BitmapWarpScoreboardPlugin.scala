@@ -4,7 +4,7 @@ import spinal.core._
 import spinal.lib.misc.pipeline._
 import yavg.rtl.lib.FiberPlugin
 import yavg.isa.{RegDstOperand, RegSrcOperand}
-import yavg.rtl.lib.pipeline.{NodeExt, TypedNode}
+import yavg.rtl.lib.pipeline.TypedNode
 import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.misc.PipelineService
 

@@ -7,7 +7,6 @@ import yavg.lib.plugin._
 import yavg.YavgCoreParam
 import yavg.rtl.lib.pipeline.{CtrlNode, ReorderLink}
 import yavg.rtl.lib.FiberPlugin
-import spinal.core.HardMap
 import yavg.rtl.lib.bus.{CoreMemBus, CoreMemBusConfig}
 import yavg.rtl.misc.{PipelineComponent, PipelineService}
 

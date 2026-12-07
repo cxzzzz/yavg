@@ -1,11 +1,13 @@
 package yavg.rtl.lib.pipeline
 
 import spinal.core._
-import spinal.lib.StreamArbiterFactory
+import spinal.lib.{MuxOH, NoData, StreamArbiterFactory}
 import spinal.lib.misc.pipeline._
-import yavg.rtl.lib
 
-case class ArbiterLink(val arbiterFactory: Option[StreamArbiterFactory] = None )(val ups:Seq[Node], val down:Node) extends Link{
+case class ArbiterLink(val arbiterFactory: Option[StreamArbiterFactory] = None)(
+  val ups: Seq[Node],
+  val down: Node
+) extends Link {
   down.up = this
   ups.foreach(_.down = this)
 
@@ -13,23 +15,45 @@ case class ArbiterLink(val arbiterFactory: Option[StreamArbiterFactory] = None )
 
   override def propagateDown(): Unit = {
     propagateDownAll()
-    down.valid
+    if (ups.exists(_.ctrl.valid.nonEmpty)) down.valid
   }
 
   override def propagateUp(): Unit = {
     propagateUpAll()
     ups.foreach(_.ready)
+    if (down.ctrl.cancel.nonEmpty) ups.foreach(_.cancel)
   }
 
   override def build(): Unit = {
+    assert(ups.nonEmpty, s"ArbiterLink ${this.getName()} requires at least one upstream node")
     new Composite(this) {
-      val payloads = ups.flatMap(_.fromDown.payload).intersect(down.fromUp.payload.toSeq)
-      val arbiter = arbiterFactory.getOrElse(StreamArbiterFactory.roundRobin).build(lib.HardMap(payloads), ups.length)
+      val arbiter = arbiterFactory
+        .getOrElse(StreamArbiterFactory.roundRobin)
+        .build(NoData(), ups.length)
 
-      for (i <- ups.indices) {
-        arbiter.io.inputs(i) << ups(i).toStream(node => lib.HardMap(payloads).assignFromNode(node))
+      for ((u, i) <- ups.zipWithIndex) {
+        arbiter.io.inputs(i).valid := u.isValid
+        u.ready := arbiter.io.inputs(i).ready
       }
-      down.driveFrom(arbiter.io.output)((node, data) => node.assignFromHardMap(data.asInstanceOf[lib.HardMap]))
+
+      if (down.ctrl.valid.nonEmpty) {
+        down.valid := arbiter.io.output.valid
+      }
+      arbiter.io.output.ready := down.isReady || down.isCancel
+
+      if (down.ctrl.cancel.nonEmpty) {
+        for ((u, i) <- ups.zipWithIndex) {
+          u.cancel := down.isCancel && arbiter.io.chosenOH(i)
+        }
+      }
+
+      for (key <- down.fromUp.payload if ups.exists(_.fromDown.payload.contains(key))) {
+        assert(
+          ups.forall(_.fromDown.payload.contains(key)),
+          s"ArbiterLink ${this.getName()}: payload $key is not driven by all upstream nodes"
+        )
+        down(key) := MuxOH(arbiter.io.chosenOH, ups.map(_(key)))
+      }
     }
   }
 }

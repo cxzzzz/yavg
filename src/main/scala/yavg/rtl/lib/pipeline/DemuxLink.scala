@@ -1,11 +1,9 @@
 package yavg.rtl.lib.pipeline
 
 import spinal.core._
-import spinal.lib.StreamDemux
 import spinal.lib.misc.pipeline._
-import yavg.rtl.lib
 
-case class DemuxLink(val up:Node, val downs:Seq[Node])(val select: UInt) extends Link{
+case class DemuxLink(val up: Node, val downs: Seq[Node])(val select: UInt) extends Link {
   up.down = this
   downs.foreach(_.up = this)
 
@@ -18,19 +16,30 @@ case class DemuxLink(val up:Node, val downs:Seq[Node])(val select: UInt) extends
 
   override def propagateUp(): Unit = {
     propagateUpAll()
-    up.ready
+    if (downs.exists(_.ctrl.ready.nonEmpty)) up.ready
+    if (downs.exists(_.ctrl.cancel.nonEmpty)) up.cancel
   }
 
   override def build(): Unit = {
+    assert(downs.nonEmpty, s"DemuxLink ${this.getName()} requires at least one downstream node")
     new Composite(this) {
-      val payloads = downs.flatMap(_.fromUp.payload).intersect(up.fromDown.payload.toSeq)
+      for ((d, i) <- downs.zipWithIndex) {
+        d.valid := up.isValid && (select === i)
+      }
 
-      val demux = new StreamDemux(lib.HardMap(payloads), downs.length)
-      demux.io.select := select
-      demux.io.input << up.toStream(node => lib.HardMap(payloads).assignFromNode(node))
+      if (up.ctrl.ready.nonEmpty) {
+        up.ready := Vec(downs.map(_.isReady))(select)
+      }
 
-      for (i <- downs.indices) {
-        downs(i).driveFrom(demux.io.outputs(i))((node, data) => node.assignFromHardMap(data.asInstanceOf[lib.HardMap]))
+      if (up.ctrl.cancel.nonEmpty) {
+        up.cancel := Vec(downs.map(_.isCancel))(select)
+      }
+
+      for (d <- downs) {
+        val payloads = d.fromUp.payload.intersect(up.fromDown.payload)
+        for (key <- payloads) {
+          d(key) := up(key)
+        }
       }
     }
   }

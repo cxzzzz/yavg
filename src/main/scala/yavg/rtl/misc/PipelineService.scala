@@ -5,7 +5,6 @@ import spinal.core.fiber.Fiber
 import spinal.lib.{StreamArbiterFactory, StreamFifo}
 import spinal.lib.misc.pipeline._
 import spinal.lib.misc.plugin.FiberPlugin
-import yavg.rtl.lib.HardMap
 import yavg.rtl.lib.pipeline.{ArbiterLink, CtrlNode, DemuxLink, FifoLink, MuxLink, ReorderLink}
 
 import scala.collection.mutable
@@ -140,7 +139,7 @@ trait LinkBuilder {
     def build = ArbiterLink(arbiterFactory)(ups, down)
   }
 
-  case class FifoL(depth:Int, fifoGen:Option[(Int,HardMap)=>StreamFifo[HardMap]]=None) extends BIDirectionLinkGenerator[FifoLink] {
+  case class FifoL(depth:Int, fifoGen:Option[(Int,HardType[Bits])=>StreamFifo[Bits]]=None) extends BIDirectionLinkGenerator[FifoLink] {
     def build = FifoLink(depth,fifoGen)(up, down)
   }
 
