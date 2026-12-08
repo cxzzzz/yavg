@@ -10,7 +10,6 @@ import yavg.rtl.core.issue.IssueService
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.lib.StreamStack
-import yavg.rtl.lib.pipeline.CtrlNode
 
 
 
@@ -50,12 +49,12 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
     val ipdomStacks = Seq.fill(cp.warpNum)(new StreamStack(IPDOMItem(cp.pcWidth, cp.threadNumPerWarp), depth = cp.threadNumPerWarp))
 
     val inNode, outNode = new Node
-    val opNode = new CtrlNode
+    val opCtrl = CtrlLink()
 
-    inNode >> opNode >-> outNode >>ForkL(false)>> Seq(pre.uwsNode, pre.wbNode)
+    inNode >> opCtrl >-> outNode >> ForkL(false) >> Seq(pre.uwsNode, pre.wbNode)
 
     //val rs1Value, rs2Value = Payload(Bits(cp.xlen bits))
-    val op = new opNode.Area {
+    val op = new opCtrl.Area {
 
       val rs1Values = Vec((0 until cp.threadNumPerWarp).map(this(RS1.value, _)))
       val rs2Values = Vec((0 until cp.threadNumPerWarp).map(this(RS2.value, _)))
@@ -107,14 +106,11 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
           }
 
           when(isDvg) { // create a new item
-            translateIntoFlow(stackPushFlow) {
-              (item) => {
-                item.nextPC := cp.pc + cp.instrByte
-                item.isLast := False
-                item.nextThreadMask := elseTMask
-              }
-            }
-            when(this.isFiring) {
+            stackPushFlow.valid := down.isFiring
+            stackPushFlow.nextPC := cp.pc + cp.instrByte
+            stackPushFlow.isLast := False
+            stackPushFlow.nextThreadMask := elseTMask
+            when(down.isFiring) {
               assert(stackPush.fire, "stack push failed")
             }
           }
@@ -124,7 +120,7 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
 
         is(OPType.JOIN) {
           val isDvg = rs1Values(lastActiveThreadIdx)(0)
-          when(this.isFiring) {
+          when(down.isFiring) {
             for (i <- 0 until cp.threadNumPerWarp) {
               when(cp.threadMask(i)) {
                 assert(rs1Values(i)(0) === isDvg, "the branch's join target divaricated")
@@ -133,17 +129,19 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
           }
 
           when(isDvg) { // isDvg
-            translateFromStream(stackPop)(popitem => {
-              when(!popitem.isLast) {
-                translateIntoFlow(stackPushFlow)(pushitem => {
-                  pushitem.nextPC := cp.pc + cp.instrByte
-                  pushitem.nextThreadMask := popitem.nextThreadMask | cp.threadMask
-                  pushitem.isLast := True
-                })
-              }
-              pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := popitem.nextThreadMask)
-              pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := popitem.nextPC)
-            })
+            when(up.isValid && !stackPop.valid) {
+              haltIt()
+            }
+            stackPop.ready := up.isValid && down.isReady
+            val popitem = stackPop.payload
+            when(!popitem.isLast) {
+              stackPushFlow.valid := down.isFiring
+              stackPushFlow.nextPC := cp.pc + cp.instrByte
+              stackPushFlow.nextThreadMask := popitem.nextThreadMask | cp.threadMask
+              stackPushFlow.isLast := True
+            }
+            pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := popitem.nextThreadMask)
+            pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := popitem.nextPC)
           } otherwise {
             pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := cp.threadMask)
             pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := cp.pc + cp.instrByte)
@@ -156,7 +154,7 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
           val nextTMask = cp.threadMask & predCond
           val fallbackTMask = rs2Values(lastActiveThreadIdx)(0 until cp.threadNumPerWarp)
 
-          when(this.isFiring) {
+          when(down.isFiring) {
             for (i <- 0 until cp.threadNumPerWarp) {
               when(cp.threadMask(i)) {
                 assert(rs2Values(i)(0 until cp.threadNumPerWarp) === fallbackTMask, "pred fallback tmask divaricated")

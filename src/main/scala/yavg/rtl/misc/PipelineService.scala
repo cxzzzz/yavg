@@ -1,36 +1,80 @@
 package yavg.rtl.misc
 
 import spinal.core._
-import spinal.core.fiber.Fiber
 import spinal.lib.{StreamArbiterFactory, StreamFifo}
 import spinal.lib.misc.pipeline._
-import spinal.lib.misc.plugin.FiberPlugin
-import yavg.rtl.lib.pipeline.{ArbiterLink, CtrlNode, DemuxLink, FifoLink, MuxLink, ReorderLink}
+import yavg.rtl.lib.pipeline.{
+  ArbiterLink,
+  DemuxLink,
+  FifoLink,
+  MuxLink,
+  ReorderLink
+}
 
 import scala.collection.mutable
+import scala.language.implicitConversions
+
+/** Uniform pipeline connection endpoint wrapping either a raw Node or an
+  * official CtrlLink.
+  */
+sealed trait PipelineEndpoint {
+  def asUp(subLinks: mutable.ArrayBuffer[Link]): Node
+  def asDown(subLinks: mutable.ArrayBuffer[Link]): Node
+}
+
+object PipelineEndpoint {
+  implicit def fromNode(n: Node): PipelineEndpoint = new PipelineEndpoint {
+    override def asUp(subLinks: mutable.ArrayBuffer[Link]): Node = n
+    override def asDown(subLinks: mutable.ArrayBuffer[Link]): Node = n
+  }
+
+  implicit def fromCtrl(c: CtrlLink): PipelineEndpoint = new PipelineEndpoint {
+    override def asUp(subLinks: mutable.ArrayBuffer[Link]): Node = {
+      subLinks += c
+      c.down
+    }
+    override def asDown(subLinks: mutable.ArrayBuffer[Link]): Node = {
+      subLinks += c
+      c.up
+    }
+  }
+
+  implicit def seqToEndpoints[T](xs: Seq[T])(implicit
+      ev: T => PipelineEndpoint
+  ): Seq[PipelineEndpoint] =
+    xs.map(ev)
+}
 
 trait LinkBuilder {
 
-  class LinkCollector {
-    val links = mutable.Set[Link]()
-    def add(link:Link): Unit = links += link
+  protected val collectedLinks: mutable.LinkedHashSet[Link] =
+    mutable.LinkedHashSet[Link]()
+
+  implicit class EndpointPimper[T](val ep: T)(implicit
+      ev: T => PipelineEndpoint
+  ) {
+    def >>[LT <: Link](linkGen: SingleUpLinkGen[LT]): linkGen.type =
+      linkGen.setUp(ev(ep))
+    def <<[LT <: Link](linkGen: SingleDownLinkGen[LT]): linkGen.type =
+      linkGen.setDown(ev(ep))
+
+    def <<(that: PipelineEndpoint): PipelineEndpoint =
+      ev(ep) << DirectL() << that
+    def >>(that: PipelineEndpoint): PipelineEndpoint =
+      ev(ep) >> DirectL() >> that
+    def <-<(that: PipelineEndpoint): PipelineEndpoint =
+      ev(ep) << StageL() << that
+    def >->(that: PipelineEndpoint): PipelineEndpoint =
+      ev(ep) >> StageL() >> that
   }
 
-  implicit val linkCollector = new LinkCollector
-
-  implicit class NodePimper(node:NodeBaseApi) {
-    def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDown(node)
-    def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUp(node)
-
-    def <<(that:NodeBaseApi): NodeBaseApi = node <<DirectL()<< that
-    def >>(that:NodeBaseApi): NodeBaseApi = node >>DirectL()>> that
-    def <-<(that:NodeBaseApi): NodeBaseApi = node <<StageL()<< that
-    def >->(that:NodeBaseApi): NodeBaseApi = node >>StageL()>> that
-  }
-
-  implicit class NodeSeqPimper(nodeSeq: Seq[NodeBaseApi]) {
-    def <<[LT <: Link](linkGen: DULinkGenerator[LT]): DULinkGenerator[LT] = linkGen.setDowns(nodeSeq)
-    def >>[LT <: Link](linkGen: UDLinkGenerator[LT]): UDLinkGenerator[LT] = linkGen.setUps(nodeSeq)
+  implicit class EndpointSeqPimper[T](val eps: Seq[T])(implicit
+      ev: T => PipelineEndpoint
+  ) {
+    def >>[LT <: Link](linkGen: MultiUpLinkGen[LT]): linkGen.type =
+      linkGen.setUps(eps.map(ev))
+    def <<[LT <: Link](linkGen: MultiDownLinkGen[LT]): linkGen.type =
+      linkGen.setDowns(eps.map(ev))
   }
 
   trait LinkGenerator[T <: Link] {
@@ -39,138 +83,153 @@ trait LinkBuilder {
     val subLinks = mutable.ArrayBuffer[Link]()
 
     def up: Node = {
-      assert(ups.size == 1); ups.head
+      assert(ups.size == 1)
+      ups.head
     }
 
     def down: Node = {
-      assert(downs.size == 1); downs.head
+      assert(downs.size == 1)
+      downs.head
     }
 
-    def setUps(nodes: Seq[NodeBaseApi]): this.type = {
+    def setUps(nodes: Seq[PipelineEndpoint]): this.type = {
       assert(ups == null)
-      ups = nodes.map{
-        case n:Node => n
-        case n:CtrlNode => subLinks.addOne(n) ; n.down
-      }
+      ups = nodes.map(_.asUp(subLinks))
       this
     }
 
-    def setUp(node: NodeBaseApi): this.type = setUps(Seq(node))
+    def setUp(node: PipelineEndpoint): this.type = setUps(Seq(node))
 
-    def setDowns(nodes: Seq[NodeBaseApi]): this.type = {
+    def setDowns(nodes: Seq[PipelineEndpoint]): this.type = {
       assert(downs == null)
-      downs = nodes.map{
-        case n:Node => n
-        case n:CtrlNode =>  subLinks.addOne(n) ; n.up
-      }
+      downs = nodes.map(_.asDown(subLinks))
       this
     }
 
-    def setDown(node: NodeBaseApi): this.type = setDowns(Seq(node))
+    def setDown(node: PipelineEndpoint): this.type = setDowns(Seq(node))
 
     def build: T
 
     def buildWithName: T = {
       val link = build
-      if(link.ups.length == 1) {
-        link.setPartialName(link.ups.head, s"down${link.getClass.getSimpleName}")
-      }else if(link.downs.length == 1) {
-        link.setPartialName(link.downs.head, s"up${link.getClass.getSimpleName}")
-      }else {
+      if (link.ups.length == 1) {
+        link.setPartialName(
+          link.ups.head,
+          s"down${link.getClass.getSimpleName}"
+        )
+      } else if (link.downs.length == 1) {
+        link.setPartialName(
+          link.downs.head,
+          s"up${link.getClass.getSimpleName}"
+        )
+      } else {
         throw new Exception("LinkGenerator.buildWithName: not support")
       }
       link
     }
-
-  }
-  sealed trait DummyImplicit
-  implicit object DummyImplicit extends DummyImplicit
-
-  trait DULinkGenerator[T <: Link] extends LinkGenerator[T] {
-    def <<(that: NodeBaseApi)(implicit linkCollector: LinkCollector): NodeBaseApi = {
-      (this.setUp(that).buildWithName +:this.subLinks).foreach(linkCollector.add)
-      that
+    protected def finish(): Unit = {
+      collectedLinks += buildWithName
+      collectedLinks ++= subLinks
     }
+  }
 
-    def <<(that: Seq[NodeBaseApi])(implicit linkCollector: LinkCollector): Seq[NodeBaseApi] = {
-      (this.setUps(that).buildWithName +: this.subLinks).foreach(linkCollector.add)
+  trait SingleUpLinkGen[T <: Link] extends LinkGenerator[T] {
+    def <<(that: PipelineEndpoint): PipelineEndpoint = {
+      this.setUp(that).finish()
       that
     }
   }
 
-  trait UDLinkGenerator[T <: Link] extends LinkGenerator[T] {
-    def >>(that: NodeBaseApi)(implicit linkCollector: LinkCollector): NodeBaseApi = {
-      (this.setDown(that).buildWithName +: this.subLinks).foreach(linkCollector.add)
-      that
-    }
-
-    def >>(that: Seq[NodeBaseApi])(implicit linkCollector: LinkCollector): Seq[NodeBaseApi] = {
-      (this.setDowns(that).buildWithName +: this.subLinks).foreach(linkCollector.add)
+  trait MultiUpLinkGen[T <: Link] extends LinkGenerator[T] {
+    def <<(that: Seq[PipelineEndpoint]): Seq[PipelineEndpoint] = {
+      this.setUps(that).finish()
       that
     }
   }
 
-  trait BIDirectionLinkGenerator[T <: Link] extends DULinkGenerator[T] with UDLinkGenerator[T]
+  trait SingleDownLinkGen[T <: Link] extends LinkGenerator[T] {
+    def >>(that: PipelineEndpoint): PipelineEndpoint = {
+      this.setDown(that).finish()
+      that
+    }
+  }
 
-  case class DirectL() extends BIDirectionLinkGenerator[DirectLink] {
+  trait MultiDownLinkGen[T <: Link] extends LinkGenerator[T] {
+    def >>(that: Seq[PipelineEndpoint]): Seq[PipelineEndpoint] = {
+      this.setDowns(that).finish()
+      that
+    }
+  }
+
+  trait OneToOneLinkGen[T <: Link]
+      extends SingleUpLinkGen[T]
+      with SingleDownLinkGen[T]
+  trait OneToManyLinkGen[T <: Link]
+      extends SingleUpLinkGen[T]
+      with MultiDownLinkGen[T]
+  trait ManyToOneLinkGen[T <: Link]
+      extends MultiUpLinkGen[T]
+      with SingleDownLinkGen[T]
+
+  case class DirectL() extends OneToOneLinkGen[DirectLink] {
     def build = DirectLink(up, down)
   }
 
-  case class StageL() extends BIDirectionLinkGenerator[StageLink] {
+  case class StageL() extends OneToOneLinkGen[StageLink] {
     def build = StageLink(up, down)
   }
 
-  case class ForkL(synchronous: Boolean = false) extends BIDirectionLinkGenerator[ForkLink] {
+  case class ForkL(synchronous: Boolean = false)
+      extends OneToManyLinkGen[ForkLink] {
     def build = ForkLink(up, downs, synchronous = synchronous)
   }
 
-  case class JoinL() extends BIDirectionLinkGenerator[JoinLink] { def build = JoinLink(ups, down)
+  case class JoinL() extends ManyToOneLinkGen[JoinLink] {
+    def build = JoinLink(ups, down)
   }
 
-  case class DemuxL(select:UInt) extends BIDirectionLinkGenerator[DemuxLink] {
+  case class DemuxL(select: UInt) extends OneToManyLinkGen[DemuxLink] {
     def build = DemuxLink(up, downs)(select)
   }
 
-  case class MuxL(select:UInt) extends BIDirectionLinkGenerator[MuxLink] {
+  case class MuxL(select: UInt) extends ManyToOneLinkGen[MuxLink] {
     def build = MuxLink(ups, down)(select)
   }
 
-  case class ArbiterL(arbiterFactory: Option[StreamArbiterFactory]=None) extends BIDirectionLinkGenerator[ArbiterLink] {
+  case class ArbiterL(arbiterFactory: Option[StreamArbiterFactory] = None)
+      extends ManyToOneLinkGen[ArbiterLink] {
     def build = ArbiterLink(arbiterFactory)(ups, down)
   }
 
-  case class FifoL(depth:Int, fifoGen:Option[(Int,HardType[Bits])=>StreamFifo[Bits]]=None) extends BIDirectionLinkGenerator[FifoLink] {
-    def build = FifoLink(depth,fifoGen)(up, down)
+  case class FifoL(
+      depth: Int,
+      fifoGen: Option[(Int, HardType[Bits]) => StreamFifo[Bits]] = None
+  ) extends OneToOneLinkGen[FifoLink] {
+    def build = FifoLink(depth, fifoGen)(up, down)
   }
 
-  case class ReorderL(depth:Int)(upSelect:UInt, downSelect:UInt) extends BIDirectionLinkGenerator[ReorderLink] {
+  case class ReorderL(depth: Int)(upSelect: UInt, downSelect: UInt)
+      extends OneToOneLinkGen[ReorderLink] {
     def build = ReorderLink(depth)(up, down)(upSelect, downSelect)
   }
 
-  case class CtrlL() extends BIDirectionLinkGenerator[CtrlLink]{
+  case class CtrlL() extends OneToOneLinkGen[CtrlLink] {
     override def build = CtrlLink(up, down)
   }
-
 }
 
 trait PipelineService extends LinkBuilder {
 
-  def getLinks() : Seq[Link] = linkCollector.links.toSeq
+  def getLinks(): Seq[Link] = collectedLinks.toSeq
 
-  def headNodes : Seq[NodeBaseApi]
-  def tailNodes : Seq[NodeBaseApi]
-  def headNode = {
+  def headNodes: Seq[Node]
+  def tailNodes: Seq[Node]
+  def headNode: Node = {
     assert(headNodes.size == 1)
     headNodes.head
   }
-  def tailNode = {
+  def tailNode: Node = {
     assert(tailNodes.size == 1)
     tailNodes.head
   }
-
-  def outNodes: Seq[NodeBaseApi] = ???
-  def inNodes: Seq[NodeBaseApi] = ???
-
 }
-
-
