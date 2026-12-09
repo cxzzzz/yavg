@@ -1,7 +1,8 @@
 package yavg.rtl.core.issue.regfile
 
 import spinal.core._
-import spinal.lib.misc.pipeline.Node
+import spinal.lib.Flow
+import spinal.lib.misc.pipeline._
 import yavg.rtl.lib.FiberPlugin
 import yavg.isa.RegSrcOperand
 import yavg.rtl.lib.pipeline.{PayloadArea, TypedNode}
@@ -48,8 +49,13 @@ class WarpRegfilePlugin(
 
   override def headNodes: Seq[Node] = Seq(logic.inNode)
   override def tailNodes: Seq[Node] = Seq(logic.outNode)
+  override def wbCommit: Flow[WriteBackCommit] = pre.wbCommit
 
   override def getWarpRegfileValue: Vec[Vec[Bits]] = logic.regfileValue
+
+  val pre = during setup new Area {
+    val wbCommit = Flow(WriteBackCommit(log2Up(registerNum), dataParal))
+  }
 
   val logic = during build new Area {
     val regfileValue = Vec.fill(dataParal) {
@@ -62,10 +68,18 @@ class WarpRegfilePlugin(
       Vec.fill(dataParal) { Reg(Bits(dataWidth bits)) init 0 }
     }
 
-    val wbNode = new Node
-    wbPriorities.toSeq.sortBy(_._2).map(_._1) >> ArbiterL() >> wbNode
+    val wbCtrl = CtrlLink()
+    val wbNode = Node()
+    wbPriorities.toSeq.sortBy(_._2).map(_._1) >> ArbiterL() >> wbCtrl >> wbNode
+    wbCtrl.throwWhen(wbCtrl(wbPayload.addr) === 0, usingReady = true)
+
+    wbNode.driveTo(pre.wbCommit) { (commit, node) =>
+      commit.addr := node(wbPayload.addr)
+      commit.threadMask := node(wbPayload.mask)
+    }
+
     val wbLogic = new wbNode.Area {
-      when(isFiring && wbPayload.addr =/= 0) {
+      when(isFiring) {
         for (i <- 0 until dataParal) {
           for (j <- 0.until(dataWidth, step = 8)) {
             when(wbPayload.mask(i) && wbPayload.strb(j / 8)) {

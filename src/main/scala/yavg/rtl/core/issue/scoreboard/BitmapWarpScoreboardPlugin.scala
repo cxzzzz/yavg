@@ -1,21 +1,24 @@
 package yavg.rtl.core.issue.scoreboard
 
 import spinal.core._
+import spinal.lib.Flow
 import spinal.lib.misc.pipeline._
-import yavg.rtl.lib.FiberPlugin
 import yavg.isa.{RegDstOperand, RegSrcOperand}
-import yavg.rtl.lib.pipeline.TypedNode
-import yavg.rtl.core.issue.regfile.WriteBackPayload
+import yavg.rtl.core.issue.regfile.WriteBackCommit
+import yavg.rtl.lib.FiberPlugin
 import yavg.rtl.misc.PipelineService
 
 import scala.collection.mutable
 
-class BitmapWarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpScoreboardService with PipelineService {
+class BitmapWarpScoreboardPlugin(registerNum: Int)
+    extends FiberPlugin
+    with WarpScoreboardService
+    with PipelineService {
 
   val srcs = mutable.LinkedHashSet[RegSrcOperand]()
   val dsts = mutable.LinkedHashSet[RegDstOperand]()
 
-  val wbNodes = mutable.ArrayBuffer[TypedNode[WriteBackPayload]]()
+  val wbCommitGens = mutable.ArrayBuffer[() => Flow[WriteBackCommit]]()
 
   override def addSrcOperand(src: RegSrcOperand): Unit = {
     assert(src.addrWidth == log2Up(registerNum))
@@ -27,38 +30,43 @@ class BitmapWarpScoreboardPlugin(registerNum:Int) extends FiberPlugin with WarpS
     dsts.add(dst)
   }
 
-  override def addWriteBackNode(node: TypedNode[WriteBackPayload]): Unit = {
-    assert (node.payloads.addrWidth == log2Up(registerNum))
-    wbNodes.append(node)
+  override def addWriteBackCommit(commit: => Flow[WriteBackCommit]): Unit = {
+    wbCommitGens.append(() => commit)
   }
 
-  override def headNodes(): Seq[Node] = Seq(logic.inNode)
-  override def tailNodes(): Seq[Node] = Seq(logic.outNode)
+  override def headNodes: Seq[Node] = Seq(logic.inNode)
+  override def tailNodes: Seq[Node] = Seq(logic.outNode)
 
-  //TODO: fix war
-  val logic = during build new Area{
-
-    val inNode, checkRawNode, checkRawOutNode, outNode = new Node()
-    inNode >> checkRawNode >>CtrlL()>> checkRawOutNode >-> outNode
+  val logic = during build new Area {
+    val inNode, outNode = Node()
+    val checkHazardCtrl = CtrlLink()
+    inNode >> checkHazardCtrl >-> outNode
 
     val inUse = Reg(Bits(registerNum bits)) init 0
-    val checkRaw = new checkRawNode.Area{
-      when(this.isFiring) {
+    val checkHazard = new checkHazardCtrl.Area {
+      val raw = srcs
+        .map(src => src.valid && inUse(src.addr))
+        .foldLeft(False)(_ || _)
+      val waw = dsts
+        .map(dst => dst.valid && inUse(dst.addr))
+        .foldLeft(False)(_ || _)
+      haltWhen(raw || waw)
+
+      when(down.isFiring) {
         for (dst <- dsts) {
-          when(dst.valid) {
+          when(dst.valid && dst.addr =/= 0) {
             inUse(dst.addr) := True
           }
         }
       }
-      val raw = srcs.map(src => src.valid && inUse(src.addr)).reduce(_ || _)
-      checkRawNode.down.asInstanceOf[CtrlLink].haltWhen(raw)
     }
 
-    for(wbNode <- wbNodes){
-        when(wbNode.isFiring){
-          import wbNode._
-          inUse(wbNode.addr) := False
-        }
+    for (wbCommitGen <- wbCommitGens) {
+      val wbCommit = wbCommitGen()
+      assert(wbCommit.addr.getWidth == log2Up(registerNum))
+      when(wbCommit.valid) {
+        inUse(wbCommit.addr) := False
+      }
     }
   }
 }

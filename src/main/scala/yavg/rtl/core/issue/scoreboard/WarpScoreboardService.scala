@@ -1,18 +1,12 @@
 package yavg.rtl.core.issue.scoreboard
 
+import spinal.lib.Flow
 import yavg.isa.{RegDstOperand, RegSrcOperand}
-import yavg.rtl.core.issue.regfile.WriteBackPayload
-import yavg.rtl.lib.pipeline.TypedNode
-
-trait ScoreboardService {
-  def addSrcOperand(src: RegSrcOperand): Unit
-  def addDstOperand(dst: RegDstOperand): Unit
-  def addWriteBackNode(node:TypedNode[WriteBackPayload]): Unit
-}
+import yavg.rtl.core.issue.regfile.WriteBackCommit
 
 trait WarpScoreboardService {
   def addSrcOperand(src: RegSrcOperand): Unit
   def addDstOperand(dst: RegDstOperand): Unit
-  def addWriteBackNode(node:TypedNode[WriteBackPayload]): Unit
+  def addWriteBackCommit(commit: => Flow[WriteBackCommit]): Unit
 }
 

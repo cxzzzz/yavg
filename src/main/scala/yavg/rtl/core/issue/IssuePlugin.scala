@@ -5,15 +5,14 @@ import spinal.lib.misc.pipeline._
 import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
 import yavg.rtl.lib.pipeline.{NoPayloadArea, TypedNode}
-import yavg.rtl.core.issue.scoreboard.{ScoreboardService, WarpScoreboardService}
+import yavg.rtl.core.issue.scoreboard.WarpScoreboardService
 import yavg.rtl.core.issue.regfile.{RegfileService, WarpRegfilePlugin, WriteBackPayload}
 import yavg.rtl.lib.FiberPlugin
 import yavg.rtl.misc.PipelineService
 
 import scala.collection.mutable
 
-trait IssueService extends RegfileService with ScoreboardService with DispatchService{
-}
+trait IssueService extends RegfileService with DispatchService
 
 class IssuePlugin(cp:YavgCoreParam, scoreboardGen: =>  FiberPlugin with PipelineService with WarpScoreboardService) extends FiberPlugin with PipelineService with IssueService{
 
@@ -33,6 +32,10 @@ class IssuePlugin(cp:YavgCoreParam, scoreboardGen: =>  FiberPlugin with Pipeline
     ).setName(s"regfile_$i")
   }
   val dispatch = new DispatchPlugin()
+
+  (scoreboards zip regfiles).foreach { case (scoreboard, regfile) =>
+    scoreboard.addWriteBackCommit(regfile.wbCommit)
+  }
 
   withPriority( (scoreboards.map(_.priority) ++ regfiles.map(_.priority) :+ dispatch.priority).max + 1 )
 
@@ -57,12 +60,7 @@ class IssuePlugin(cp:YavgCoreParam, scoreboardGen: =>  FiberPlugin with Pipeline
 
   override def addWriteBackNode(priority: Int): TypedNode[WriteBackPayload] = {
     val wbNode = new TypedNode(wbPayload)
-    val wbDemuxNodes = regfiles.zip(scoreboards).map {
-      case (regfile, scoreboard) =>
-        val wbDemuxNode = regfile.addWriteBackNode(priority)
-        scoreboard.addWriteBackNode(wbDemuxNode)
-        wbDemuxNode
-    }
+    val wbDemuxNodes = regfiles.map(_.addWriteBackNode(priority))
 
     wbNode >> DemuxL(wbNode(cp.warpId)) >> wbDemuxNodes
     wbNodes.append(wbNode)
@@ -80,9 +78,6 @@ class IssuePlugin(cp:YavgCoreParam, scoreboardGen: =>  FiberPlugin with Pipeline
     wbNode(postWbNode.strb) := wbNode(rd.strb)
     wbNode
   }
-
-
-  override def addWriteBackNode(wbNode: TypedNode[WriteBackPayload]): Unit = throw new NoSuchMethodException()
 
   override def getOutNode(executor: PipelineService): Node = {
     dispatch.getOutNode(executor)
