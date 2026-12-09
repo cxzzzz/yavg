@@ -4,23 +4,34 @@ import spinal.core._
 import spinal.lib.misc.pipeline._
 import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
-import yavg.rtl.lib.pipeline.{DemuxLink, NoPayloadArea, TypedNode}
-import yavg.rtl.core.issue.scoreboard.{BitmapWarpScoreboardPlugin, ScoreboardService, WarpScoreboardService}
+import yavg.rtl.lib.pipeline.{NoPayloadArea, TypedNode}
+import yavg.rtl.core.issue.scoreboard.{ScoreboardService, WarpScoreboardService}
 import yavg.rtl.core.issue.regfile.{RegfileService, WarpRegfilePlugin, WriteBackPayload}
 import yavg.rtl.lib.FiberPlugin
 import yavg.rtl.misc.PipelineService
 
-import scala.+:
 import scala.collection.mutable
-import scala.tools.nsc.MainBench.theCompiler.build
 
 trait IssueService extends RegfileService with ScoreboardService with DispatchService{
 }
 
 class IssuePlugin(cp:YavgCoreParam, scoreboardGen: =>  FiberPlugin with PipelineService with WarpScoreboardService) extends FiberPlugin with PipelineService with IssueService{
 
+  val wbPayload = WriteBackPayload(
+    addrWidth = log2Up(cp.gpRegisterNum),
+    dataWidth = cp.xlen,
+    dataParal = cp.threadNumPerWarp
+  )
+
   val scoreboards = for (i <- 0 until cp.warpNum) yield { scoreboardGen.setName(s"scoreboard_$i") }
-  val regfiles =  for(i <- 0 until cp.warpNum) yield {new WarpRegfilePlugin(cp.gpRegisterNum, dataWidth = cp.xlen, dataParal = cp.threadNumPerWarp).setName(s"regfile_$i")}
+  val regfiles = for (i <- 0 until cp.warpNum) yield {
+    new WarpRegfilePlugin(
+      cp.gpRegisterNum,
+      dataWidth = cp.xlen,
+      dataParal = cp.threadNumPerWarp,
+      wbPayload = wbPayload
+    ).setName(s"regfile_$i")
+  }
   val dispatch = new DispatchPlugin()
 
   withPriority( (scoreboards.map(_.priority) ++ regfiles.map(_.priority) :+ dispatch.priority).max + 1 )
@@ -43,19 +54,17 @@ class IssuePlugin(cp:YavgCoreParam, scoreboardGen: =>  FiberPlugin with Pipeline
 
 
   val wbNodes = mutable.ArrayBuffer[TypedNode[WriteBackPayload]]()
-  val wbDemuxLinks = mutable.ArrayBuffer[DemuxLink]()
 
   override def addWriteBackNode(priority: Int): TypedNode[WriteBackPayload] = {
-    val wbNode = new TypedNode(WriteBackPayload(addrWidth = log2Up(cp.gpRegisterNum), dataWidth = cp.xlen, dataParal = cp.threadNumPerWarp))
-    val wbDemuxNodes = regfiles.zip(scoreboards).map{
-      case (regfile, scoreboard) => {
+    val wbNode = new TypedNode(wbPayload)
+    val wbDemuxNodes = regfiles.zip(scoreboards).map {
+      case (regfile, scoreboard) =>
         val wbDemuxNode = regfile.addWriteBackNode(priority)
         scoreboard.addWriteBackNode(wbDemuxNode)
         wbDemuxNode
-      }
     }
 
-    wbNode >>DemuxL(wbNode(cp.warpId))>> wbDemuxNodes
+    wbNode >> DemuxL(wbNode(cp.warpId)) >> wbDemuxNodes
     wbNodes.append(wbNode)
     wbNode
   }

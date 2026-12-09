@@ -17,6 +17,7 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
   import cp._
 
   val setWarpStatusPayload = UpdateWarpStatusPayload(cp)
+  val resumeWarpPayload = ResumeWarpPayload(cp)
 
   val updateWarpStatusNodeArray = mutable.ArrayBuffer[TypedNode[UpdateWarpStatusPayload]]()
   override def addUpdateWarpStatusNode() = {
@@ -29,7 +30,7 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
 
   val resumeWarpNodeArray = mutable.ArrayBuffer[TypedNode[ResumeWarpPayload]]()
   override def addResumeWarpNode() = {
-    val node = new TypedNode(ResumeWarpPayload(cp))
+    val node = new TypedNode(resumeWarpPayload)
     resumeWarpNodeArray.append(node)
     node
   }
