@@ -66,13 +66,13 @@ object RegfileChecker extends AnyLogging with SimChecker {
   ): () => Unit = () => {
     require(cores.size == 1, s"RegfileChecker expects 1 core, got ${cores.size}")
     val cp = emu.ctx.host[YavgCoreParam]
-    val hwRegfileValue = cores.head.host[RegfileService].getRegfileValue
+    val hwRegfile = cores.head.host[RegfileService]
     val simRegfile = emu.ctx.host[RegFilePlugin]
 
     for (warpId <- 0 until cp.warpNum) {
       for (threadId <- 0 until cp.threadNumPerWarp) {
         for (addr <- 0 until cp.gpRegisterNum) {
-          val hwValue = hwRegfileValue(warpId)(threadId)(addr).toBigInt
+          val hwValue = hwRegfile.readRegfileSim(warpId, threadId, addr)
           val swValue = simRegfile.read(warpId)(threadId)(addr)
           if (hwValue != swValue) {
             onFailure(

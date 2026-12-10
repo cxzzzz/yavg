@@ -83,6 +83,9 @@ class RegfileTracePlugin(cp:YavgCoreParam) extends FiberPlugin with RegfileServi
     }
   }
 
-  override def getRegfileValue = regfile.getRegfileValue
+  override def setRegfileSimPublic(): Unit = regfile.setRegfileSimPublic()
+
+  override def readRegfileSim(warpId: Int, threadId: Int, addr: Int): BigInt =
+    regfile.readRegfileSim(warpId, threadId, addr)
 
 }

@@ -4,50 +4,50 @@ import spinal.core._
 import spinal.lib.misc.pipeline._
 import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
-import yavg.rtl.lib.pipeline.{NoPayloadArea, TypedNode}
+import yavg.rtl.core.issue.regfile.{
+  RegfilePlugin,
+  RegfileService,
+  WriteBackPayload
+}
 import yavg.rtl.core.issue.scoreboard.WarpScoreboardService
-import yavg.rtl.core.issue.regfile.{RegfileService, WarpRegfilePlugin, WriteBackPayload}
 import yavg.rtl.lib.FiberPlugin
+import yavg.rtl.lib.pipeline.{NoPayloadArea, TypedNode}
 import yavg.rtl.misc.PipelineService
-
-import scala.collection.mutable
 
 trait IssueService extends RegfileService with DispatchService
 
-class IssuePlugin(cp:YavgCoreParam, scoreboardGen: =>  FiberPlugin with PipelineService with WarpScoreboardService) extends FiberPlugin with PipelineService with IssueService{
+class IssuePlugin(
+    cp: YavgCoreParam,
+    scoreboardGen: => FiberPlugin with PipelineService with WarpScoreboardService
+) extends FiberPlugin
+    with PipelineService
+    with IssueService {
 
-  val wbPayload = WriteBackPayload(
-    addrWidth = log2Up(cp.gpRegisterNum),
-    dataWidth = cp.xlen,
-    dataParal = cp.threadNumPerWarp
-  )
-
-  val scoreboards = for (i <- 0 until cp.warpNum) yield { scoreboardGen.setName(s"scoreboard_$i") }
-  val regfiles = for (i <- 0 until cp.warpNum) yield {
-    new WarpRegfilePlugin(
-      cp.gpRegisterNum,
-      dataWidth = cp.xlen,
-      dataParal = cp.threadNumPerWarp,
-      wbPayload = wbPayload
-    ).setName(s"regfile_$i")
+  val scoreboards = for (i <- 0 until cp.warpNum) yield {
+    scoreboardGen.setName(s"scoreboard_$i")
   }
+  val regfile = new RegfilePlugin(cp)
   val dispatch = new DispatchPlugin()
 
-  (scoreboards zip regfiles).foreach { case (scoreboard, regfile) =>
-    scoreboard.addWriteBackCommit(regfile.wbCommit)
+  scoreboards.zipWithIndex.foreach { case (scoreboard, i) =>
+    scoreboard.addWriteBackCommit(regfile.wbCommit(i))
   }
 
-  withPriority( (scoreboards.map(_.priority) ++ regfiles.map(_.priority) :+ dispatch.priority).max + 1 )
+  withPriority(
+    (scoreboards.map(
+      _.priority
+    ) :+ regfile.priority :+ dispatch.priority).max + 1
+  )
 
   addService(scoreboards)
-  addService(regfiles)
+  addService(regfile)
   addService(dispatch)
 
   override def headNodes: Seq[Node] = Seq(logic.inNode)
   override def tailNodes: Seq[Node] = logic.outNodes
 
   override def addSrcOperand(src: RegSrcOperand): Unit = {
-    regfiles.foreach(_.addSrcOperand(src))
+    regfile.addSrcOperand(src)
     scoreboards.foreach(_.addSrcOperand(src))
   }
 
@@ -55,46 +55,36 @@ class IssuePlugin(cp:YavgCoreParam, scoreboardGen: =>  FiberPlugin with Pipeline
     scoreboards.foreach(_.addDstOperand(dst))
   }
 
+  override def addWriteBackNode(priority: Int): TypedNode[WriteBackPayload] =
+    regfile.addWriteBackNode(priority)
 
-  val wbNodes = mutable.ArrayBuffer[TypedNode[WriteBackPayload]]()
-
-  override def addWriteBackNode(priority: Int): TypedNode[WriteBackPayload] = {
-    val wbNode = new TypedNode(wbPayload)
-    val wbDemuxNodes = regfiles.map(_.addWriteBackNode(priority))
-
-    wbNode >> DemuxL(wbNode(cp.warpId)) >> wbDemuxNodes
-    wbNodes.append(wbNode)
-    wbNode
-  }
-
-  override def addWriteBackNode(rd: RegDstOperand, priority: Int): TypedNode[NoPayloadArea] = {
-    val postWbNode = this.addWriteBackNode(priority)
-    val wbNode = new TypedNode(NoPayloadArea())
-    wbNode >>CtrlL()>>  postWbNode
-    wbNode.down.asInstanceOf[CtrlLink].throwWhen(!wbNode(rd.valid))
-    wbNode(postWbNode.addr) := wbNode(rd.addr)
-    wbNode(postWbNode.value) := Vec((0 until cp.threadNumPerWarp).map(wbNode(rd.value, _)))
-    wbNode(postWbNode.mask) := wbNode(cp.threadMask)
-    wbNode(postWbNode.strb) := wbNode(rd.strb)
-    wbNode
-  }
+  override def addWriteBackNode(
+      rd: RegDstOperand,
+      priority: Int
+  ): TypedNode[NoPayloadArea] =
+    regfile.addWriteBackNode(rd, priority)
 
   override def getOutNode(executor: PipelineService): Node = {
     dispatch.getOutNode(executor)
   }
 
-  override def addExecutor(executor: PipelineService, cond: Node => Bool): Unit = {
+  override def addExecutor(
+      executor: PipelineService,
+      cond: Node => Bool
+  ): Unit = {
     dispatch.addExecutor(executor, cond)
   }
 
-  override def getRegfileValue = Vec(regfiles.map(_.getWarpRegfileValue))
+  override def setRegfileSimPublic(): Unit = regfile.setRegfileSimPublic()
 
-  val logic = during build new Area{
-    val inNode = new Node
-    inNode >>DemuxL(inNode(cp.warpId))>> scoreboards.map(_.headNode)
-    (scoreboards zip regfiles).foreach{ case (scoreboard, regfile) => scoreboard.tailNode >> regfile.headNode }
-    regfiles.map(_.tailNode)  >>ArbiterL()>> dispatch.headNode
+  override def readRegfileSim(warpId: Int, threadId: Int, addr: Int): BigInt =
+    regfile.readRegfileSim(warpId, threadId, addr)
+
+  val logic = during build new Area {
+    val inNode = Node()
+    inNode >> DemuxL(inNode(cp.warpId)) >> scoreboards.map(_.headNode)
+    scoreboards.map(_.tailNode) >> ArbiterL() >> regfile.headNode
+    regfile.tailNode >> dispatch.headNode
     val outNodes = dispatch.tailNodes
-
   }
 }

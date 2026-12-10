@@ -181,7 +181,7 @@ object SimRunner {
       val hw = hwGen
       Fiber.patch {
         target.coresOf(hw).foreach { core =>
-          core.host[RegfileService].getRegfileValue.simPublic()
+          core.host[RegfileService].setRegfileSimPublic()
           core.host[ScheduleService].getWarpStatusIf.simPublic()
         }
         target.patchDut(hw)
