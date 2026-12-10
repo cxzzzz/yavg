@@ -24,16 +24,18 @@ class FetchPlugin(cp: YavgCoreParam)
   override def headNodes: Seq[Node] = Seq(logic.inNode)
   override def tailNodes: Seq[Node] = Seq(logic.outNode)
 
-  lazy val memIf = master(
-    CoreMemBus(
-      CoreMemBusConfig(
-        dataWidth = cp.instrWidth,
-        addrWidth = cp.iCacheAddWidth,
-        flagsGen = InstrMemFlags(),
-        tagGen = InstrMemTag(cp.warpNum)
+  lazy val memIf = host.rework {
+    master(
+      CoreMemBus(
+        CoreMemBusConfig(
+          dataWidth = cp.instrWidth,
+          addrWidth = cp.iCacheAddWidth,
+          flagsGen = InstrMemFlags(),
+          tagGen = InstrMemTag(cp.warpNum)
+        )
       )
     )
-  )
+  }
 
   val logic = during build new Area {
 

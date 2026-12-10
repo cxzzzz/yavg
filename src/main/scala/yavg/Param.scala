@@ -10,7 +10,7 @@ case class YavgCoreParam(
                         pcWidth:Int = 32,
                         threadNumPerWarp:Int = 4,
                         warpNum:Int = 4,
-                        uuidWidth:Int = 44,
+                        uuidWidth:Int = 0,
                         instrWidth:Int = 32,
                         xlen: Int = 32,
                         gpRegisterNum: Int = 32,

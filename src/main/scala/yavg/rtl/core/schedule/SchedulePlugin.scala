@@ -35,7 +35,9 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
     node
   }
 
-  lazy val baseDcrsIf = slave Stream(BaseDcrs(cp.xlen))
+  lazy val baseDcrsIf = host.rework {
+    slave Stream(BaseDcrs(cp.xlen))
+  }
 
   override def headNodes: Seq[Node] = Seq()
   override def tailNodes: Seq[Node] = Seq(logic.outNode)
@@ -108,19 +110,21 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
     val selWid = OHToUInt(maskedReadyWarps)
     val selWidValid = readyWarps =/= 0
 
+    val uuidCtr = Reg(UInt(cp.uuidWidth bits)) init 0
+
     val selStream = new Stream(NoData())
     selStream.valid := selWidValid
     when(selStream.fire){
       stalledWarps(selWid) := True
       warpPCs(selWid) := warpPCs(selWid) + 4
+      uuidCtr := (uuidCtr + 1).resized
     }
 
     selNode.driveFrom(selStream){ case (node, nodata) =>
       node(pc) := warpPCs(selWid)
       node(warpId) := selWid
       node(threadMask) := activeThreads(selWid)
-      //TODO: UUID logic???
-      node(uuid) := 0
+      node(uuid) := uuidCtr
     }
   }
 }

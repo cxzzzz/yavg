@@ -66,17 +66,19 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     cp.threadNumPerWarp,
     cp.dCacheDataWidth
   )
-  lazy val memIf = Vec.fill(1) {
-    master(
-      CoreMemBus(
-        CoreMemBusConfig(
-          dataWidth = cp.dCacheDataWidth,
-          addrWidth = cp.addrWidth,
-          flagsGen = new DataMemFlags(),
-          tagGen = Bits(memTagGen.getBitsWidth bit)
+  lazy val memIf = host.rework {
+    Vec.fill(1) {
+      master(
+        CoreMemBus(
+          CoreMemBusConfig(
+            dataWidth = cp.dCacheDataWidth,
+            addrWidth = cp.addrWidth,
+            flagsGen = new DataMemFlags(),
+            tagGen = Bits(memTagGen.getBitsWidth bit)
+          )
         )
       )
-    )
+    }
   }
 
   val logic = during build new Area {

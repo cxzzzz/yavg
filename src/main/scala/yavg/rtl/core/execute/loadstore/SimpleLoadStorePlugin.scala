@@ -50,18 +50,20 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam)
     setup()
   }
 
-  lazy val memIf = Vec.fill(cp.threadNumPerWarp) {
-    master(
-      CoreMemBus(
-        CoreMemBusConfig(
-          dataWidth = cp.xlen,
-          addrWidth = cp.addrWidth,
-          flagsGen = new DataMemFlags(),
-          tagGen =
-            Bits((new SimpleLoadStoreMemTag(cp.warpNum)).getBitsWidth bits)
+  lazy val memIf = host.rework {
+    Vec.fill(cp.threadNumPerWarp) {
+      master(
+        CoreMemBus(
+          CoreMemBusConfig(
+            dataWidth = cp.xlen,
+            addrWidth = cp.addrWidth,
+            flagsGen = new DataMemFlags(),
+            tagGen =
+              Bits((new SimpleLoadStoreMemTag(cp.warpNum)).getBitsWidth bits)
+          )
         )
       )
-    )
+    }
   }
 
   val logic = during build new Area {

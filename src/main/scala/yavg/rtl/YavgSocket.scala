@@ -18,14 +18,6 @@ class YavgSocket(sp: YavgSocketParam, coreGen: (YavgCoreParam) => YavgCore) exte
 
   assert(sp.coreNum == 1)
   val cores = Seq.fill(sp.coreNum)(coreGen(sp.coreParam))
-  //TODO: how to remove this?
-  cores.foreach{
-    core=>core.rework{
-      core.host[LoadStoreService].memIf
-      core.host[FetchService].memIf
-      core.host[ScheduleService].baseDcrsIf
-    }
-  }
 
   val cp = cores.head.cp
   val sharedMemMap = sp.sharedMemMap
