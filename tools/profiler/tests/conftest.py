@@ -92,7 +92,7 @@ def make_mini_waves() -> CoreWaves:
     # 0: bubble       (up_v=0)
     # 1: fire         (up_v=1, dn_v=1, dn_c=0, dn_r=1)
     # 2: backpressure (up_v=1, dn_v=1, dn_c=0, dn_r=0)
-    # 3: root_stall   (up_v=1, dn_v=0, up_r=0, up_c=0)
+    # 3: halt         (up_v=1, dn_v=0, up_r=0, up_c=0)
     # 4: throw(up_r)  (up_v=1, dn_v=0, up_r=1, up_c=0)
     # 5: throw(up_c)  (up_v=1, dn_v=0, up_r=0, up_c=1)
     # 6: throw(dn_c)  (up_v=1, dn_v=1, dn_c=1, dn_r=1)

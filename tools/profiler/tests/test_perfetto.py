@@ -145,7 +145,7 @@ def test_pftrace_hierarchy_ordering_rle_and_detail(tmp_path: Path) -> None:
     hot_ctrl_link = _child_by_name(tracks, hot_td.uuid, "CtrlLink: IssuePlugin / ctrl_up")
     assert {name for _, _, name, _, _ in slices[hot_ctrl_link.uuid]} == {
         "Fire",
-        "RootStall",
+        "Halt",
         "Backpressure",
         "Throw",
     }

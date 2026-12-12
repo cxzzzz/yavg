@@ -110,20 +110,20 @@ def _append_ctrl_link_breakdown(
         return
     ranked = sorted(
         core.ctrl_link_stats,
-        key=lambda c: (-(c.root_stall + c.backpressure), -c.fire, c.up_node),
+        key=lambda c: (-(c.halt + c.backpressure), -c.fire, c.up_node),
     )
-    active_ctrls = [c for c in ranked if (c.root_stall + c.backpressure + c.throw) > 0]
+    active_ctrls = [c for c in ranked if (c.halt + c.backpressure + c.throw) > 0]
     shown = (active_ctrls or ranked)[:top_ctrl]
     lines.append("")
-    lines.append("CtrlLink Stall Breakdown (top by RootStall + Backpressure):")
+    lines.append("CtrlLink Stall Breakdown (top by Halt + Backpressure):")
     lines.append(
-        f"  {'Owner':<24} {'CtrlUpNode':<36} {'RootStl':>8} {'BackPr':>8} {'Throw':>8} {'Fire':>8}"
+        f"  {'Owner':<24} {'CtrlUpNode':<36} {'Halt':>8} {'BackPr':>8} {'Throw':>8} {'Fire':>8}"
     )
     for c in shown:
         owner = c.owner or "<top>"
         lines.append(
             f"  {owner:<24} {c.up_node:<36} "
-            f"{_pct(c.root_stall, core.total_cycles):7.1f}% "
+            f"{_pct(c.halt, core.total_cycles):7.1f}% "
             f"{_pct(c.backpressure, core.total_cycles):7.1f}% "
             f"{_pct(c.throw, core.total_cycles):7.1f}% "
             f"{_pct(c.fire, core.total_cycles):7.1f}%"
@@ -259,14 +259,14 @@ def _append_ctrl_diff(
 
     diffs: list[tuple[float, str, float, float]] = []
     for key in set(b_map) & set(n_map):
-        base_pct = _pct(b_map[key]["root_stall"], b_tot)
-        new_pct = _pct(n_map[key]["root_stall"], n_tot)
+        base_pct = _pct(b_map[key]["halt"], b_tot)
+        new_pct = _pct(n_map[key]["halt"], n_tot)
         if abs(new_pct - base_pct) >= 0.2:
             diffs.append((abs(new_pct - base_pct), key[0], base_pct, new_pct))
 
     if diffs:
         lines.append("")
-        lines.append("  CtrlLink RootStall changes (>= 0.2pp):")
+        lines.append("  CtrlLink Halt changes (>= 0.2pp):")
         for _, node_id, base_pct, new_pct in sorted(diffs, reverse=True)[:10]:
             lines.append(
                 f"    {node_id:<36} {base_pct:5.1f}% -> {new_pct:5.1f}% ({new_pct - base_pct:+.1f}pp)"

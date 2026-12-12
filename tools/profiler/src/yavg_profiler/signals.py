@@ -82,7 +82,7 @@ def ctrl_link_state_waveforms(
     dn_w: NodeWaves,
     waves: CoreWaves,
 ) -> tuple[Waveform, Waveform, Waveform, Waveform, Waveform]:
-    """Return mutually exclusive (bubble, fire, backpressure, throw, root_stall) Waveforms."""
+    """Return mutually exclusive (bubble, fire, backpressure, throw, halt) Waveforms."""
     up_v = to_bit(up_w.valid, waves.zeros)
     up_r = to_bit(up_w.ready, waves.ones)
     up_c = to_bit(up_w.cancel, waves.zeros)
@@ -99,8 +99,8 @@ def ctrl_link_state_waveforms(
     backpressure = dn_live & ~dn_r
     # Downstream cancel or SpinalHDL throwWhen (up.cancel=1 or up.ready=1 while dn.valid=0)
     throw = (up_and_dn & dn_c) | (up_no_dn & (up_r | up_c))
-    root_stall = up_no_dn & ~up_r & ~up_c
-    return bubble, fire, backpressure, throw, root_stall
+    halt = up_no_dn & ~up_r & ~up_c
+    return bubble, fire, backpressure, throw, halt
 
 
 def iter_ctrl_link_states(

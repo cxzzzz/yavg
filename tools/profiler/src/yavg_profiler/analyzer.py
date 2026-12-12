@@ -59,7 +59,7 @@ class CtrlLinkStats:
     up_node: str
     down_node: str
     fire: int
-    root_stall: int
+    halt: int
     backpressure: int
     throw: int
     bubble: int
@@ -343,12 +343,12 @@ def _compute_ctrl_link_stats(
             up_node=up_id,
             down_node=down_id,
             fire=fire.sum(),
-            root_stall=root_stall.sum(),
+            halt=halt.sum(),
             backpressure=backpressure.sum(),
             throw=throw.sum(),
             bubble=bubble.sum(),
         )
-        for link, up_id, down_id, (bubble, fire, backpressure, throw, root_stall) in (
+        for link, up_id, down_id, (bubble, fire, backpressure, throw, halt) in (
             iter_ctrl_link_states(core, waves)
         )
     ]

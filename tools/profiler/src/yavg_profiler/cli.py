@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 from yavg_profiler.analyzer import analyze_profile
+from yavg_profiler.html_report import render_html_report, write_html_report
 from yavg_profiler.loader import WindowMode, WindowSpec, load_waves
 from yavg_profiler.perfetto import TraceOptions, build_pftrace, write_pftrace
 from yavg_profiler.report import (
@@ -71,9 +72,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_analyze.add_argument(
         "--emit",
-        choices=("text", "json", "pftrace"),
+        choices=("text", "json", "pftrace", "html"),
         default="text",
-        help="Output format: text (human report), json (summary JSON), or pftrace (native Perfetto protobuf).",
+        help="Output format: text (human report), json (summary JSON), pftrace (Perfetto protobuf), or html (interactive DAG heatmap).",
     )
     p_analyze.add_argument(
         "-o",
@@ -181,6 +182,12 @@ def _run_analyze(args: argparse.Namespace) -> int:
             sys.stderr.write(f"Wrote summary JSON to {args.out}\n")
         else:
             sys.stdout.write(format_summary_json(summary))
+    elif args.emit == "html":
+        if args.out is not None:
+            write_html_report(args.out, topology, summary)
+            sys.stderr.write(f"Wrote HTML report to {args.out}\n")
+        else:
+            sys.stdout.write(render_html_report(topology, summary))
     else:
         _write_text_output(args.out, format_terminal_report(summary), "text report")
     return 0

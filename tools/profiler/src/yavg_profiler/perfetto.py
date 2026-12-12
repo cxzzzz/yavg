@@ -46,7 +46,7 @@ _NODE_LABELS: dict[int, str] = {
 
 _CTRL_LINK_LABELS: dict[int, str] = {
     1: "Fire",
-    2: "RootStall",
+    2: "Halt",
     3: "Backpressure",
     4: "Throw",
 }
@@ -535,12 +535,12 @@ def _emit_hot_stalls(
     top_nodes = stalled_nodes[:top_stalls]
 
     stalled_ctrls: list[tuple[int, str, str, Waveform]] = []
-    for link, up_id, _, (_, fire, backpressure, throw, root_stall) in (
+    for link, up_id, _, (_, fire, backpressure, throw, halt) in (
         iter_ctrl_link_states(core, waves)
     ):
-        stall_cnt = root_stall.sum() + backpressure.sum()
+        stall_cnt = halt.sum() + backpressure.sum()
         if stall_cnt > 0:
-            ctrl_state = fire + root_stall * 2 + backpressure * 3 + throw * 4
+            ctrl_state = fire + halt * 2 + backpressure * 3 + throw * 4
             stalled_ctrls.append((stall_cnt, link.owner or "top", up_id, ctrl_state))
     stalled_ctrls.sort(key=lambda item: (-item[0], item[2]))
     top_ctrls = stalled_ctrls[:top_stalls]
@@ -571,7 +571,7 @@ def _emit_hot_stalls(
         tid = writer.add_track(
             f"CtrlLink: {owner} / {short}",
             parent_uuid=group_uuid,
-            description=f"CtrlLink up node: {up_id} (root_stall+backpressure={cnt} cycles)",
+            description=f"CtrlLink up node: {up_id} (halt+backpressure={cnt} cycles)",
         )
         writer.emit_rle_slices(
             tid, ctrl_state, labels=_CTRL_LINK_LABELS, category="ctrl_stall"

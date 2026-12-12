@@ -52,9 +52,9 @@ def test_conservation_and_ctrl_link_classification() -> None:
     assert cl.bubble == 1
     assert cl.fire == 1
     assert cl.backpressure == 1
-    assert cl.root_stall == 1
+    assert cl.halt == 1
     assert cl.throw == 3
-    assert cl.bubble + cl.fire + cl.backpressure + cl.root_stall + cl.throw == n
+    assert cl.bubble + cl.fire + cl.backpressure + cl.halt + cl.throw == n
 
     # Instruction mix & Hotspot PCs
     assert [(u.unit, u.count) for u in summary.unit_mix] == [
@@ -131,7 +131,7 @@ def test_resolve_input_paths_multicore_and_report_diff(tmp_path: Path) -> None:
     diff_txt = format_diff(p1, p2)
     assert "Core 0" in diff_txt
     assert "Core 1: only present in one summary" in diff_txt
-    assert "CtrlLink RootStall changes" in diff_txt
+    assert "CtrlLink Halt changes" in diff_txt
 
 
 def test_topology_version_validation(tmp_path: Path) -> None:
@@ -206,7 +206,7 @@ def test_real_vector_add_fst_conservation(vector_add_case: Path) -> None:
         assert wa.inactive + wa.issued + wa.ready_wait + wa.stalled == c.total_cycles
     for cl in c.ctrl_link_stats:
         assert (
-            cl.fire + cl.root_stall + cl.backpressure + cl.throw + cl.bubble
+            cl.fire + cl.halt + cl.backpressure + cl.throw + cl.bubble
             == c.total_cycles
         )
     # Verify CtrlLink down.cancel matches NodeStats fire on CtrlFlowPlugin_pre_wbNode
