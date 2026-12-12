@@ -9,6 +9,7 @@ description = "Topology-driven offline waveform profiler for YAVG GPGPU"
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.26",
+    "perfetto",
     "wavekit>=0.8.4",
 ]
 

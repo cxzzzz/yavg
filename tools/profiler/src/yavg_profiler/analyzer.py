@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict, dataclass
 from typing import Any
 import numpy as np
 from wavekit import Waveform
 
-from yavg_profiler.loader import CoreWaves, NodeWaves
-from yavg_profiler.topology import CoreTopology, IsaEntry, Topology
+from yavg_profiler.loader import CoreWaves
+from yavg_profiler.signals import (
+    count_lanes,
+    decode_word,
+    extract_fired_instructions,
+    iter_ctrl_link_states,
+    node_fire,
+    node_state_waveforms,
+    warp_state_waveforms,
+)
+from yavg_profiler.topology import CoreTopology, Topology
+
+SUPPORTED_SUMMARY_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -108,7 +120,7 @@ class CoreSummary:
 class ProfileSummary:
     schema_version: int
     top: str
-    fst_file: str
+    wave_file: str
     topology_file: str
     window_mode: str
     cores: list[CoreSummary]
@@ -121,19 +133,21 @@ def analyze_profile(
     topology: Topology,
     core_waves_list: list[CoreWaves],
     *,
-    fst_file: str,
+    wave_file: str,
     topology_file: str,
     window_mode: str = "active",
     top_n: int = 15,
 ) -> ProfileSummary:
+    if top_n < 0:
+        raise ValueError(f"top_n must be >= 0, got {top_n}")
     cores = [
         analyze_core(core, waves, top_n=top_n)
-        for core, waves in zip(topology.cores, core_waves_list)
+        for core, waves in zip(topology.cores, core_waves_list, strict=True)
     ]
     return ProfileSummary(
-        schema_version=1,
+        schema_version=SUPPORTED_SUMMARY_VERSION,
         top=topology.top,
-        fst_file=fst_file,
+        wave_file=wave_file,
         topology_file=topology_file,
         window_mode=window_mode,
         cores=cores,
@@ -146,28 +160,29 @@ def analyze_core(
     *,
     top_n: int = 15,
 ) -> CoreSummary:
+    if top_n < 0:
+        raise ValueError(f"top_n must be >= 0, got {top_n}")
+
     total_cycles = waves.total_cycles
-    # Constant all-1 / all-0 1-bit waveforms aligned to waves.ref
-    ones = waves.ref == waves.ref
-    zeros = ~ones
     source_node = core.find_source_node()
     instr_node = core.find_instr_node()
 
     # 1. Global throughput & SIMT efficiency from source node
     warp_insts = 0
     thread_insts = 0
-    src_fire = zeros
+    src_fire = waves.zeros
     src_warp_id: Waveform | None = None
 
     if source_node is not None and source_node.id in waves.nodes:
         sw = waves.nodes[source_node.id]
-        src_fire = _node_fire(sw, ones, zeros)
+        src_fire = node_fire(sw, waves)
         warp_insts = src_fire.sum()
         src_warp_id = sw.payloads.get("warpId")
         tmask = sw.payloads.get("threadMask")
-        if tmask is not None:
-            lanes = core.params.thread_num_per_warp
-            thread_insts = tmask[lanes - 1 : 0].mask(src_fire).countones().sum()
+        if tmask is not None and core.params.thread_num_per_warp > 0:
+            thread_insts = (
+                count_lanes(tmask, core.params.thread_num_per_warp).mask(src_fire).sum()
+            )
         else:
             thread_insts = warp_insts * core.params.thread_num_per_warp
 
@@ -178,12 +193,12 @@ def analyze_core(
 
     # 2. Warp cycle accounting (mutually exclusive 4 states summing strictly to total_cycles)
     warp_accounting = _compute_warp_accounting(
-        core.params.warp_num, waves, src_fire, src_warp_id, zeros
+        core.params.warp_num, waves, src_fire, src_warp_id
     )
 
     # 3. Per-node stats
     node_stats = [
-        _compute_node_stats(n.id, n.owner, waves.nodes[n.id], ones, zeros)
+        _compute_node_stats(n.id, n.owner, waves)
         for n in core.nodes
         if n.id in waves.nodes
     ]
@@ -192,12 +207,12 @@ def analyze_core(
     # 4. Per-plugin aggregated stats
     plugin_stats = _compute_plugin_stats(core, node_stat_map)
 
-    # 5. CtrlLink 4-wire root-cause breakdown
-    ctrl_link_stats = _compute_ctrl_link_stats(core, waves, ones, zeros)
+    # 5. CtrlLink 5-state root-cause breakdown
+    ctrl_link_stats = _compute_ctrl_link_stats(core, waves)
 
     # 6. Instruction mix & Hotspot PCs from dynamic instruction stream
     unit_mix, instr_mix, hotspot_pcs = _compute_instruction_profile(
-        core, waves, instr_node.id if instr_node else None, ones, zeros, top_n
+        core, waves, instr_node.id if instr_node else None, top_n
     )
 
     return CoreSummary(
@@ -226,25 +241,11 @@ def analyze_core(
     )
 
 
-def _bit(wf: Waveform | None, default: Waveform) -> Waveform:
-    if wf is None:
-        return default
-    return wf if wf.width == 1 else (wf != 0)
-
-
-def _node_fire(nw: NodeWaves, ones: Waveform, zeros: Waveform) -> Waveform:
-    v = _bit(nw.valid, ones)
-    r = _bit(nw.ready, ones)
-    c = _bit(nw.cancel, zeros)
-    return v & ~c & r
-
-
 def _compute_warp_accounting(
     warp_num: int,
     waves: CoreWaves,
     src_fire: Waveform,
     src_warp_id: Waveform | None,
-    zeros: Waveform,
 ) -> list[WarpAccounting]:
     ws = waves.warp_status
     if ws is None or ws.active_warps is None or ws.stalled_warps is None:
@@ -254,15 +255,12 @@ def _compute_warp_accounting(
     sw = ws.stalled_warps
     results: list[WarpAccounting] = []
     for wid in range(warp_num):
-        active = aw[wid]
-        stalled_raw = sw[wid]
-        issued_raw = (src_fire & (src_warp_id == wid)) if src_warp_id is not None else zeros
-
-        inactive = ~active
-        issued = active & issued_raw
-        stalled = active & ~issued & stalled_raw
-        ready_wait = active & ~issued & ~stalled_raw
-
+        issued_raw = (
+            (src_fire & (src_warp_id == wid)) if src_warp_id is not None else waves.zeros
+        )
+        inactive, issued, ready_wait, stalled = warp_state_waveforms(
+            aw[wid], sw[wid], issued_raw
+        )
         results.append(
             WarpAccounting(
                 warp_id=wid,
@@ -278,20 +276,16 @@ def _compute_warp_accounting(
 def _compute_node_stats(
     node_id: str,
     owner: str | None,
-    nw: NodeWaves,
-    ones: Waveform,
-    zeros: Waveform,
+    waves: CoreWaves,
 ) -> NodeStats:
-    v = _bit(nw.valid, ones)
-    r = _bit(nw.ready, ones)
-    c = _bit(nw.cancel, zeros)
+    fire, stall, bubble, cancel = node_state_waveforms(waves.nodes[node_id], waves)
     return NodeStats(
         id=node_id,
         owner=owner,
-        fire=(v & ~c & r).sum(),
-        stall=(v & ~c & ~r).sum(),
-        bubble=(~v).sum(),
-        cancel=(v & c).sum(),
+        fire=fire.sum(),
+        stall=stall.sum(),
+        bubble=bubble.sum(),
+        cancel=cancel.sum(),
     )
 
 
@@ -342,96 +336,48 @@ def _compute_plugin_stats(
 def _compute_ctrl_link_stats(
     core: CoreTopology,
     waves: CoreWaves,
-    ones: Waveform,
-    zeros: Waveform,
 ) -> list[CtrlLinkStats]:
-    results: list[CtrlLinkStats] = []
-    for link in core.ctrl_links():
-        if len(link.ups) != 1 or len(link.downs) != 1:
-            continue
-        up_id, down_id = link.ups[0], link.downs[0]
-        if up_id not in waves.nodes or down_id not in waves.nodes:
-            continue
-        up_w = waves.nodes[up_id]
-        dn_w = waves.nodes[down_id]
-
-        up_v = _bit(up_w.valid, ones)
-        up_r = _bit(up_w.ready, ones)
-        up_c = _bit(up_w.cancel, zeros)
-        dn_v = _bit(dn_w.valid, ones)
-        dn_r = _bit(dn_w.ready, ones)
-
-        bubble = ~up_v
-        fire = up_v & dn_v & dn_r
-        backpressure = up_v & dn_v & ~dn_r
-        # SpinalHDL throwWhen sets up.cancel=1 (usingReady=false) or up.ready=1 (usingReady=true)
-        throw = up_v & ~dn_v & (up_r | up_c)
-        root_stall = up_v & ~dn_v & ~up_r & ~up_c
-
-        results.append(
-            CtrlLinkStats(
-                owner=link.owner,
-                up_node=up_id,
-                down_node=down_id,
-                fire=fire.sum(),
-                root_stall=root_stall.sum(),
-                backpressure=backpressure.sum(),
-                throw=throw.sum(),
-                bubble=bubble.sum(),
-            )
+    return [
+        CtrlLinkStats(
+            owner=link.owner,
+            up_node=up_id,
+            down_node=down_id,
+            fire=fire.sum(),
+            root_stall=root_stall.sum(),
+            backpressure=backpressure.sum(),
+            throw=throw.sum(),
+            bubble=bubble.sum(),
         )
-    return results
-
-
-def _decode_word(word: int, isa: tuple[IsaEntry, ...]) -> tuple[str, str]:
-    for entry in isa:
-        if (word & entry.mask) == entry.value:
-            return entry.name, entry.unit
-    return "UNKNOWN", "UNKNOWN"
+        for link, up_id, down_id, (bubble, fire, backpressure, throw, root_stall) in (
+            iter_ctrl_link_states(core, waves)
+        )
+    ]
 
 
 def _compute_instruction_profile(
     core: CoreTopology,
     waves: CoreWaves,
     instr_node_id: str | None,
-    ones: Waveform,
-    zeros: Waveform,
     top_n: int,
 ) -> tuple[list[UnitMixEntry], list[InstrMixEntry], list[HotspotPcEntry]]:
-    if instr_node_id is None or instr_node_id not in waves.nodes:
+    extracted = extract_fired_instructions(core, waves, instr_node_id)
+    if extracted is None:
         return [], [], []
 
-    nw = waves.nodes[instr_node_id]
-    pc_wf = nw.payloads.get("pc")
-    instr_wf = nw.payloads.get("instr")
-    if pc_wf is None or instr_wf is None:
-        return [], [], []
-
-    fire = _node_fire(nw, ones, zeros)
-    fired_pcs = pc_wf.mask(fire).value
-    fired_instrs = instr_wf.mask(fire).value
+    fired_pcs, fired_instrs, fired_lanes = extracted
     total_fired = len(fired_instrs)
-    if total_fired == 0:
-        return [], [], []
-
-    tmask_wf = nw.payloads.get("threadMask")
-    lanes = core.params.thread_num_per_warp
-    if tmask_wf is not None:
-        fired_lanes = tmask_wf[lanes - 1 : 0].mask(fire).countones().value
-    else:
-        fired_lanes = np.full(total_fired, lanes, dtype=np.int64)
 
     # Decode unique 32-bit instruction words once
     unique_words, word_inv = np.unique(fired_instrs, return_inverse=True)
-    decoded_unique = [_decode_word(int(w), core.isa) for w in unique_words]
+    decoded_unique = [decode_word(int(w), core.isa) for w in unique_words]
     word_counts = np.bincount(word_inv)
 
-    unit_totals: dict[str, int] = {}
-    instr_totals: dict[tuple[str, str], int] = {}
+    unit_totals: Counter[str] = Counter()
+    instr_totals: Counter[tuple[str, str]] = Counter()
     for (name, unit), cnt in zip(decoded_unique, word_counts):
         c = int(cnt)
-        unit_totals[unit] = unit_totals.get(unit, 0) + c
-        instr_totals[(name, unit)] = instr_totals.get((name, unit), 0) + c
+        unit_totals[unit] += c
+        instr_totals[(name, unit)] += c
 
     unit_mix = [
         UnitMixEntry(unit=u, count=c, share_pct=round(100.0 * c / total_fired, 2))
@@ -449,6 +395,9 @@ def _compute_instruction_profile(
         )
     ]
 
+    if top_n == 0:
+        return unit_mix, instr_mix, []
+
     # Hotspot PCs
     unique_pcs, first_idx, pc_inv, pc_counts = np.unique(
         fired_pcs, return_index=True, return_inverse=True, return_counts=True
@@ -460,8 +409,8 @@ def _compute_instruction_profile(
     for idx in order:
         pc_val = int(unique_pcs[idx])
         cnt = int(pc_counts[idx])
-        name, unit = decoded_unique[int(word_inv[int(first_idx[idx])])]
-        avg_lanes = float(lane_sums[idx]) / cnt if cnt > 0 else 0.0
+        name, unit = decoded_unique[word_inv[first_idx[idx]]]
+        avg_lanes = float(lane_sums[idx]) / cnt
         hotspots.append(
             HotspotPcEntry(
                 pc=f"0x{pc_val:08x}",

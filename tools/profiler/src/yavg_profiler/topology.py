@@ -7,6 +7,9 @@ import json
 from pathlib import Path
 from typing import Any
 
+SUPPORTED_TOPOLOGY_VERSION = 1
+_WAVEFORM_EXTENSIONS = (".fst", ".vcd", ".fsdb")
+
 
 @dataclass(frozen=True)
 class CoreParams:
@@ -75,9 +78,6 @@ class CoreTopology:
     def node_map(self) -> dict[str, NodeInfo]:
         return {n.id: n for n in self.nodes}
 
-    def plugin_map(self) -> dict[str, PluginInfo]:
-        return {p.name: p for p in self.plugins}
-
     def find_source_node(self) -> NodeInfo | None:
         """Find the root issue/schedule node (in-degree 0 node inside an entry plugin)."""
         down_nodes = {nid for link in self.links for nid in link.downs}
@@ -85,11 +85,14 @@ class CoreTopology:
         for n in self.nodes:
             if n.owner in entry_plugins and n.id not in down_nodes and n.valid is not None:
                 return n
-        # Fallback: first tail node of an entry plugin
+        # Fallback: first tail node of an entry plugin with a valid signal
         nmap = self.node_map()
         for p in self.plugins:
-            if p.name in entry_plugins and p.tail_nodes:
-                return nmap.get(p.tail_nodes[0])
+            if p.name in entry_plugins:
+                for nid in p.tail_nodes:
+                    cand = nmap.get(nid)
+                    if cand is not None and cand.valid is not None:
+                        return cand
         return None
 
     def find_instr_node(self) -> NodeInfo | None:
@@ -120,34 +123,26 @@ def load_topology(path: Path) -> Topology:
 def resolve_input_paths(
     target: Path, topology_override: Path | None = None
 ) -> tuple[Path, Path]:
-    """Resolve (fst_path, topology_path) from either a .fst file or a test-case directory."""
+    """Resolve (wave_path, topology_path) from a waveform file or simulation case directory."""
     if target.is_dir():
-        fst_path = target / "wave.fst"
-        if not fst_path.exists():
-            fsts = sorted(target.glob("*.fst"))
-            if len(fsts) == 1:
-                fst_path = fsts[0]
-            else:
-                raise FileNotFoundError(
-                    f"No wave.fst found in directory: {target}"
-                )
+        wave_path = _find_waveform_in_dir(target)
     else:
-        fst_path = target
-        if not fst_path.exists():
-            raise FileNotFoundError(f"Waveform file not found: {fst_path}")
+        wave_path = target
+        if not wave_path.exists():
+            raise FileNotFoundError(f"Waveform file not found: {wave_path}")
 
     if topology_override is not None:
         if not topology_override.exists():
             raise FileNotFoundError(f"Topology file not found: {topology_override}")
-        return fst_path, topology_override
+        return wave_path, topology_override
 
     candidates = [
-        fst_path.parent / "topology.json",
-        fst_path.parent.parent / "topology.json",
+        wave_path.parent / "topology.json",
+        wave_path.parent.parent / "topology.json",
     ]
     for cand in candidates:
         if cand.exists():
-            return fst_path, cand
+            return wave_path, cand
 
     tried = ", ".join(str(c) for c in candidates)
     raise FileNotFoundError(
@@ -155,9 +150,31 @@ def resolve_input_paths(
     )
 
 
+def _find_waveform_in_dir(directory: Path) -> Path:
+    for ext in _WAVEFORM_EXTENSIONS:
+        cand = directory / f"wave{ext}"
+        if cand.exists():
+            return cand
+    found = sorted(
+        p for ext in _WAVEFORM_EXTENSIONS for p in directory.glob(f"*{ext}")
+    )
+    if len(found) == 1:
+        return found[0]
+    exts = "/".join(_WAVEFORM_EXTENSIONS)
+    raise FileNotFoundError(
+        f"No unambiguous waveform ({exts}) found in directory: {directory}"
+    )
+
+
 def _parse_topology(raw: dict[str, Any]) -> Topology:
+    version = int(raw["version"])
+    if version != SUPPORTED_TOPOLOGY_VERSION:
+        raise ValueError(
+            f"Unsupported topology.json version {version} "
+            f"(expected {SUPPORTED_TOPOLOGY_VERSION})"
+        )
     return Topology(
-        version=int(raw["version"]),
+        version=version,
         top=str(raw["top"]),
         clock=str(raw["clock"]),
         reset=raw.get("reset"),
@@ -216,14 +233,20 @@ def _parse_core(raw: dict[str, Any]) -> CoreTopology:
         if ws_raw is not None
         else None
     )
+    # Sort ISA entries by descending mask specificity so narrower masks match first
     isa = tuple(
-        IsaEntry(
-            name=str(item["name"]),
-            unit=str(item["unit"]),
-            mask=int(item["mask"], 0),
-            value=int(item["value"], 0),
+        sorted(
+            (
+                IsaEntry(
+                    name=str(item["name"]),
+                    unit=str(item["unit"]),
+                    mask=int(item["mask"], 0),
+                    value=int(item["value"], 0),
+                )
+                for item in raw.get("isa", [])
+            ),
+            key=lambda e: -e.mask.bit_count(),
         )
-        for item in raw.get("isa", [])
     )
     return CoreTopology(
         core_id=int(raw["coreId"]),
