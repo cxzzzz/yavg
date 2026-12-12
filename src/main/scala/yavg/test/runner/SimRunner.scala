@@ -15,6 +15,9 @@ import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.test.cases.{Program, TestCase}
+import yavg.test.profile.Topology
+
+import java.io.File
 
 object SimLoggerModifier extends LogModifier {
   override def priority: Priority = Priority.High
@@ -175,9 +178,11 @@ object SimRunner {
     hwGen: => T,
     emu: CoreEmulator,
     target: SimTarget[T],
-    checkers: Seq[SimChecker] = Seq(TraceChecker)
+    checkers: Seq[SimChecker] = Seq(TraceChecker),
+    workspaceName: Option[String] = None
   ): SimRunner[T] = {
-    val compiledHw = simConfig.compile {
+    val cfg = workspaceName.fold(simConfig)(simConfig.workspaceName)
+    val compiledHw = cfg.compile {
       val hw = hwGen
       Fiber.patch {
         target.coresOf(hw).foreach { core =>
@@ -188,6 +193,13 @@ object SimRunner {
       }
       hw
     }
+    Topology
+      .extract(
+        compiledHw.dut,
+        target.coresOf(compiledHw.dut),
+        target.clockDomainOf(compiledHw.dut)
+      )
+      .writeTo(new File(compiledHw.compiledPath, "topology.json"))
     new SimRunner(compiledHw, emu, target, checkers)
   }
 }
