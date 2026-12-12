@@ -75,6 +75,7 @@ def _format_core(core: CoreSummary, *, top_ctrl: int) -> str:
     ]
     _append_warp_accounting(lines, core)
     _append_ctrl_link_breakdown(lines, core, top_ctrl=top_ctrl)
+    _append_multi_link_attribution(lines, core, top_links=top_ctrl)
     _append_plugin_summary(lines, core)
     _append_unit_mix(lines, core)
     _append_hotspot_pcs(lines, core)
@@ -127,6 +128,65 @@ def _append_ctrl_link_breakdown(
             f"{_pct(c.backpressure, core.total_cycles):7.1f}% "
             f"{_pct(c.throw, core.total_cycles):7.1f}% "
             f"{_pct(c.fire, core.total_cycles):7.1f}%"
+        )
+
+
+def _short_label(node_id: str, owner: str | None) -> str:
+    if owner:
+        for prefix in (f"{owner}_logic_", f"{owner}_pre_", f"{owner}_"):
+            if node_id.startswith(prefix) and len(node_id) > len(prefix):
+                return node_id[len(prefix) :]
+    return node_id
+
+
+def _append_multi_link_attribution(
+    lines: list[str], core: CoreSummary, *, top_links: int
+) -> None:
+    if not core.multi_link_stats or top_links <= 0:
+        return
+    rows = [
+        (port.stall, ml, port)
+        for ml in core.multi_link_stats
+        for port in ml.ports
+        if port.stall > 0
+    ]
+    if not rows:
+        return
+    rows.sort(key=lambda item: (-item[0], item[1].link_type, item[2].node))
+
+    lines.append("")
+    lines.append("Multi-Endpoint Link Stall Attribution (Fork / Demux / Join / Arbiter / Mux):")
+    lines.append(
+        f"  {'Type':<12} {'Owner':<22} {'StalledPort':<26} {'Stall':>12}  Breakdown"
+    )
+    for stall, ml, port in rows[:top_links]:
+        owner = ml.owner or "<top>"
+        port_lbl = _short_label(port.node, ml.owner)
+        parts: list[str] = []
+        cause_str = ", ".join(
+            f"{_short_label(c.node, ml.owner)}:{c.cycles}" for c in port.causes[:3]
+        )
+        if ml.link_type in ("ForkLink", "DemuxLink"):
+            if cause_str:
+                parts.append(f"blocked_by [{cause_str}]")
+        elif ml.link_type == "JoinLink":
+            if port.primary > 0:
+                suffix = f" (waiting_for {cause_str})" if cause_str else ""
+                parts.append(f"SyncWait {port.primary}{suffix}")
+            if port.backpressure > 0:
+                parts.append(f"BackPr {port.backpressure}")
+        else:  # ArbiterLink / MuxLink
+            if port.primary > 0:
+                suffix = f" (lost_to {cause_str})" if cause_str else ""
+                parts.append(f"Contention {port.primary}{suffix}")
+            if port.backpressure > 0:
+                parts.append(f"BackPr {port.backpressure}")
+            if port.select_blocked > 0:
+                parts.append(f"SelectBlk {port.select_blocked}")
+        breakdown = ", ".join(parts) if parts else "-"
+        lines.append(
+            f"  {ml.link_type:<12} {owner:<22} {port_lbl:<26} "
+            f"{_pct(stall, core.total_cycles):5.1f}%({stall:4d})  {breakdown}"
         )
 
 

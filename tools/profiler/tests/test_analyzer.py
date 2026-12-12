@@ -187,6 +187,93 @@ def test_cli_emit_modes_and_errors(
     assert "error:" in capsys.readouterr().err
 
 
+def test_multi_endpoint_link_attribution() -> None:
+    """Verify ForkLink, DemuxLink, JoinLink, and ArbiterLink stall attribution."""
+    from yavg_profiler.topology import CoreParams, CoreTopology, LinkInfo, NodeInfo, PluginInfo
+
+    core = CoreTopology(
+        core_id=0,
+        core_path="",
+        params=CoreParams(2, 4, 32, 32, 32, 0),
+        plugins=(PluginInfo("P", "P", None, (), ()),),
+        nodes=tuple(
+            NodeInfo(nid, "P", f"{nid}_v", f"{nid}_r", None, {})
+            for nid in (
+                "fk_u", "fk_d0", "fk_d1",
+                "dm_u", "dm_d0", "dm_d1",
+                "jn_u0", "jn_u1", "jn_d",
+                "arb_u0", "arb_u1", "arb_d",
+            )
+        ),
+        links=(
+            LinkInfo("ForkLink", "P", ("fk_u",), ("fk_d0", "fk_d1")),
+            LinkInfo("DemuxLink", "P", ("dm_u",), ("dm_d0", "dm_d1")),
+            LinkInfo("JoinLink", "P", ("jn_u0", "jn_u1"), ("jn_d",)),
+            LinkInfo("ArbiterLink", "P", ("arb_u0", "arb_u1"), ("arb_d",)),
+        ),
+        warp_status=None,
+        isa=(),
+    )
+    n = 4
+    waves = CoreWaves(
+        ref=wf([1] * n, width=1),
+        window_start_cycle=10,
+        window_end_cycle=14,
+        total_sim_cycles=4,
+        warp_status=None,
+        nodes={
+            # ForkLink: fk_u stalls on cycles 0,1,2 -> d0 blocks on 0,1; d1 blocks on 1,2
+            "fk_u": NodeWaves(wf([1, 1, 1, 1], 1), wf([0, 0, 0, 1], 1), None, {}),
+            "fk_d0": NodeWaves(wf([1, 1, 1, 1], 1), wf([0, 0, 1, 1], 1), None, {}),
+            "fk_d1": NodeWaves(wf([1, 1, 1, 1], 1), wf([1, 0, 0, 1], 1), None, {}),
+            # DemuxLink: dm_u stalls on cycles 0,1; cyc 0 selects d0 (d1 unselected & r=0!), cyc 1 selects d1
+            "dm_u": NodeWaves(wf([1, 1, 0, 0], 1), wf([0, 0, 1, 1], 1), None, {}),
+            "dm_d0": NodeWaves(wf([1, 0, 0, 0], 1), wf([0, 0, 1, 1], 1), None, {}),
+            "dm_d1": NodeWaves(wf([0, 1, 0, 0], 1), wf([0, 0, 1, 1], 1), None, {}),
+            # JoinLink: u0 valid on 0,1,2; u1 missing on 0,1 -> SyncWait=2; both valid & d unready on 2 -> BP=1
+            "jn_u0": NodeWaves(wf([1, 1, 1, 0], 1), wf([0, 0, 0, 1], 1), None, {}),
+            "jn_u1": NodeWaves(wf([0, 0, 1, 0], 1), wf([1, 1, 0, 1], 1), None, {}),
+            "jn_d": NodeWaves(wf([0, 0, 1, 0], 1), wf([1, 1, 0, 1], 1), None, {}),
+            # ArbiterLink: u0 & u1 both valid on 0,1,2; cyc 0 u0 wins (u1 contention); cyc 1 u1 wins (u0 contention); cyc 2 dn unready (both BP)
+            "arb_u0": NodeWaves(wf([1, 1, 1, 0], 1), wf([1, 0, 0, 1], 1), None, {}),
+            "arb_u1": NodeWaves(wf([1, 1, 1, 0], 1), wf([0, 1, 0, 1], 1), None, {}),
+            "arb_d": NodeWaves(wf([1, 1, 1, 0], 1), wf([1, 1, 0, 1], 1), None, {}),
+        },
+    )
+
+    summary = analyze_core(core, waves)
+    by_type = {ml.link_type: ml for ml in summary.multi_link_stats}
+
+    # ForkLink: u stalls 3 cycles, d0 blocks 2, d1 blocks 2
+    fk_port = by_type["ForkLink"].ports[0]
+    assert fk_port.stall == 3 and fk_port.primary == 3
+    assert {(c.node, c.cause, c.cycles) for c in fk_port.causes} == {
+        ("fk_d0", "blocked_by", 2),
+        ("fk_d1", "blocked_by", 2),
+    }
+
+    # DemuxLink: ignores unselected r=0 branch -> exact 1 + 1 = 2 partition
+    dm_port = by_type["DemuxLink"].ports[0]
+    assert dm_port.stall == 2 and dm_port.primary == 2
+    assert {(c.node, c.cause, c.cycles) for c in dm_port.causes} == {
+        ("dm_d0", "blocked_by", 1),
+        ("dm_d1", "blocked_by", 1),
+    }
+
+    # JoinLink: u0 has SyncWait=2 (waiting_for jn_u1) + BP=1; u1 has BP=1
+    jn_ports = {p.node: p for p in by_type["JoinLink"].ports}
+    assert (jn_ports["jn_u0"].stall, jn_ports["jn_u0"].primary, jn_ports["jn_u0"].backpressure) == (3, 2, 1)
+    assert [(c.node, c.cause, c.cycles) for c in jn_ports["jn_u0"].causes] == [("jn_u1", "waiting_for", 2)]
+    assert (jn_ports["jn_u1"].stall, jn_ports["jn_u1"].primary, jn_ports["jn_u1"].backpressure) == (1, 0, 1)
+
+    # ArbiterLink: u0 lost 1 to u1 + 1 BP; u1 lost 1 to u0 + 1 BP
+    arb_ports = {p.node: p for p in by_type["ArbiterLink"].ports}
+    assert (arb_ports["arb_u0"].stall, arb_ports["arb_u0"].primary, arb_ports["arb_u0"].backpressure) == (2, 1, 1)
+    assert [(c.node, c.cause, c.cycles) for c in arb_ports["arb_u0"].causes] == [("arb_u1", "lost_to", 1)]
+    assert (arb_ports["arb_u1"].stall, arb_ports["arb_u1"].primary, arb_ports["arb_u1"].backpressure) == (2, 1, 1)
+    assert [(c.node, c.cause, c.cycles) for c in arb_ports["arb_u1"].causes] == [("arb_u0", "lost_to", 1)]
+
+
 def test_real_vector_add_fst_conservation(vector_add_case: Path) -> None:
     wave_path, topo_path = resolve_input_paths(vector_add_case)
     topo = load_topology(topo_path)
@@ -214,4 +301,14 @@ def test_real_vector_add_fst_conservation(vector_add_case: Path) -> None:
     for cl in c.ctrl_link_stats:
         if cl.up_node == "CtrlFlowPlugin_pre_wbNode":
             assert cl.fire == node_map[cl.down_node].fire
+    # Verify MultiLink conservation on real vectorAdd JoinLink / ForkLink / DemuxLink / ArbiterLink
+    lsu_join = next(
+        ml
+        for ml in c.multi_link_stats
+        if ml.link_type == "JoinLink" and ml.owner == "SimpleLoadStorePlugin"
+    )
+    join_ports = {p.node: p for p in lsu_join.ports}
+    reorder_port = join_ports["SimpleLoadStorePlugin_logic_reorderOutNode"]
+    assert reorder_port.primary + reorder_port.backpressure == reorder_port.stall
+    assert reorder_port.causes[0].node == "SimpleLoadStorePlugin_logic_rspNode"
     assert abs(sum(u.count for u in c.unit_mix) - c.warp_insts) <= c.warp_num

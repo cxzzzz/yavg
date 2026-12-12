@@ -103,6 +103,11 @@ def ctrl_link_state_waveforms(
     return bubble, fire, backpressure, throw, halt
 
 
+MULTI_ENDPOINT_LINK_TYPES: frozenset[str] = frozenset(
+    {"ForkLink", "DemuxLink", "JoinLink", "ArbiterLink", "MuxLink"}
+)
+
+
 def iter_ctrl_link_states(
     core: CoreTopology,
     waves: CoreWaves,
@@ -119,6 +124,112 @@ def iter_ctrl_link_states(
         if up_w is None or dn_w is None or up_w.valid is None:
             continue
         yield link, up_id, down_id, ctrl_link_state_waveforms(up_w, dn_w, waves)
+
+
+def fanout_link_attribution(
+    up_w: NodeWaves,
+    down_pairs: Sequence[tuple[str, NodeWaves]],
+    waves: CoreWaves,
+) -> tuple[int, int, list[tuple[str, int]]]:
+    """Attribute upstream stall across downstream branches for ForkLink / DemuxLink.
+
+    Returns (total_stall, branch_blocked_cycles, [(down_id, cycles), ...]).
+    Uses `u_stall & dn_valid & ~dn_ready` so unselected Demux branches are excluded
+    and Fork branches stalled with cancel/throwWhen are still accurately blamed.
+    """
+    _, u_stall, _, _ = node_state_waveforms(up_w, waves)
+    total_stall = u_stall.sum()
+    if total_stall == 0:
+        return 0, 0, []
+
+    any_blocked = waves.zeros
+    causes: list[tuple[str, int]] = []
+    for down_id, dn_w in down_pairs:
+        dn_v = to_bit(dn_w.valid, waves.zeros)
+        dn_r = to_bit(dn_w.ready, waves.ones)
+        blk = u_stall & dn_v & ~dn_r
+        cnt = blk.sum()
+        if cnt > 0:
+            causes.append((down_id, cnt))
+            any_blocked = any_blocked | blk
+    causes.sort(key=lambda kv: (-kv[1], kv[0]))
+    return total_stall, any_blocked.sum(), causes
+
+
+def join_link_attribution(
+    up_id: str,
+    up_pairs: Sequence[tuple[str, NodeWaves]],
+    dn_w: NodeWaves,
+    waves: CoreWaves,
+) -> tuple[int, int, int, list[tuple[str, int]]]:
+    """Attribute one upstream port's stall on a JoinLink.
+
+    Returns (total_stall, sync_wait, backpressure, [(missing_peer_id, cycles), ...]).
+    """
+    up_w = dict(up_pairs)[up_id]
+    _, u_stall, _, _ = node_state_waveforms(up_w, waves)
+    total_stall = u_stall.sum()
+    if total_stall == 0:
+        return 0, 0, 0, []
+
+    dn_v = to_bit(dn_w.valid, waves.zeros)
+    dn_r = to_bit(dn_w.ready, waves.ones)
+    sync_wait = u_stall & ~dn_v
+    backpressure = u_stall & dn_v & ~dn_r
+
+    causes: list[tuple[str, int]] = []
+    if sync_wait.any():
+        for peer_id, peer_w in up_pairs:
+            if peer_id == up_id:
+                continue
+            peer_v = to_bit(peer_w.valid, waves.zeros)
+            cnt = (sync_wait & ~peer_v).sum()
+            if cnt > 0:
+                causes.append((peer_id, cnt))
+        causes.sort(key=lambda kv: (-kv[1], kv[0]))
+
+    return total_stall, sync_wait.sum(), backpressure.sum(), causes
+
+
+def arbiter_link_attribution(
+    up_id: str,
+    up_pairs: Sequence[tuple[str, NodeWaves]],
+    dn_w: NodeWaves,
+    waves: CoreWaves,
+) -> tuple[int, int, int, int, list[tuple[str, int]]]:
+    """Attribute one upstream port's stall on an ArbiterLink / MuxLink.
+
+    Returns (total_stall, contention, backpressure, select_blocked, [(winner_id, cycles), ...]).
+    """
+    up_w = dict(up_pairs)[up_id]
+    _, u_stall, _, _ = node_state_waveforms(up_w, waves)
+    total_stall = u_stall.sum()
+    if total_stall == 0:
+        return 0, 0, 0, 0, []
+
+    dn_fire, dn_stall, _, _ = node_state_waveforms(dn_w, waves)
+    contention = u_stall & dn_fire
+    backpressure = u_stall & dn_stall
+    select_blocked = u_stall & ~dn_fire & ~dn_stall
+
+    causes: list[tuple[str, int]] = []
+    if contention.any():
+        for peer_id, peer_w in up_pairs:
+            if peer_id == up_id:
+                continue
+            peer_fire = node_fire(peer_w, waves)
+            cnt = (contention & peer_fire).sum()
+            if cnt > 0:
+                causes.append((peer_id, cnt))
+        causes.sort(key=lambda kv: (-kv[1], kv[0]))
+
+    return (
+        total_stall,
+        contention.sum(),
+        backpressure.sum(),
+        select_blocked.sum(),
+        causes,
+    )
 
 
 def decode_word(word: int, isa: Sequence[IsaEntry]) -> tuple[str, str]:

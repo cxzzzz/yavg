@@ -10,10 +10,14 @@ from wavekit import Waveform
 
 from yavg_profiler.loader import CoreWaves
 from yavg_profiler.signals import (
+    MULTI_ENDPOINT_LINK_TYPES,
+    arbiter_link_attribution,
     count_lanes,
     decode_word,
     extract_fired_instructions,
+    fanout_link_attribution,
     iter_ctrl_link_states,
+    join_link_attribution,
     node_fire,
     node_state_waveforms,
     warp_state_waveforms,
@@ -66,6 +70,33 @@ class CtrlLinkStats:
 
 
 @dataclass(frozen=True)
+class LinkCauseEntry:
+    node: str
+    cause: str  # "blocked_by" | "waiting_for" | "lost_to"
+    cycles: int
+
+
+@dataclass(frozen=True)
+class LinkPortStall:
+    node: str
+    stall: int
+    primary: int         # Fork/Demux: branch_blocked; Join: sync_wait; Arbiter/Mux: contention
+    backpressure: int    # Join/Arbiter/Mux: downstream backpressure
+    select_blocked: int  # Arbiter/Mux: blocked without downstream fire/stall (e.g. ~dn.valid)
+    causes: list[LinkCauseEntry]
+
+
+@dataclass(frozen=True)
+class MultiLinkStats:
+    link_type: str
+    owner: str | None
+    ups: list[str]
+    downs: list[str]
+    total_stall: int
+    ports: list[LinkPortStall]
+
+
+@dataclass(frozen=True)
 class UnitMixEntry:
     unit: str
     count: int
@@ -111,6 +142,7 @@ class CoreSummary:
     node_stats: list[NodeStats]
     plugin_stats: list[PluginStats]
     ctrl_link_stats: list[CtrlLinkStats]
+    multi_link_stats: list[MultiLinkStats]
     unit_mix: list[UnitMixEntry]
     instr_mix: list[InstrMixEntry]
     hotspot_pcs: list[HotspotPcEntry]
@@ -207,8 +239,9 @@ def analyze_core(
     # 4. Per-plugin aggregated stats
     plugin_stats = _compute_plugin_stats(core, node_stat_map)
 
-    # 5. CtrlLink 5-state root-cause breakdown
+    # 5. CtrlLink 5-state + Multi-endpoint Link (Fork/Demux/Join/Arbiter/Mux) attribution
     ctrl_link_stats = _compute_ctrl_link_stats(core, waves)
+    multi_link_stats = _compute_multi_link_stats(core, waves)
 
     # 6. Instruction mix & Hotspot PCs from dynamic instruction stream
     unit_mix, instr_mix, hotspot_pcs = _compute_instruction_profile(
@@ -235,6 +268,7 @@ def analyze_core(
         node_stats=node_stats,
         plugin_stats=plugin_stats,
         ctrl_link_stats=ctrl_link_stats,
+        multi_link_stats=multi_link_stats,
         unit_mix=unit_mix,
         instr_mix=instr_mix,
         hotspot_pcs=hotspot_pcs,
@@ -352,6 +386,92 @@ def _compute_ctrl_link_stats(
             iter_ctrl_link_states(core, waves)
         )
     ]
+
+
+def _compute_multi_link_stats(
+    core: CoreTopology,
+    waves: CoreWaves,
+) -> list[MultiLinkStats]:
+    results: list[MultiLinkStats] = []
+    for link in core.links:
+        if link.link_type not in MULTI_ENDPOINT_LINK_TYPES:
+            continue
+        up_pairs = [(u, waves.nodes[u]) for u in link.ups if u in waves.nodes]
+        down_pairs = [(d, waves.nodes[d]) for d in link.downs if d in waves.nodes]
+        if not up_pairs or not down_pairs:
+            continue
+
+        ports: list[LinkPortStall] = []
+        if link.link_type in ("ForkLink", "DemuxLink") and len(up_pairs) == 1:
+            up_id, up_w = up_pairs[0]
+            stall, blk, causes = fanout_link_attribution(up_w, down_pairs, waves)
+            if stall > 0:
+                ports.append(
+                    LinkPortStall(
+                        node=up_id,
+                        stall=stall,
+                        primary=blk,
+                        backpressure=0,
+                        select_blocked=0,
+                        causes=[
+                            LinkCauseEntry(node=nid, cause="blocked_by", cycles=c)
+                            for nid, c in causes
+                        ],
+                    )
+                )
+        elif link.link_type == "JoinLink" and len(down_pairs) == 1:
+            _, dn_w = down_pairs[0]
+            for up_id, _ in up_pairs:
+                stall, sync_wait, bp, causes = join_link_attribution(
+                    up_id, up_pairs, dn_w, waves
+                )
+                if stall > 0:
+                    ports.append(
+                        LinkPortStall(
+                            node=up_id,
+                            stall=stall,
+                            primary=sync_wait,
+                            backpressure=bp,
+                            select_blocked=0,
+                            causes=[
+                                LinkCauseEntry(node=nid, cause="waiting_for", cycles=c)
+                                for nid, c in causes
+                            ],
+                        )
+                    )
+        elif link.link_type in ("ArbiterLink", "MuxLink") and len(down_pairs) == 1:
+            _, dn_w = down_pairs[0]
+            for up_id, _ in up_pairs:
+                stall, cont, bp, sel_blk, causes = arbiter_link_attribution(
+                    up_id, up_pairs, dn_w, waves
+                )
+                if stall > 0:
+                    ports.append(
+                        LinkPortStall(
+                            node=up_id,
+                            stall=stall,
+                            primary=cont,
+                            backpressure=bp,
+                            select_blocked=sel_blk,
+                            causes=[
+                                LinkCauseEntry(node=nid, cause="lost_to", cycles=c)
+                                for nid, c in causes
+                            ],
+                        )
+                    )
+
+        ports.sort(key=lambda p: (-p.stall, p.node))
+        results.append(
+            MultiLinkStats(
+                link_type=link.link_type,
+                owner=link.owner,
+                ups=list(link.ups),
+                downs=list(link.downs),
+                total_stall=sum(p.stall for p in ports),
+                ports=ports,
+            )
+        )
+    return results
 
 
 def _compute_instruction_profile(

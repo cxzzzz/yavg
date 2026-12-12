@@ -748,6 +748,20 @@ table.tbl th.num, table.tbl td.num { text-align: right; }
     const ctrlStatMap = new Map(
       sCore.ctrl_link_stats.map((c) => [`${c.up_node}->${c.down_node}`, c])
     );
+    const multiByPort = new Map();
+    const multiByEdge = new Map();
+    for (const ml of sCore.multi_link_stats || []) {
+      const portMap = new Map(ml.ports.map((p) => [p.node, p]));
+      for (const p of ml.ports) {
+        if (!multiByPort.has(p.node)) multiByPort.set(p.node, []);
+        multiByPort.get(p.node).push({ link: ml, port: p });
+      }
+      for (const u of ml.ups) {
+        for (const d of ml.downs) {
+          multiByEdge.set(`${u}->${d}`, { link: ml, port: portMap.get(u) || null });
+        }
+      }
+    }
 
     const childrenOf = new Map();
     for (const p of tCore.plugins) {
@@ -824,7 +838,7 @@ table.tbl th.num, table.tbl td.num { text-align: right; }
 
     return {
       tCore, sCore, nodeInfoMap, nodeStatMap, pluginInfoMap, pluginStatMap,
-      ctrlStatMap, childrenOf, pluginAncestry, pluginSubtreeNames,
+      ctrlStatMap, multiByPort, multiByEdge, childrenOf, pluginAncestry, pluginSubtreeNames,
       hasChildren, scopeHasSubPlugins, scopeHasNestedGrandchildren, pluginMetrics,
     };
   }
@@ -1210,6 +1224,7 @@ table.tbl th.num, table.tbl td.num { text-align: right; }
         for (const v of lk.downs) {
           if (!visibleNodes.has(u) || !visibleNodes.has(v)) continue;
           const ctrl = lk.link_type === "CtrlLink" ? ctrlStatMap.get(`${u}->${v}`) : null;
+          const multi = ctx.multiByEdge.get(`${u}->${v}`) || null;
           let cls = "link-direct";
           let label = "";
           if (lk.link_type === "CtrlLink") {
@@ -1228,8 +1243,34 @@ table.tbl th.num, table.tbl td.num { text-align: right; }
             }
           } else if (lk.link_type === "StageLink" || lk.link_type === "S2MLink" || lk.link_type === "M2SLink") {
             cls = "link-stage";
-          } else if (lk.link_type === "ForkLink" || lk.link_type === "JoinLink") {
+          } else if (multi) {
             cls = "link-fork";
+            const port = multi.port;
+            if (port && port.stall > 0) {
+              if (lk.link_type === "ForkLink" || lk.link_type === "DemuxLink") {
+                const hit = (port.causes || []).find((c) => c.node === v);
+                if (hit && hit.cycles > 0) {
+                  cls = pct(hit.cycles, total) >= 2.0 ? "link-ctrl-halt" : "link-ctrl-bp";
+                  label = `Blk ${fmtPct(pct(hit.cycles, total))}`;
+                }
+              } else if (lk.link_type === "JoinLink") {
+                if (port.primary > 0) {
+                  cls = pct(port.primary, total) >= 2.0 ? "link-ctrl-halt" : "link-ctrl-bp";
+                  label = `SyncWait ${fmtPct(pct(port.primary, total))}`;
+                } else if (port.backpressure > 0) {
+                  cls = "link-ctrl-bp";
+                  label = `BP ${fmtPct(pct(port.backpressure, total))}`;
+                }
+              } else if (lk.link_type === "ArbiterLink" || lk.link_type === "MuxLink") {
+                if (port.primary > 0) {
+                  cls = "link-ctrl-halt";
+                  label = `Cont ${fmtPct(pct(port.primary, total))}`;
+                } else if (port.backpressure > 0) {
+                  cls = "link-ctrl-bp";
+                  label = `BP ${fmtPct(pct(port.backpressure, total))}`;
+                }
+              }
+            }
           }
           elements.push({
             data: {
@@ -1242,6 +1283,7 @@ table.tbl th.num, table.tbl td.num { text-align: right; }
               upNode: u,
               downNode: v,
               ctrl,
+              multi,
               label,
             },
             classes: cls,
@@ -1581,6 +1623,34 @@ table.tbl th.num, table.tbl td.num { text-align: right; }
     return `<div class="stack-bar">${inner}</div>`;
   }
 
+  function multiPortAttributionHtml(entry, ctx, total) {
+    const { link, port } = entry;
+    const { nodeInfoMap } = ctx;
+    if (!port || port.stall === 0) return "";
+    const rows = [];
+    if (link.link_type === "JoinLink") {
+      rows.push(`<div class="kv-row"><span class="kv-k">SyncWait</span><span class="kv-v mono">${fmtInt(port.primary)} (${fmtPct(pct(port.primary, total))})</span></div>`);
+      rows.push(`<div class="kv-row"><span class="kv-k">Backpressure</span><span class="kv-v mono">${fmtInt(port.backpressure)} (${fmtPct(pct(port.backpressure, total))})</span></div>`);
+    } else if (link.link_type === "ArbiterLink" || link.link_type === "MuxLink") {
+      rows.push(`<div class="kv-row"><span class="kv-k">Contention</span><span class="kv-v mono">${fmtInt(port.primary)} (${fmtPct(pct(port.primary, total))})</span></div>`);
+      rows.push(`<div class="kv-row"><span class="kv-k">Backpressure</span><span class="kv-v mono">${fmtInt(port.backpressure)} (${fmtPct(pct(port.backpressure, total))})</span></div>`);
+      if (port.select_blocked > 0) {
+        rows.push(`<div class="kv-row"><span class="kv-k">SelectBlocked</span><span class="kv-v mono">${fmtInt(port.select_blocked)} (${fmtPct(pct(port.select_blocked, total))})</span></div>`);
+      }
+    } else {
+      rows.push(`<div class="kv-row"><span class="kv-k">Branch Blocked</span><span class="kv-v mono">${fmtInt(port.primary)} (${fmtPct(pct(port.primary, total))})</span></div>`);
+    }
+    const causes = (port.causes || []).map((c) => {
+      const cInfo = nodeInfoMap.get(c.node);
+      const cOwner = (cInfo && cInfo.owner) || link.owner || "";
+      return `<div class="link-chip" data-jump-node="${esc(c.node)}" data-jump-owner="${esc(cOwner)}">` +
+        `<span class="link-chip-name mono">${esc(c.cause)} ${esc(shortNodeName(c.node, cOwner))}</span>` +
+        `<span class="badge badge-bad mono">${fmtInt(c.cycles)}c (${fmtPct(pct(c.cycles, port.stall))})</span></div>`;
+    }).join("");
+    return `<div class="insp-section"><div class="insp-sec-title">${esc(link.link_type)} Stall Attribution</div>` +
+      rows.join("") + (causes ? `<div class="link-list" style="margin-top:6px">${causes}</div>` : "") + `</div>`;
+  }
+
   function renderInspector() {
     const body = document.getElementById("inspectorBody");
     const clearBtn = document.getElementById("clearSelBtn");
@@ -1701,6 +1771,7 @@ table.tbl th.num, table.tbl td.num { text-align: right; }
         `<div class="kv-row"><span class="kv-k">Stall</span><span class="kv-v mono">${fmtInt(st.stall)} (${fmtPct(pStall)})</span></div>` +
         `<div class="kv-row"><span class="kv-k">Cancel</span><span class="kv-v mono">${fmtInt(st.cancel)} (${fmtPct(pCancel)})</span></div>` +
         `<div class="kv-row"><span class="kv-k">Bubble</span><span class="kv-v mono">${fmtInt(st.bubble)} (${fmtPct(pBubble)})</span></div>` +
+        (ctx.multiByPort.get(nid) || []).map((entry) => multiPortAttributionHtml(entry, ctx, total)).join("") +
         `<div class="insp-section"><div class="insp-sec-title">Incoming (${inLinks.length})</div><div class="link-list">` +
         inLinks.flatMap((lk) => lk.ups.map((u) => {
           const uInfo = nodeInfoMap.get(u);
@@ -1750,12 +1821,14 @@ table.tbl th.num, table.tbl td.num { text-align: right; }
           `<div class="kv-row"><span class="kv-k">Throw</span><span class="kv-v mono">${fmtInt(ctrl.throw)} (${fmtPct(pt)})</span></div>` +
           `<div class="kv-row"><span class="kv-k">Bubble</span><span class="kv-v mono">${fmtInt(ctrl.bubble)} (${fmtPct(pu)})</span></div></div>`;
       }
+      const multiHtml = d.multi ? multiPortAttributionHtml(d.multi, ctx, total) : "";
       body.innerHTML =
         `<div class="insp-title">${esc(d.linkType)}</div>` +
         `<div class="insp-sub">owner: ${esc(d.owner || "<top>")}</div>` +
         `<div class="kv-row"><span class="kv-k">Up</span><span class="kv-v mono">${esc(shortNodeName(d.upNode, d.owner))}</span></div>` +
         `<div class="kv-row"><span class="kv-k">Down</span><span class="kv-v mono">${esc(shortNodeName(d.downNode, d.owner))}</span></div>` +
-        ctrlHtml;
+        ctrlHtml + multiHtml;
+      bindInspectorJumps(body);
       return;
     }
 
@@ -1813,10 +1886,34 @@ table.tbl th.num, table.tbl td.num { text-align: right; }
 
     if (state.activeTab === "stalls") {
       const topNodes = [...sCore.node_stats].filter((n) => n.stall > 0).sort((a, b) => b.stall - a.stall).slice(0, 20);
+      const multiRows = [];
+      for (const ml of sCore.multi_link_stats || []) {
+        for (const p of ml.ports) {
+          if (p.stall > 0) multiRows.push({ ml, p });
+        }
+      }
+      multiRows.sort((a, b) => b.p.stall - a.p.stall);
       const topCtrls = [...sCore.ctrl_link_stats]
-        .filter((c) => c.halt + c.backpressure + c.throw > 0)
+        .filter((c) => c.halt + c.backpressure > 0)
         .sort((a, b) => (b.halt + b.backpressure) - (a.halt + a.backpressure))
-        .slice(0, 20);
+        .slice(0, 10);
+
+      function fmtMultiReason(ml, p) {
+        const causes = (p.causes || []).slice(0, 2)
+          .map((c) => `${shortNodeName(c.node, ml.owner)}:${c.cycles}`).join(", ");
+        const parts = [];
+        if (ml.link_type === "ForkLink" || ml.link_type === "DemuxLink") {
+          if (causes) parts.push(`blocked_by ${causes}`);
+        } else if (ml.link_type === "JoinLink") {
+          if (p.primary > 0) parts.push(`SyncWait ${p.primary}${causes ? ` (${causes})` : ""}`);
+          if (p.backpressure > 0) parts.push(`BP ${p.backpressure}`);
+        } else {
+          if (p.primary > 0) parts.push(`Cont ${p.primary}${causes ? ` (${causes})` : ""}`);
+          if (p.backpressure > 0) parts.push(`BP ${p.backpressure}`);
+          if (p.select_blocked > 0) parts.push(`SelBlk ${p.select_blocked}`);
+        }
+        return parts.join(", ") || "-";
+      }
 
       body.innerHTML = `<div class="split-grid">` +
         `<div><table class="tbl"><thead><tr><th>Node (click to locate)</th><th>Owner</th><th class="num">Stall</th><th class="num">Fire</th></tr></thead><tbody>` +
@@ -1827,14 +1924,20 @@ table.tbl th.num, table.tbl td.num { text-align: right; }
           `<td class="num mono">${fmtPct(pct(n.stall, total))} (${fmtInt(n.stall)})</td>` +
           `<td class="num mono">${fmtInt(n.fire)}</td></tr>`
         ).join("") + `</tbody></table></div>` +
-        `<div><table class="tbl"><thead><tr><th>CtrlLink UpNode</th><th class="num">Halt</th><th class="num">BackPr</th><th class="num">Throw</th><th class="num">Fire</th></tr></thead><tbody>` +
+        `<div><table class="tbl"><thead><tr><th>Link</th><th>Stalled Port</th><th class="num">Stall</th><th>Attribution</th></tr></thead><tbody>` +
+        multiRows.slice(0, 15).map(({ ml, p }) =>
+          `<tr class="clickable" data-jump-node="${esc(p.node)}" data-jump-owner="${esc(ml.owner || "")}">` +
+          `<td class="mono">${esc(ml.link_type.replace("Link", ""))}</td>` +
+          `<td class="mono">${esc(shortNodeName(p.node, ml.owner))}</td>` +
+          `<td class="num mono">${fmtPct(pct(p.stall, total))} (${fmtInt(p.stall)})</td>` +
+          `<td class="mono">${esc(fmtMultiReason(ml, p))}</td></tr>`
+        ).join("") +
         topCtrls.map((c) =>
           `<tr class="clickable" data-jump-node="${esc(c.up_node)}" data-jump-owner="${esc(c.owner || "")}">` +
+          `<td class="mono">Ctrl</td>` +
           `<td class="mono">${esc(shortNodeName(c.up_node, c.owner))}</td>` +
-          `<td class="num mono">${fmtPct(pct(c.halt, total))}</td>` +
-          `<td class="num mono">${fmtPct(pct(c.backpressure, total))}</td>` +
-          `<td class="num mono">${fmtPct(pct(c.throw, total))}</td>` +
-          `<td class="num mono">${fmtInt(c.fire)}</td></tr>`
+          `<td class="num mono">${fmtPct(pct(c.halt + c.backpressure, total))} (${fmtInt(c.halt + c.backpressure)})</td>` +
+          `<td class="mono">Halt ${c.halt}, BP ${c.backpressure}</td></tr>`
         ).join("") + `</tbody></table></div></div>`;
       bindInspectorJumps(body);
       return;
