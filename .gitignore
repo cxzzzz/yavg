@@ -54,9 +54,11 @@ compiler/yavg-pass/build/
 fpga/**/impl/
 fpga/**/*.gprj.user
 
-# Python cache
+# Python cache & virtual environments
 __pycache__/
 *.py[cod]
+.venv/
+.pytest_cache/
 
 # Local editor/temp files
 *.swp
