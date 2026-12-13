@@ -15,7 +15,7 @@ object KernelCases {
       program = Program.fromBinary("src/test/c/kernel/vector_add/vector_add.bin")
     ),
     TestCase(
-      name = "sharedMemReduction",
+      name = "sharedMemoryReduction",
       description = "Shared memory reduction kernel",
       program = Program.fromBinary("src/test/c/kernel/shared_memory_reduction/shared_memory_reduction.bin")
     ),

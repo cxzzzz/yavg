@@ -52,7 +52,7 @@ jobs:
             libcurl4-openssl-dev
 
       - name: Build LLVM pass & kernels
-        run: make kernels -j"$(nproc)"
+        run: make build-kernels -j"$(nproc)"
 
       - name: Run CoreCases
         env:
