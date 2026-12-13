@@ -1,7 +1,8 @@
-package yavg.rtl.misc
+package yavg.rtl.core
 
 import spinal.core.{Area, Bool, Bundle, out}
-import yavg.rtl.lib.FiberPlugin
+import yavg.rtl.lib.pipeline.PipelineService
+import yavg.rtl.lib.plugin.FiberPlugin
 
 trait BusyService {
   def getBusy: Bool

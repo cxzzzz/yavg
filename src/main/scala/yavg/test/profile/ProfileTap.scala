@@ -4,7 +4,7 @@ import spinal.core._
 import spinal.lib.misc.pipeline.Node
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.rtl.misc.PipelineBuilderPlugin
+import yavg.rtl.lib.pipeline.PipelineBuilderPlugin
 
 import java.io.File
 import java.nio.charset.StandardCharsets

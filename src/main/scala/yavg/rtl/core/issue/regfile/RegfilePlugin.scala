@@ -6,9 +6,8 @@ import spinal.lib.Flow
 import spinal.lib.misc.pipeline._
 import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
-import yavg.rtl.lib.FiberPlugin
-import yavg.rtl.lib.pipeline.{NoPayloadArea, PayloadArea, TypedNode}
-import yavg.rtl.misc.PipelineService
+import yavg.rtl.lib.pipeline.{NoPayloadArea, PayloadArea, PipelineService, TypedNode}
+import yavg.rtl.lib.plugin.FiberPlugin
 
 import scala.collection.mutable
 

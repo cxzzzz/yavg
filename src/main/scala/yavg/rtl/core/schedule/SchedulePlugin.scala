@@ -3,12 +3,11 @@ package yavg.rtl.core.schedule
 import spinal.core._
 import spinal.lib._
 import spinal.lib.misc.pipeline.Node
-import yavg.rtl.lib.FiberPlugin
+import yavg.rtl.lib.plugin.FiberPlugin
 import yavg.YavgCoreParam
 import yavg.rtl.lib.MaskedExt._
-import yavg.rtl.lib.pipeline.TypedNode
+import yavg.rtl.lib.pipeline.{PipelineService, TypedNode}
 import yavg.rtl.lib.MaskedVec
-import yavg.rtl.misc.PipelineService
 
 import scala.collection.mutable
 

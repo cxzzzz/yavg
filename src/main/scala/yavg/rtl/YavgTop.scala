@@ -2,7 +2,7 @@ package yavg.rtl
 
 import spinal.core._
 import yavg.rtl.core.YavgCore
-import yavg.rtl.lib.PluginHierarchy._
+import yavg.rtl.lib.plugin.PluginHierarchy._
 import yavg.{YavgCoreParam, YavgTopParam}
 
 class YavgTop(tp: YavgTopParam, coreGen: YavgCoreParam => YavgCore)

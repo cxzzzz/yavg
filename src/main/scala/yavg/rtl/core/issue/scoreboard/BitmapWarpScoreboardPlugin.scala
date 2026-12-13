@@ -5,8 +5,8 @@ import spinal.lib.Flow
 import spinal.lib.misc.pipeline._
 import yavg.isa.{RegDstOperand, RegSrcOperand}
 import yavg.rtl.core.issue.regfile.WriteBackCommit
-import yavg.rtl.lib.FiberPlugin
-import yavg.rtl.misc.PipelineService
+import yavg.rtl.lib.pipeline.PipelineService
+import yavg.rtl.lib.plugin.FiberPlugin
 
 import scala.collection.mutable
 

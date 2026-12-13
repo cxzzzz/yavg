@@ -1,4 +1,4 @@
-package yavg.rtl.lib
+package yavg.rtl.lib.plugin
 
 import spinal.core.fiber.{Fiber, Handle, Lock, RetainerGroup}
 import spinal.core.{Area, BooleanPimped, ClassName, Component, OnCreateStack}

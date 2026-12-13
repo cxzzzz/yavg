@@ -12,8 +12,8 @@ import yavg.rtl.core.issue.{IssuePlugin, IssueService}
 import yavg.rtl.core.issue.regfile.RegfileTracePlugin
 import yavg.rtl.core.issue.scoreboard.BitmapWarpScoreboardPlugin
 import yavg.rtl.core.schedule.{SchedulePlugin, ScheduleService}
-import yavg.rtl.lib.FiberPlugin
-import yavg.rtl.misc.{BusyPlugin, FiberComponent, PipelineBuilderPlugin, PipelineService}
+import yavg.rtl.lib.pipeline.{PipelineBuilderPlugin, PipelineService}
+import yavg.rtl.lib.plugin.{FiberComponent, FiberPlugin}
 
 class YavgCore(val cp: YavgCoreParam) extends FiberComponent {
 }

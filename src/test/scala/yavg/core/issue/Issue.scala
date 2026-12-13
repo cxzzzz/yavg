@@ -7,8 +7,8 @@ import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
 import yavg.rtl.core.issue.scoreboard.BitmapWarpScoreboardPlugin
 import yavg.rtl.core.issue.IssuePlugin
-import yavg.rtl.lib.FiberPlugin
-import yavg.rtl.misc.{FiberComponent, PipelineBuilderPlugin, PipelineService}
+import yavg.rtl.lib.pipeline.{PipelineBuilderPlugin, PipelineService}
+import yavg.rtl.lib.plugin.{FiberComponent, FiberPlugin}
 
 
 class Issue(cp:YavgCoreParam) extends FiberComponent {

@@ -10,9 +10,8 @@ import yavg.rtl.core.issue.regfile.{
   WriteBackPayload
 }
 import yavg.rtl.core.issue.scoreboard.WarpScoreboardService
-import yavg.rtl.lib.FiberPlugin
-import yavg.rtl.lib.pipeline.{NoPayloadArea, TypedNode}
-import yavg.rtl.misc.PipelineService
+import yavg.rtl.lib.pipeline.{NoPayloadArea, PipelineService, TypedNode}
+import yavg.rtl.lib.plugin.FiberPlugin
 
 trait IssueService extends RegfileService with DispatchService
 

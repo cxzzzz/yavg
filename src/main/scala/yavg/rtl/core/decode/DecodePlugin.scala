@@ -10,12 +10,12 @@ import spinal.lib.misc.pipeline.{
   Payload,
   StageLink
 }
-import yavg.rtl.lib.FiberPlugin
+import yavg.rtl.lib.plugin.FiberPlugin
 import yavg.YavgCoreParam
 import yavg.isa.MicroOp
 import yavg.rtl.lib.MultiRange.BitMultiRangeExt
 import yavg.rtl.lib.{DecodingSpec, MultiRange}
-import yavg.rtl.misc.PipelineService
+import yavg.rtl.lib.pipeline.PipelineService
 import scala.collection.mutable
 
 class DecodePlugin(cp: YavgCoreParam)

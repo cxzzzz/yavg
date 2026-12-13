@@ -14,7 +14,7 @@ import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.rtl.lib.PluginHierarchy._
+import yavg.rtl.lib.plugin.PluginHierarchy._
 import yavg.test.cases.{Program, TestCase}
 import yavg.test.profile.{ProfileTap, Topology}
 

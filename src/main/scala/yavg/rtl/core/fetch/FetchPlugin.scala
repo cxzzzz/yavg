@@ -4,9 +4,9 @@ import spinal.core._
 import spinal.lib._
 import spinal.lib.misc.pipeline._
 import yavg.YavgCoreParam
-import yavg.rtl.lib.FiberPlugin
+import yavg.rtl.lib.plugin.FiberPlugin
 import yavg.rtl.lib.bus.{CoreMemBus, CoreMemBusConfig}
-import yavg.rtl.misc.PipelineService
+import yavg.rtl.lib.pipeline.PipelineService
 
 import scala.collection.immutable.Seq
 

@@ -1,15 +1,8 @@
-package yavg.rtl.misc
+package yavg.rtl.lib.pipeline
 
 import spinal.core._
 import spinal.lib.{StreamArbiterFactory, StreamFifo}
 import spinal.lib.misc.pipeline._
-import yavg.rtl.lib.pipeline.{
-  ArbiterLink,
-  DemuxLink,
-  FifoLink,
-  MuxLink,
-  ReorderLink
-}
 
 import scala.collection.mutable
 import scala.language.implicitConversions

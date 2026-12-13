@@ -1,8 +1,7 @@
-package yavg.rtl.misc
+package yavg.rtl.lib.plugin
 
 import spinal.core.Component
 import yavg.lib.plugin.PluginHost
-import yavg.rtl.lib.FiberPlugin
 
 import scala.reflect.ClassTag
 

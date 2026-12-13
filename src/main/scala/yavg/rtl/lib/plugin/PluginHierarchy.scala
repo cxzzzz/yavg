@@ -1,4 +1,4 @@
-package yavg.rtl.lib
+package yavg.rtl.lib.plugin
 
 import spinal.core._
 import spinal.core.internals._

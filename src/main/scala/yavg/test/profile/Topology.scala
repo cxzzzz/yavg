@@ -8,7 +8,7 @@ import yavg.lib.plugin.Plugin
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.rtl.misc.{PipelineBuilderPlugin, PipelineService}
+import yavg.rtl.lib.pipeline.{PipelineBuilderPlugin, PipelineService}
 
 import java.io.File
 import java.nio.charset.StandardCharsets

@@ -2,8 +2,8 @@ package yavg.rtl.core.issue
 
 import spinal.core._
 import spinal.lib.misc.pipeline._
-import yavg.rtl.lib.FiberPlugin
-import yavg.rtl.misc.PipelineService
+import yavg.rtl.lib.pipeline.PipelineService
+import yavg.rtl.lib.plugin.FiberPlugin
 
 import scala.collection.mutable
 

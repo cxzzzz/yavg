@@ -1,9 +1,8 @@
-package yavg.rtl.misc
+package yavg.rtl.lib.pipeline
 
 import spinal.core.fiber.Fiber
 import spinal.lib.misc.pipeline.{Builder, Node}
-import yavg.rtl.lib.{FiberPlugin, PluginHierarchy}
-import yavg.rtl.lib.pipeline.HierarchicalBuilder
+import yavg.rtl.lib.plugin.{FiberPlugin, PluginHierarchy}
 
 class PipelineBuilderPlugin extends FiberPlugin with PipelineService {
 

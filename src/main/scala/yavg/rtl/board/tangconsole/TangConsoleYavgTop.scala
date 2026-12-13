@@ -6,7 +6,7 @@ import spinal.lib.bus.misc.SizeMapping
 import spinal.lib.com.uart.{UartCtrlGenerics, UartCtrlInitConfig, UartCtrlMemoryMappedConfig, UartParityType, UartStopType}
 import spinal.lib._
 import yavg.rtl.core.YavgCore
-import yavg.rtl.lib.PluginHierarchy._
+import yavg.rtl.lib.plugin.PluginHierarchy._
 import yavg.rtl.YavgSoc
 import yavg.{YavgCoreParam, YavgSocketParam, YavgTopParam}
 
