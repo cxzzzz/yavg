@@ -45,7 +45,7 @@ class CoreCases extends AnyFlatSpec with Matchers {
     def hw = YavgCore.default(cp).replacePlugin[IssueService](new IssuePlugin(cp, new EntryBasedWarpScoreboardPlugin(cp, 8)))
     def emu = new CoreEmulator(new YavgCoreContext(cp))
 
-    val runner = SimRunner(hw, emu, CoreTarget, checkers = coreCheckers)
+    val runner = SimRunner(hw, emu, CoreTarget, checkers = coreCheckers, workspaceName = Some("YavgCore_entryScoreboard"))
     val cases = InstrRandomCases.all(cp, runner.supportedInstrs)
     runner.run(cases)
   }
@@ -57,7 +57,7 @@ class CoreCases extends AnyFlatSpec with Matchers {
     def hw = YavgCore.default(cp).replacePlugin[LoadStoreService](new CoalescedLoadStorePlugin(cp, 8))
     def emu = new CoreEmulator(new YavgCoreContext(cp))
 
-    val runner = SimRunner(hw, emu, CoreTarget, checkers = coreCheckers)
+    val runner = SimRunner(hw, emu, CoreTarget, checkers = coreCheckers, workspaceName = Some("YavgCore_coalescedLsu32"))
     val cases = InstrRandomCases.all(cp, runner.supportedInstrs)
     runner.run(cases)
   }
@@ -69,7 +69,7 @@ class CoreCases extends AnyFlatSpec with Matchers {
     def hw = YavgCore.default(cp).replacePlugin[LoadStoreService](new CoalescedLoadStorePlugin(cp, 8))
     def emu = new CoreEmulator(new YavgCoreContext(cp))
 
-    val runner = SimRunner(hw, emu, CoreTarget, checkers = coreCheckers)
+    val runner = SimRunner(hw, emu, CoreTarget, checkers = coreCheckers, workspaceName = Some("YavgCore_coalescedLsu64"))
     val cases = InstrRandomCases.all(cp, runner.supportedInstrs)
     runner.run(cases)
   }
@@ -89,7 +89,7 @@ class CoreCases extends AnyFlatSpec with Matchers {
   "sharedMemoryReduction kernel" should "sim pass" taggedAs(
     new Tag("sharedMemoryReductionKernel"),
   ) in {
-    defaultRunner.run(KernelCases.find("sharedMemReduction").get)
+    defaultRunner.run(KernelCases.find("sharedMemoryReduction").get)
   }
 
   "divergentControlFlow kernel" should "sim pass" taggedAs(

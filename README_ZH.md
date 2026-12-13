@@ -55,7 +55,7 @@ sbt "runMain yavg.rtl.YavgTopMain"
 通过 SpinalHDL 使用 Verilator 进行仿真：
 
 ```bash
-sbt "testOnly yavg.core.CoreCases"
+sbt "testOnly yavg.test.CoreCases"
 sbt "testOnly yavg.socket.SocketCases"
 sbt "testOnly yavg.top.TopCases"
 ```
@@ -83,11 +83,25 @@ sbt 'testOnly yavg.top.TopCases -- -z "divergentControlFlow kernel"'
 
 ```bash
 # 编译 LLVM 插件与全部 kernel
-make kernels -j
+make build-kernels -j
 
 # 或编译单个 kernel（可按需覆盖 TOOLCHAIN_PATH / LLVM_DIR）
-make kernel-vector_add TOOLCHAIN_PATH=/usr/lib/llvm-20/bin
+make build-kernel-vector_add TOOLCHAIN_PATH=/usr/lib/llvm-20/bin
 ```
+
+### 性能分析（Profiling）
+
+使用精简白名单波形（`YAVG_WAVE=fst YAVG_PROFILE_ONLY=1`）运行 kernel 仿真，并自动生成终端报告、交互式 HTML 流水线热力图与 Perfetto 时间线：
+
+```bash
+# 分析单个 kernel（`make profile` 跑全部 kernel；加 TARGET=top 切到 YavgTop）
+make profile-vectorAdd
+
+# 对比架构改动前后的性能回归
+uv run --frozen --project tools/profiler yavg-prof diff base.json new.json
+```
+
+报告输出到 `simWorkspace/YavgCore/<kernel>/`（`report.html`、`trace.pftrace`、`summary.json`）。完整参数与窗口说明见 [tools/profiler/README.md](tools/profiler/README.md)。
 
 ## 仓库结构
 
@@ -97,11 +111,13 @@ src/
 │   ├── rtl/         # SpinalHDL 硬件实现
 │   ├── emu/         # 指令级参考模型
 │   ├── isa/         # 指令定义与执行模型
-│   └── test/        # 仿真用例、runner 与 trace 对比
+│   └── test/        # 仿真用例、runner、拓扑/profile 采集与校验
 ├── test/scala/yavg/ # ScalaTest 测试套件
 └── test/c/kernel/   # 小型 C kernel 程序
 compiler/
 └── yavg-pass/       # LLVM SIMT 控制流插件
+tools/
+└── profiler/        # 性能分析工具（CLI、HTML 热力图、Perfetto 导出）
 fpga/
 └── tang_console_138k/ # 实验性开发板 bring-up 流程
 ```

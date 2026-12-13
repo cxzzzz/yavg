@@ -52,7 +52,7 @@ sbt "runMain yavg.rtl.YavgTopMain"
 Run simulations with Verilator through SpinalHDL:
 
 ```bash
-sbt "testOnly yavg.core.CoreCases"
+sbt "testOnly yavg.test.CoreCases"
 sbt "testOnly yavg.socket.SocketCases"
 sbt "testOnly yavg.top.TopCases"
 ```
@@ -80,11 +80,25 @@ Build the LLVM plugin under `compiler/yavg-pass/` and compile kernels with stand
 
 ```bash
 # Build the LLVM plugin and all kernels
-make kernels -j
+make build-kernels -j
 
 # Or compile a single kernel (override TOOLCHAIN_PATH / LLVM_DIR if needed)
-make kernel-vector_add TOOLCHAIN_PATH=/usr/lib/llvm-20/bin
+make build-kernel-vector_add TOOLCHAIN_PATH=/usr/lib/llvm-20/bin
 ```
+
+### Profiling
+
+Run kernels with lightweight profile-only FST tracing (`YAVG_WAVE=fst YAVG_PROFILE_ONLY=1`) and generate terminal summaries, interactive HTML pipeline heatmaps, and Perfetto traces:
+
+```bash
+# Profile a single kernel (or `make profile` for all kernels; set TARGET=top for YavgTop)
+make profile-vectorAdd
+
+# Compare two architectural snapshots
+uv run --frozen --project tools/profiler yavg-prof diff base.json new.json
+```
+
+Outputs are written to `simWorkspace/YavgCore/<kernel>/` (`report.html`, `trace.pftrace`, `summary.json`). See [tools/profiler/README.md](tools/profiler/README.md) for all CLI options and window modes.
 
 ## Repository layout
 
@@ -94,11 +108,13 @@ src/
 │   ├── rtl/         # SpinalHDL hardware implementation
 │   ├── emu/         # Instruction-level reference model
 │   ├── isa/         # Instruction definitions and execution models
-│   └── test/        # Simulation cases, runners, and trace comparison
+│   └── test/        # Simulation cases, runners, topology/profile tap, and checkers
 ├── test/scala/yavg/ # ScalaTest suites
 └── test/c/kernel/   # Small C kernel programs
 compiler/
 └── yavg-pass/       # LLVM plugin for SIMT control flow
+tools/
+└── profiler/        # Performance profiler (CLI, HTML heatmap, Perfetto export)
 fpga/
 └── tang_console_138k/ # Experimental board bring-up flow
 ```

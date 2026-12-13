@@ -77,7 +77,7 @@ class TopCases extends AnyFlatSpec with Matchers {
   "sharedMemoryReduction kernel" should "sim pass" taggedAs(
     new Tag("defaultConfig"), new Tag("sharedMemoryReductionKernel")
   ) in {
-    defaultRunner.run(KernelCases.find("sharedMemReduction").get)
+    defaultRunner.run(KernelCases.find("sharedMemoryReduction").get)
   }
 
   "divergentControlFlow kernel" should "sim pass" taggedAs(

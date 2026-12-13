@@ -1,0 +1,2231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YAVG Profiler</title>
+<style>
+:root {
+  --bg: #F8FAFC;
+  --surface: #FFFFFF;
+  --surface-alt: #F1F5F9;
+  --border: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --text: #0F172A;
+  --text-muted: #475569;
+  --text-subtle: #64748B;
+  --dot-color: #E2E8F0;
+
+  --ok: #15803D;
+  --ok-bg: #ECFDF5;
+  --ok-border: #86EFAC;
+  --warn: #B45309;
+  --warn-bg: #FFFBEB;
+  --warn-border: #FCD34D;
+  --bad: #B91C1C;
+  --bad-bg: #FEF2F2;
+  --bad-border: #FCA5A5;
+  --accent: #1D4ED8;
+  --accent-bg: #EFF6FF;
+  --accent-border: #93C5FD;
+  --cancel: #6D28D9;
+  --cancel-bg: #F5F3FF;
+  --bubble: #CBD5E1;
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Fira Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --bg: #111318;
+  --surface: #171A21;
+  --surface-alt: #1E222B;
+  --border: #262B36;
+  --border-strong: #374151;
+  --text: #E5E7EB;
+  --text-muted: #9CA3AF;
+  --text-subtle: #6B7280;
+  --dot-color: #202530;
+
+  --ok: #22C55E;
+  --ok-bg: #0D2618;
+  --ok-border: #166534;
+  --warn: #F59E0B;
+  --warn-bg: #291E0B;
+  --warn-border: #92400E;
+  --bad: #EF4444;
+  --bad-bg: #2B1215;
+  --bad-border: #991B1B;
+  --accent: #60A5FA;
+  --accent-bg: #152238;
+  --accent-border: #1E40AF;
+  --cancel: #A78BFA;
+  --cancel-bg: #1E1633;
+  --bubble: #374151;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100vh;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--bg);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* App Shell */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* Top Header */
+.topbar {
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  gap: 12px;
+}
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.brand {
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-strong);
+}
+.meta-line {
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Metric & Core Strip */
+.metric-strip {
+  min-height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.kpis {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.kpi {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.kpi-label {
+  font-size: 11px;
+  color: var(--text-subtle);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.kpi-val {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.core-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.core-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 11px;
+  transition: border-color 120ms, background 120ms, color 120ms;
+}
+.core-pill:hover { border-color: var(--accent); color: var(--text); }
+.core-pill.active {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Main Split Workspace */
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.canvas-pane {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--dot-color) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* Drag Resizers */
+.resizer-v {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: var(--border);
+  transition: background 120ms;
+}
+.resizer-v:hover, .resizer-v.dragging { background: var(--accent); }
+
+.resizer-h {
+  height: 5px;
+  flex-shrink: 0;
+  cursor: row-resize;
+  background: var(--border-strong);
+  transition: background 120ms;
+}
+.resizer-h:hover, .resizer-h.dragging { background: var(--accent); }
+
+/* Canvas Toolbar */
+.toolbar {
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  overflow-x: auto;
+}
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface-alt);
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 3px 9px;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button:hover:not(:disabled) { color: var(--text); }
+.seg button.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+.seg button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 3px 8px;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 120ms, background 120ms;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent); background: var(--surface-alt); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn.active {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+.btn-primary:hover { opacity: 0.9; background: var(--accent); }
+.toolbar-label {
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+.search-input {
+  width: 165px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  outline: none;
+}
+.search-input:focus { border-color: var(--accent); }
+
+/* Breadcrumb Bar */
+.breadcrumb {
+  height: 28px;
+  flex-shrink: 0;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  background: var(--accent-bg);
+  border-bottom: 1px solid var(--accent-border);
+  font-size: 11px;
+}
+.breadcrumb.visible { display: flex; }
+.crumb-path {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.crumb-link {
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: none;
+  font-weight: 500;
+}
+.crumb-link:hover { text-decoration: underline; }
+
+/* Graph Container */
+#cy {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+.canvas-fallback {
+  position: absolute;
+  inset: 40px 16px 36px 16px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: 4px;
+  padding: 24px;
+}
+.canvas-fallback.visible { display: flex; }
+
+.legend {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.line-swatch {
+  width: 14px;
+  height: 0;
+  border-top: 2px solid var(--text-subtle);
+  display: inline-block;
+}
+.line-swatch.dashed { border-top-style: dashed; }
+
+/* Right Inspector */
+.inspector {
+  width: 310px;
+  min-width: 220px;
+  max-width: 600px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  overflow: hidden;
+}
+.inspector-head {
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.inspector-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+}
+.insp-title {
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-all;
+  margin-bottom: 2px;
+}
+.insp-sub {
+  font-size: 11px;
+  color: var(--text-subtle);
+  margin-bottom: 10px;
+}
+.insp-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.insp-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.insp-sec-title {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-subtle);
+  margin-bottom: 6px;
+}
+.kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 0;
+  gap: 8px;
+}
+.kv-k { color: var(--text-muted); }
+.kv-v { font-weight: 500; text-align: right; }
+
+/* Stacked Progress Bar */
+.stack-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-alt);
+  margin: 6px 0 8px;
+}
+.stack-bar-sm { height: 6px; margin: 0; min-width: 90px; }
+.seg-fire { background: var(--ok); }
+.seg-stall { background: var(--bad); }
+.seg-bp { background: var(--warn); }
+.seg-cancel { background: var(--cancel); }
+.seg-ready { background: var(--accent); }
+.seg-bubble { background: var(--bubble); }
+
+.link-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.link-chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface-alt);
+  cursor: pointer;
+  font-size: 11px;
+  gap: 6px;
+}
+.link-chip:hover { border-color: var(--accent); color: var(--accent); }
+.link-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sig-item {
+  font-size: 11px;
+  padding: 2px 0;
+  word-break: break-all;
+  color: var(--text-muted);
+}
+.sig-key { color: var(--text-subtle); margin-right: 4px; }
+
+/* Bottom Collapsible Drawer */
+.drawer {
+  height: 200px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+.drawer.collapsed { height: 30px !important; }
+.drawer-head {
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+}
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+}
+.tab-btn {
+  height: 100%;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0 10px;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+.drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 12px;
+}
+.drawer.collapsed .drawer-body { display: none; }
+
+/* Compact Engineering Tables */
+table.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+table.tbl th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-subtle);
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border-strong);
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  white-space: nowrap;
+}
+table.tbl td {
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+table.tbl tr.clickable { cursor: pointer; }
+table.tbl tr.clickable:hover td { background: var(--accent-bg); }
+table.tbl th.num, table.tbl td.num { text-align: right; }
+.badge {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+}
+.badge-bad { background: var(--bad-bg); color: var(--bad); border: 1px solid var(--bad-border); }
+.badge-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border); }
+.badge-ok { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-border); }
+.split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="brand">YAVG Profiler</span>
+      <span class="sep"></span>
+      <span id="metaLine" class="meta-line mono"></span>
+    </div>
+    <div>
+      <button id="themeBtn" class="btn" type="button" title="Toggle light/dark theme">Dark</button>
+    </div>
+  </header>
+
+  <section class="metric-strip">
+    <div id="kpiRow" class="kpis"></div>
+    <div id="coreBar" class="core-bar"></div>
+  </section>
+
+  <main class="workspace">
+    <section class="canvas-pane">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <div class="seg" role="group" aria-label="View granularity">
+            <button id="viewMacroBtn" class="active" type="button">Macro</button>
+            <button id="viewMicroBtn" type="button">Micro</button>
+          </div>
+          <span class="toolbar-label">Color</span>
+          <div class="seg" role="group" aria-label="Heatmap metric">
+            <button id="colorStallBtn" class="active" type="button">Stall</button>
+            <button id="colorFireBtn" type="button">Fire</button>
+            <button id="colorHaltBtn" type="button">Halt</button>
+            <button id="colorBpBtn" type="button">Backpressure</button>
+          </div>
+          <button id="expandSubBtn" class="btn active" type="button">Expand Sub-plugins</button>
+          <button id="fbToggleBtn" class="btn active" type="button">Feedback</button>
+        </div>
+        <div class="toolbar-group">
+          <input id="searchInput" class="search-input" type="search" placeholder="Search plugin / node...">
+          <button id="fitBtn" class="btn" type="button">Fit</button>
+        </div>
+      </div>
+
+      <div id="breadcrumb" class="breadcrumb">
+        <div id="crumbPath" class="crumb-path"></div>
+        <button id="crumbUpBtn" class="btn" type="button">Up Level</button>
+      </div>
+
+      <div id="cy"></div>
+      <div id="canvasFallback" class="canvas-fallback"></div>
+
+      <div id="legend" class="legend"></div>
+    </section>
+
+    <div id="inspResizer" class="resizer-v" title="Drag to resize inspector"></div>
+
+    <aside id="inspector" class="inspector">
+      <div class="inspector-head">
+        <span>Inspector</span>
+        <button id="clearSelBtn" class="btn" type="button" style="display:none">Overview</button>
+      </div>
+      <div id="inspectorBody" class="inspector-body"></div>
+    </aside>
+  </main>
+
+  <div id="drawerResizer" class="resizer-h" title="Drag to resize bottom panel"></div>
+
+  <section id="drawer" class="drawer">
+    <div class="drawer-head">
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="warps" type="button">Warps</button>
+        <button class="tab-btn" data-tab="stalls" type="button">Hot Stalls</button>
+        <button class="tab-btn" data-tab="pcs" type="button">Hotspot PCs</button>
+        <button class="tab-btn" data-tab="mix" type="button">EU &amp; Instr Mix</button>
+      </div>
+      <button id="drawerToggleBtn" class="btn" type="button">Collapse</button>
+    </div>
+    <div id="drawerBody" class="drawer-body"></div>
+  </section>
+</div>
+
+<script id="yavg-data" type="application/json">__YAVG_REPORT_DATA__</script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.30.4/dist/cytoscape.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape-elk@2.2.0/dist/cytoscape-elk.min.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  const DATA = JSON.parse(document.getElementById("yavg-data").textContent);
+  const TOPO = DATA.topology;
+  const SUMMARY = DATA.summary;
+
+  const state = {
+    coreIdx: 0,
+    scopePlugin: null,    // null (Core root) or plugin name at any depth
+    view: "macro",        // "macro" (sub-plugins of scope) | "micro" (nodes of scope)
+    colorBy: "stall",     // "stall" | "fire" | "halt" | "bp"
+    expandSub: true,      // default ON: show nested child plugins inside parent boxes
+    showFeedback: true,
+    activeTab: "warps",
+    drawerCollapsed: false,
+    drawerHeight: 200,
+    theme: "light",
+    selected: null,
+  };
+
+  let cy = null;
+
+  const esc = (s) => String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+  const pct = (n, d) => (d > 0 ? (100 * n) / d : 0);
+  const fmtInt = (n) => Number(n || 0).toLocaleString("en-US");
+  const fmtPct = (v) => `${v.toFixed(1)}%`;
+
+  function shortNodeName(nodeId, owner) {
+    if (owner) {
+      for (const p of [`${owner}_logic_`, `${owner}_pre_`, `${owner}_`]) {
+        if (nodeId.startsWith(p) && nodeId.length > p.length) return nodeId.slice(p.length);
+      }
+    }
+    return nodeId;
+  }
+
+  function cssVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  function coreCtx(idx = state.coreIdx) {
+    const tCore = TOPO.cores[idx];
+    const sCore = SUMMARY.cores[idx];
+    const nodeInfoMap = new Map(tCore.nodes.map((n) => [n.id, n]));
+    const nodeStatMap = new Map(sCore.node_stats.map((n) => [n.id, n]));
+    const pluginInfoMap = new Map(tCore.plugins.map((p) => [p.name, p]));
+    const pluginStatMap = new Map(sCore.plugin_stats.map((p) => [p.name, p]));
+    const ctrlStatMap = new Map(
+      sCore.ctrl_link_stats.map((c) => [`${c.up_node}->${c.down_node}`, c])
+    );
+    const multiByPort = new Map();
+    const multiByEdge = new Map();
+    for (const ml of sCore.multi_link_stats || []) {
+      const portMap = new Map(ml.ports.map((p) => [p.node, p]));
+      for (const p of ml.ports) {
+        if (!multiByPort.has(p.node)) multiByPort.set(p.node, []);
+        multiByPort.get(p.node).push({ link: ml, port: p });
+      }
+      for (const u of ml.ups) {
+        for (const d of ml.downs) {
+          multiByEdge.set(`${u}->${d}`, { link: ml, port: portMap.get(u) || null });
+        }
+      }
+    }
+
+    const childrenOf = new Map();
+    for (const p of tCore.plugins) {
+      const k = p.parent && pluginInfoMap.has(p.parent) ? p.parent : null;
+      if (!childrenOf.has(k)) childrenOf.set(k, []);
+      childrenOf.get(k).push(p);
+    }
+
+    function pluginAncestry(name) {
+      const chain = [];
+      const seen = new Set();
+      let cur = name;
+      while (cur && pluginInfoMap.has(cur) && !seen.has(cur)) {
+        seen.add(cur);
+        chain.push(cur);
+        cur = pluginInfoMap.get(cur).parent;
+      }
+      return chain.reverse();
+    }
+
+    function pluginSubtreeNames(rootName) {
+      const out = new Set();
+      const stack = [rootName];
+      while (stack.length) {
+        const cur = stack.pop();
+        if (out.has(cur)) continue;
+        out.add(cur);
+        for (const ch of childrenOf.get(cur) || []) stack.push(ch.name);
+      }
+      return out;
+    }
+
+    function hasChildren(plName) {
+      return (childrenOf.get(plName) || []).length > 0;
+    }
+
+    function scopeHasSubPlugins(scopeName = state.scopePlugin) {
+      if (scopeName === null) return (childrenOf.get(null) || []).length > 0;
+      return hasChildren(scopeName);
+    }
+
+    function scopeHasNestedGrandchildren(scopeName = state.scopePlugin) {
+      const direct = childrenOf.get(scopeName) || [];
+      return direct.some((p) => hasChildren(p.name));
+    }
+
+    function pluginMetrics(plName, includeChildren) {
+      const scope = includeChildren ? pluginSubtreeNames(plName) : new Set([plName]);
+      let maxStall = 0;
+      let maxStallNode = null;
+      let maxFire = 0;
+      let halt = 0;
+      let backpressure = 0;
+      let nodeCount = 0;
+      for (const n of tCore.nodes) {
+        if (!scope.has(n.owner)) continue;
+        nodeCount++;
+        const st = nodeStatMap.get(n.id);
+        if (!st) continue;
+        if (st.stall > maxStall) { maxStall = st.stall; maxStallNode = n.id; }
+        if (st.fire > maxFire) maxFire = st.fire;
+      }
+      for (const c of sCore.ctrl_link_stats) {
+        if (scope.has(c.owner)) {
+          halt += c.halt;
+          backpressure += c.backpressure;
+        }
+      }
+      const ps = pluginStatMap.get(plName);
+      const fireRef = ps && ps.head_fire != null ? ps.head_fire
+        : (ps && ps.tail_fire != null ? ps.tail_fire : maxFire);
+      return { maxStall, maxStallNode, fireRef, halt, backpressure, nodeCount };
+    }
+
+    return {
+      tCore, sCore, nodeInfoMap, nodeStatMap, pluginInfoMap, pluginStatMap,
+      ctrlStatMap, multiByPort, multiByEdge, childrenOf, pluginAncestry, pluginSubtreeNames,
+      hasChildren, scopeHasSubPlugins, scopeHasNestedGrandchildren, pluginMetrics,
+    };
+  }
+
+  function heatThresholds(maxRatio) {
+    const scale = Math.max(maxRatio, 0.01);
+    return { low: scale * 0.33, high: scale * 0.66, max: maxRatio };
+  }
+
+  function heatPalette(ratio, mode, th) {
+    const dark = state.theme === "dark";
+    const bgDefault = dark ? "#171A21" : "#FFFFFF";
+    const bdDefault = dark ? "#374151" : "#CBD5E1";
+    if (ratio <= 0.0001) return { bg: bgDefault, border: bdDefault };
+
+    if (mode === "fire") {
+      if (ratio < th.low) return { bg: dark ? "#122422" : "#F0FDF4", border: dark ? "#166534" : "#86EFAC" };
+      if (ratio < th.high) return { bg: dark ? "#0F3128" : "#DCFCE7", border: dark ? "#15803D" : "#4ADE80" };
+      return { bg: dark ? "#114031" : "#BBF7D0", border: dark ? "#22C55E" : "#15803D" };
+    }
+
+    if (mode === "bp") {
+      if (ratio < th.low) return { bg: dark ? "#262111" : "#FFFBEB", border: dark ? "#92400E" : "#FCD34D" };
+      if (ratio < th.high) return { bg: dark ? "#31230F" : "#FEF3C7", border: dark ? "#D97706" : "#F59E0B" };
+      return { bg: dark ? "#3A260B" : "#FDE68A", border: dark ? "#F59E0B" : "#B45309" };
+    }
+
+    // Stall & Halt: neutral at 0, amber for low/mid, crimson for high
+    if (ratio < th.low) return { bg: dark ? "#262111" : "#FFFBEB", border: dark ? "#92400E" : "#FCD34D" };
+    if (ratio < th.high) return { bg: dark ? "#31230F" : "#FEF3C7", border: dark ? "#D97706" : "#F59E0B" };
+    return { bg: dark ? "#311418" : "#FEF2F2", border: dark ? "#EF4444" : "#DC2626" };
+  }
+
+  function activeMetricLabel(ratio) {
+    const p = fmtPct(ratio * 100);
+    if (state.colorBy === "fire") return `Fire ${p}`;
+    if (state.colorBy === "halt") return `Halt ${p}`;
+    if (state.colorBy === "bp") return `BP ${p}`;
+    return `Stall ${p}`;
+  }
+
+  let currentHeatThresholds = heatThresholds(0);
+
+  function metricRatio(m, total) {
+    if (state.colorBy === "fire") return m.fireRef / total;
+    if (state.colorBy === "halt") return m.halt / total;
+    if (state.colorBy === "bp") return m.backpressure / total;
+    return m.maxStall / total;
+  }
+
+  /** Strict DFS cycle back-edge detection (never misclassifies same-layer DAG edges). */
+  function detectCycleBackEdges(nodeIds, edgesList, preferredRoots) {
+    const adj = new Map();
+    const inDeg = new Map();
+    for (const id of nodeIds) {
+      adj.set(id, []);
+      inDeg.set(id, 0);
+    }
+    for (const e of edgesList) {
+      if (!adj.has(e.src) || !adj.has(e.dst)) continue;
+      adj.get(e.src).push(e);
+      inDeg.set(e.dst, (inDeg.get(e.dst) || 0) + 1);
+    }
+
+    const color = new Map(); // 0=unvisited, 1=onStack, 2=done
+    const backKeys = new Set();
+
+    function dfs(u) {
+      color.set(u, 1);
+      for (const e of adj.get(u) || []) {
+        const c = color.get(e.dst) || 0;
+        if (c === 1) {
+          backKeys.add(e.key);
+        } else if (c === 0) {
+          dfs(e.dst);
+        }
+      }
+      color.set(u, 2);
+    }
+
+    // Start from entry nodes first, then ascending in-degree, to keep forward flow canonical
+    const ordered = [
+      ...preferredRoots.filter((id) => adj.has(id)),
+      ...[...nodeIds].sort((a, b) => (inDeg.get(a) || 0) - (inDeg.get(b) || 0)),
+    ];
+    for (const id of ordered) {
+      if ((color.get(id) || 0) === 0) dfs(id);
+    }
+    return backKeys;
+  }
+
+  function renderTopHeader() {
+    const { sCore } = coreCtx();
+    const waveName = SUMMARY.wave_file.split("/").slice(-2).join("/");
+    document.getElementById("metaLine").textContent =
+      `${SUMMARY.top} · ${SUMMARY.window_mode} [${sCore.window_start_cycle}, ${sCore.window_end_cycle}) · ${fmtInt(sCore.total_cycles)} cyc · ${waveName}`;
+  }
+
+  function renderMetricStrip() {
+    const { sCore } = coreCtx();
+    const kpiHtml = [
+      ["Warp IPC", sCore.warp_ipc.toFixed(4)],
+      ["Thread IPC", sCore.thread_ipc.toFixed(4)],
+      ["SIMT", `${(sCore.simt_efficiency * 100).toFixed(1)}%`],
+      ["Warp Insts", fmtInt(sCore.warp_insts)],
+      ["Thread Insts", fmtInt(sCore.thread_insts)],
+      ["Cycles", fmtInt(sCore.total_cycles)],
+    ].map(([k, v]) => `<div class="kpi"><span class="kpi-label">${k}</span><span class="kpi-val mono">${v}</span></div>`).join("");
+    document.getElementById("kpiRow").innerHTML = kpiHtml;
+
+    const coreBar = document.getElementById("coreBar");
+    if (SUMMARY.cores.length <= 1) {
+      coreBar.innerHTML = "";
+      return;
+    }
+    const totWarpIpc = SUMMARY.cores.reduce((a, c) => a + c.warp_ipc, 0);
+    const pills = SUMMARY.cores.map((c, i) => {
+      const maxStl = c.plugin_stats.reduce((m, p) => Math.max(m, p.max_node_stall), 0);
+      const stlPct = pct(maxStl, c.total_cycles).toFixed(1);
+      return `<button class="core-pill mono ${i === state.coreIdx ? "active" : ""}" data-core="${i}" type="button">` +
+        `Core ${c.core_id} · IPC ${c.warp_ipc.toFixed(2)} · Stl ${stlPct}%</button>`;
+    }).join("");
+    coreBar.innerHTML = `<span class="kpi-label">Total IPC <strong class="mono">${totWarpIpc.toFixed(2)}</strong></span>${pills}`;
+    coreBar.querySelectorAll(".core-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.coreIdx = Number(btn.dataset.core);
+        state.scopePlugin = null;
+        state.view = "macro";
+        state.selected = null;
+        refreshAll();
+      });
+    });
+  }
+
+  function buildMacroElements(ctx) {
+    const { tCore, sCore, nodeStatMap, pluginInfoMap, childrenOf, pluginMetrics, pluginSubtreeNames } = ctx;
+    const total = sCore.total_cycles || 1;
+    const nodes = [];
+    const edges = [];
+    const nodeToMacro = new Map();
+    const internalLeafIds = new Set();
+
+    const rawPluginNodes = [];
+
+    function makePluginNode(pl, parentGroupId, includeChildren, labelSuffix, isBoundary = false) {
+      const m = pluginMetrics(pl.name, includeChildren);
+      const ratio = isBoundary ? 0 : metricRatio(m, total);
+      const id = `plugin:${pl.name}`;
+      const entry = {
+        id,
+        parentGroupId,
+        pl,
+        includeChildren,
+        labelSuffix,
+        isBoundary,
+        ratio,
+      };
+      rawPluginNodes.push(entry);
+      if (!isBoundary) internalLeafIds.add(id);
+      return id;
+    }
+
+    function flushPluginNodes() {
+      const maxR = Math.max(0, ...rawPluginNodes.filter((x) => !x.isBoundary).map((x) => x.ratio));
+      const th = heatThresholds(maxR);
+      currentHeatThresholds = th;
+      for (const x of rawPluginNodes) {
+        const pal = x.isBoundary
+          ? { bg: cssVar("--surface-alt"), border: cssVar("--border-strong") }
+          : heatPalette(x.ratio, state.colorBy, th);
+        const sub = x.isBoundary ? "[external]" : activeMetricLabel(x.ratio);
+        const data = {
+          id: x.id,
+          kind: "plugin",
+          pluginName: x.pl.name,
+          includeChildren: x.includeChildren,
+          isBoundary: x.isBoundary,
+          label: `${x.pl.name}${x.labelSuffix}\n${sub}`,
+          bg: pal.bg,
+          border: pal.border,
+        };
+        if (x.parentGroupId) data.parent = x.parentGroupId;
+        nodes.push({ data, classes: x.isBoundary ? "boundary-node" : "" });
+      }
+    }
+
+    function addPluginRec(pl, parentGroupId) {
+      const kids = childrenOf.get(pl.name) || [];
+      if (state.expandSub && kids.length > 0) {
+        const groupId = `group:${pl.name}`;
+        const gData = { id: groupId, label: pl.name, kind: "group", pluginName: pl.name };
+        if (parentGroupId) gData.parent = parentGroupId;
+        nodes.push({ data: gData, classes: "compound-group" });
+
+        const ownNodes = tCore.nodes.filter((n) => n.owner === pl.name);
+        if (ownNodes.length > 0) {
+          const id = makePluginNode(pl, groupId, false, " (own)");
+          for (const n of ownNodes) nodeToMacro.set(n.id, id);
+        }
+        for (const ch of kids) addPluginRec(ch, groupId);
+      } else {
+        const suffix = kids.length > 0 ? ` [+${kids.length}]` : "";
+        const id = makePluginNode(pl, parentGroupId, true, suffix);
+        for (const sub of pluginSubtreeNames(pl.name)) {
+          for (const n of tCore.nodes) {
+            if (n.owner === sub) nodeToMacro.set(n.id, id);
+          }
+        }
+      }
+    }
+
+    const scopePlugins = childrenOf.get(state.scopePlugin) || [];
+    if (state.scopePlugin !== null) {
+      // Scoped Macro: show scopePlugin's own nodes (if any) + its direct child plugins
+      const scopeInfo = pluginInfoMap.get(state.scopePlugin);
+      const ownNodes = tCore.nodes.filter((n) => n.owner === state.scopePlugin);
+      if (scopeInfo && ownNodes.length > 0) {
+        const id = makePluginNode(scopeInfo, null, false, " (own)");
+        for (const n of ownNodes) nodeToMacro.set(n.id, id);
+      }
+      for (const ch of scopePlugins) addPluginRec(ch, null);
+
+      // Add 1-hop external boundary plugins touching this scope
+      const boundaryPlugins = new Set();
+      for (const lk of tCore.links) {
+        const touchesIn = lk.ups.some((u) => nodeToMacro.has(u)) || lk.downs.some((d) => nodeToMacro.has(d));
+        if (!touchesIn) continue;
+        for (const nid of [...lk.ups, ...lk.downs]) {
+          if (nodeToMacro.has(nid)) continue;
+          const nInfo = ctx.nodeInfoMap.get(nid);
+          if (nInfo && nInfo.owner && pluginInfoMap.has(nInfo.owner)) {
+            boundaryPlugins.add(nInfo.owner);
+          }
+        }
+      }
+      for (const bpName of boundaryPlugins) {
+        const bp = pluginInfoMap.get(bpName);
+        if (!bp) continue;
+        const id = makePluginNode(bp, null, false, "", true);
+        for (const n of tCore.nodes) {
+          if (n.owner === bpName) nodeToMacro.set(n.id, id);
+        }
+      }
+    } else {
+      for (const pl of scopePlugins) addPluginRec(pl, null);
+    }
+    flushPluginNodes();
+
+    // Aggregate cross-macro edges
+    const edgeAgg = new Map();
+    for (const lk of tCore.links) {
+      for (const u of lk.ups) {
+        const mu = nodeToMacro.get(u);
+        const uFire = (nodeStatMap.get(u) || {}).fire || 0;
+        for (const v of lk.downs) {
+          const mv = nodeToMacro.get(v);
+          if (!mu || !mv || mu === mv) continue;
+          if (state.scopePlugin !== null && !internalLeafIds.has(mu) && !internalLeafIds.has(mv)) continue;
+          const key = `${mu}->${mv}`;
+          if (!edgeAgg.has(key)) {
+            edgeAgg.set(key, { key, src: mu, dst: mv, fire: 0, count: 0, types: new Set() });
+          }
+          const e = edgeAgg.get(key);
+          e.fire = Math.max(e.fire, uFire);
+          e.count += 1;
+          e.types.add(lk.link_type);
+        }
+      }
+    }
+
+    const leafIds = nodes.filter((n) => n.data.kind === "plugin").map((n) => n.data.id);
+    const preferredRoots = [];
+    for (const pl of scopePlugins) {
+      if (pl.head_nodes.length === 0) preferredRoots.push(`plugin:${pl.name}`);
+    }
+    if (state.scopePlugin !== null) {
+      preferredRoots.unshift(`plugin:${state.scopePlugin}`);
+    }
+    const backEdges = detectCycleBackEdges(leafIds, Array.from(edgeAgg.values()), preferredRoots);
+
+    const maxEdgeFire = Math.max(1, ...Array.from(edgeAgg.values()).map((e) => e.fire));
+    for (const e of edgeAgg.values()) {
+      const isFeedback = backEdges.has(e.key);
+      if (isFeedback && !state.showFeedback) continue;
+      const width = isFeedback ? 1.2 : 1.3 + 2.4 * (e.fire / maxEdgeFire);
+      edges.push({
+        data: {
+          id: `me:${e.key}`,
+          source: e.src,
+          target: e.dst,
+          kind: "macro-edge",
+          label: e.fire > 0 ? fmtInt(e.fire) : "",
+          fire: e.fire,
+          linkCount: e.count,
+          types: Array.from(e.types),
+          isFeedback,
+          width,
+        },
+        classes: isFeedback ? "feedback-edge" : (e.fire === 0 ? "idle-edge" : "active-edge"),
+      });
+    }
+
+    return [...nodes, ...edges];
+  }
+
+  function buildMicroElements(ctx) {
+    const { tCore, sCore, nodeInfoMap, nodeStatMap, ctrlStatMap, pluginSubtreeNames } = ctx;
+    const total = sCore.total_cycles || 1;
+    const inScope = new Set();
+    const boundary = new Set();
+
+    if (state.scopePlugin) {
+      const plNames = pluginSubtreeNames(state.scopePlugin);
+      for (const n of tCore.nodes) {
+        if (plNames.has(n.owner)) inScope.add(n.id);
+      }
+      for (const lk of tCore.links) {
+        const hasIn = lk.ups.some((u) => inScope.has(u)) || lk.downs.some((d) => inScope.has(d));
+        if (!hasIn) continue;
+        for (const u of lk.ups) if (!inScope.has(u)) boundary.add(u);
+        for (const d of lk.downs) if (!inScope.has(d)) boundary.add(d);
+      }
+    } else {
+      for (const n of tCore.nodes) inScope.add(n.id);
+    }
+
+    const visibleNodes = new Set([...inScope, ...boundary]);
+    const elements = [];
+
+    // Aggregate per-node CtrlLink halt/backpressure for Halt/Backpressure coloring in Micro view
+    const nodeCtrlHalt = new Map();
+    const nodeCtrlBp = new Map();
+    for (const c of sCore.ctrl_link_stats) {
+      nodeCtrlHalt.set(c.up_node, (nodeCtrlHalt.get(c.up_node) || 0) + c.halt);
+      nodeCtrlBp.set(c.up_node, (nodeCtrlBp.get(c.up_node) || 0) + c.backpressure);
+    }
+
+    const nodeRatios = new Map();
+    let maxNodeRatio = 0;
+    for (const nid of visibleNodes) {
+      const st = nodeStatMap.get(nid) || { fire: 0, stall: 0, bubble: total, cancel: 0 };
+      const ratio = state.colorBy === "fire" ? st.fire / total
+        : state.colorBy === "halt" ? (nodeCtrlHalt.get(nid) || 0) / total
+        : state.colorBy === "bp" ? (nodeCtrlBp.get(nid) || 0) / total
+        : st.stall / total;
+      nodeRatios.set(nid, ratio);
+      if (!boundary.has(nid) && ratio > maxNodeRatio) maxNodeRatio = ratio;
+    }
+    const th = heatThresholds(maxNodeRatio);
+    currentHeatThresholds = th;
+
+    for (const nid of visibleNodes) {
+      const info = nodeInfoMap.get(nid);
+      if (!info) continue;
+      const isBoundary = boundary.has(nid);
+      const ratio = nodeRatios.get(nid) || 0;
+      const pal = isBoundary
+        ? { bg: cssVar("--surface-alt"), border: cssVar("--border-strong") }
+        : heatPalette(ratio, state.colorBy, th);
+      const short = shortNodeName(nid, info.owner);
+      const subtitle = isBoundary
+        ? `[${info.owner || "top"}]`
+        : activeMetricLabel(ratio);
+
+      elements.push({
+        data: {
+          id: `node:${nid}`,
+          nodeId: nid,
+          owner: info.owner,
+          kind: "node",
+          isBoundary,
+          label: `${short}\n${subtitle}`,
+          bg: pal.bg,
+          border: pal.border,
+        },
+        classes: isBoundary ? "boundary-node" : "micro-node",
+      });
+    }
+
+    let edgeIdx = 0;
+    for (const lk of tCore.links) {
+      for (const u of lk.ups) {
+        for (const v of lk.downs) {
+          if (!visibleNodes.has(u) || !visibleNodes.has(v)) continue;
+          const ctrl = lk.link_type === "CtrlLink" ? ctrlStatMap.get(`${u}->${v}`) : null;
+          const multi = ctx.multiByEdge.get(`${u}->${v}`) || null;
+          let cls = "link-direct";
+          let label = "";
+          if (lk.link_type === "CtrlLink") {
+            cls = "link-ctrl";
+            if (ctrl) {
+              if (ctrl.halt > 0) {
+                cls = "link-ctrl-halt";
+                label = `Halt ${fmtPct(pct(ctrl.halt, total))}`;
+              } else if (ctrl.backpressure > 0) {
+                cls = "link-ctrl-bp";
+                label = `BP ${fmtPct(pct(ctrl.backpressure, total))}`;
+              } else if (ctrl.throw > 0) {
+                cls = "link-ctrl-throw";
+                label = `Throw ${fmtPct(pct(ctrl.throw, total))}`;
+              }
+            }
+          } else if (lk.link_type === "StageLink" || lk.link_type === "S2MLink" || lk.link_type === "M2SLink") {
+            cls = "link-stage";
+          } else if (multi) {
+            cls = "link-fork";
+            const port = multi.port;
+            if (port && port.stall > 0) {
+              if (lk.link_type === "ForkLink" || lk.link_type === "DemuxLink") {
+                const hit = (port.causes || []).find((c) => c.node === v);
+                if (hit && hit.cycles > 0) {
+                  cls = pct(hit.cycles, total) >= 2.0 ? "link-ctrl-halt" : "link-ctrl-bp";
+                  label = `Blk ${fmtPct(pct(hit.cycles, total))}`;
+                }
+              } else if (lk.link_type === "JoinLink") {
+                if (port.primary > 0) {
+                  cls = pct(port.primary, total) >= 2.0 ? "link-ctrl-halt" : "link-ctrl-bp";
+                  label = `SyncWait ${fmtPct(pct(port.primary, total))}`;
+                } else if (port.backpressure > 0) {
+                  cls = "link-ctrl-bp";
+                  label = `BP ${fmtPct(pct(port.backpressure, total))}`;
+                }
+              } else if (lk.link_type === "ArbiterLink" || lk.link_type === "MuxLink") {
+                if (port.primary > 0) {
+                  cls = "link-ctrl-halt";
+                  label = `Cont ${fmtPct(pct(port.primary, total))}`;
+                } else if (port.backpressure > 0) {
+                  cls = "link-ctrl-bp";
+                  label = `BP ${fmtPct(pct(port.backpressure, total))}`;
+                }
+              }
+            }
+          }
+          elements.push({
+            data: {
+              id: `e:${edgeIdx++}`,
+              source: `node:${u}`,
+              target: `node:${v}`,
+              kind: "link",
+              linkType: lk.link_type,
+              owner: lk.owner,
+              upNode: u,
+              downNode: v,
+              ctrl,
+              multi,
+              label,
+            },
+            classes: cls,
+          });
+        }
+      }
+    }
+
+    return elements;
+  }
+
+  function cyStyles() {
+    const text = cssVar("--text");
+    const muted = cssVar("--text-muted");
+    const subtle = cssVar("--text-subtle");
+    const border = cssVar("--border-strong");
+    const accent = cssVar("--accent");
+    const bad = cssVar("--bad");
+    const warn = cssVar("--warn");
+    const cancel = cssVar("--cancel");
+    const surface = cssVar("--surface");
+    const surfaceAlt = cssVar("--surface-alt");
+
+    return [
+      {
+        selector: "node",
+        style: {
+          shape: "round-rectangle",
+          "corner-radius": 4,
+          "background-color": "data(bg)",
+          "border-color": "data(border)",
+          "border-width": 1.25,
+          label: "data(label)",
+          "text-wrap": "wrap",
+          "text-valign": "center",
+          "text-halign": "center",
+          "font-family": '"Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace',
+          "font-size": 10,
+          "line-height": 1.35,
+          color: text,
+          width: "label",
+          height: "label",
+          padding: "10px",
+        },
+      },
+      {
+        selector: "node.compound-group",
+        style: {
+          "background-color": surfaceAlt,
+          "background-opacity": 0.65,
+          "border-color": border,
+          "border-width": 1,
+          "border-style": "dashed",
+          "text-valign": "top",
+          "text-halign": "left",
+          "text-margin-x": 8,
+          "text-margin-y": 6,
+          "font-size": 10,
+          "font-weight": 600,
+          color: muted,
+          padding: "18px",
+        },
+      },
+      {
+        selector: "node.boundary-node",
+        style: {
+          "border-style": "dashed",
+          color: muted,
+          "font-size": 9,
+        },
+      },
+      {
+        selector: "edge",
+        style: {
+          "curve-style": "taxi",
+          "taxi-direction": "rightward",
+          "taxi-turn": 16,
+          "target-arrow-shape": "triangle",
+          "arrow-scale": 0.75,
+          width: 1.4,
+          "line-color": border,
+          "target-arrow-color": border,
+          label: "data(label)",
+          "font-family": '"Fira Code", ui-monospace, monospace',
+          "font-size": 9,
+          color: muted,
+          "text-background-color": surface,
+          "text-background-opacity": 0.85,
+          "text-background-padding": 2,
+        },
+      },
+      {
+        selector: "edge.active-edge",
+        style: {
+          width: "data(width)",
+          "line-color": subtle,
+          "target-arrow-color": subtle,
+        },
+      },
+      {
+        selector: "edge.idle-edge",
+        style: {
+          width: 1,
+          opacity: 0.45,
+        },
+      },
+      {
+        selector: "edge.feedback-edge",
+        style: {
+          "curve-style": "unbundled-bezier",
+          "control-point-distances": 48,
+          "line-style": "dashed",
+          width: 1.1,
+          opacity: 0.55,
+          "line-color": subtle,
+          "target-arrow-color": subtle,
+        },
+      },
+      {
+        selector: "edge.link-stage",
+        style: { width: 1.8, "line-color": subtle, "target-arrow-color": subtle },
+      },
+      {
+        selector: "edge.link-direct",
+        style: { "line-style": "dashed", width: 1.2 },
+      },
+      {
+        selector: "edge.link-fork",
+        style: { width: 1.3, "line-color": muted, "target-arrow-color": muted },
+      },
+      {
+        selector: "edge.link-ctrl",
+        style: { width: 2.2, "line-color": accent, "target-arrow-color": accent },
+      },
+      {
+        selector: "edge.link-ctrl-halt",
+        style: { width: 2.6, "line-color": bad, "target-arrow-color": bad, color: bad },
+      },
+      {
+        selector: "edge.link-ctrl-bp",
+        style: { width: 2.4, "line-color": warn, "target-arrow-color": warn, color: warn },
+      },
+      {
+        selector: "edge.link-ctrl-throw",
+        style: { width: 2.0, "line-color": cancel, "target-arrow-color": cancel, color: cancel },
+      },
+      {
+        selector: ":selected",
+        style: {
+          "border-color": accent,
+          "border-width": 2.4,
+          "line-color": accent,
+          "target-arrow-color": accent,
+        },
+      },
+      {
+        selector: ".dimmed",
+        style: { opacity: 0.22 },
+      },
+      {
+        selector: ".matched",
+        style: { "border-color": accent, "border-width": 2.5 },
+      },
+    ];
+  }
+
+  function renderGraph() {
+    const fallback = document.getElementById("canvasFallback");
+    if (typeof window.cytoscape === "undefined") {
+      fallback.innerHTML =
+        "<div><strong>Graph library unavailable offline</strong><br>" +
+        "Cytoscape.js / ELK.js could not be loaded from CDN. " +
+        "All KPIs, Warps, Hot Stalls, Hotspot PCs, and Inspector tables remain fully usable.</div>";
+      fallback.classList.add("visible");
+      return;
+    }
+    fallback.classList.remove("visible");
+
+    if (typeof window.cytoscapeElk !== "undefined" && !renderGraph._elkRegistered) {
+      window.cytoscape.use(window.cytoscapeElk);
+      renderGraph._elkRegistered = true;
+    }
+
+    const ctx = coreCtx();
+    if (state.view === "macro" && !ctx.scopeHasSubPlugins()) {
+      state.view = "micro";
+      syncToolbarButtons();
+    }
+    const elements = state.view === "macro" ? buildMacroElements(ctx) : buildMicroElements(ctx);
+
+    if (cy) {
+      cy.destroy();
+      cy = null;
+    }
+
+    const useElk = Boolean(renderGraph._elkRegistered && typeof window.ELK !== "undefined");
+    const layout = useElk
+      ? {
+          name: "elk",
+          fit: true,
+          padding: 28,
+          animate: false,
+          elk: {
+            algorithm: "layered",
+            "elk.direction": "RIGHT",
+            "elk.edgeRouting": "ORTHOGONAL",
+            "elk.spacing.nodeNode": state.view === "macro" ? 26 : 18,
+            "elk.layered.spacing.nodeNodeBetweenLayers": state.view === "macro" ? 48 : 34,
+            "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+          },
+        }
+      : { name: "breadthfirst", directed: true, padding: 28 };
+
+    cy = window.cytoscape({
+      container: document.getElementById("cy"),
+      elements,
+      style: cyStyles(),
+      layout,
+      minZoom: 0.15,
+      maxZoom: 3.0,
+      wheelSensitivity: 0.2,
+    });
+
+    cy.on("tap", "node", (evt) => {
+      const d = evt.target.data();
+      if (d.kind === "group") {
+        state.selected = { kind: "plugin", pluginName: d.pluginName, includeChildren: true };
+      } else if (d.kind === "plugin") {
+        if (d.isBoundary) {
+          enterPlugin(d.pluginName);
+          return;
+        }
+        state.selected = { kind: "plugin", pluginName: d.pluginName, includeChildren: d.includeChildren };
+      } else if (d.kind === "node") {
+        if (d.isBoundary && d.owner) {
+          enterPlugin(d.owner, "micro", d.nodeId);
+          return;
+        }
+        state.selected = { kind: "node", nodeId: d.nodeId };
+      }
+      renderInspector();
+    });
+
+    cy.on("dbltap", "node", (evt) => {
+      const d = evt.target.data();
+      if (d.kind === "plugin" || d.kind === "group") {
+        enterPlugin(d.pluginName);
+      }
+    });
+
+    cy.on("tap", "edge", (evt) => {
+      const d = evt.target.data();
+      state.selected = { kind: d.kind, data: d };
+      renderInspector();
+    });
+
+    cy.on("tap", (evt) => {
+      if (evt.target === cy) {
+        state.selected = null;
+        cy.elements().removeClass("dimmed matched");
+        renderInspector();
+      }
+    });
+
+    renderBreadcrumb();
+    renderLegend();
+  }
+
+  function renderBreadcrumb() {
+    const bar = document.getElementById("breadcrumb");
+    const pathEl = document.getElementById("crumbPath");
+    const ctx = coreCtx();
+    const { sCore, pluginAncestry } = ctx;
+
+    if (state.scopePlugin === null) {
+      bar.classList.remove("visible");
+      return;
+    }
+
+    bar.classList.add("visible");
+    const chain = pluginAncestry(state.scopePlugin);
+    const parts = [`<a class="crumb-link" data-crumb-scope="">Core ${sCore.core_id}</a>`];
+    chain.forEach((name, idx) => {
+      parts.push("<span>&rsaquo;</span>");
+      if (idx === chain.length - 1) {
+        parts.push(`<strong class="mono">${esc(name)}</strong>`);
+      } else {
+        parts.push(`<a class="crumb-link mono" data-crumb-scope="${esc(name)}">${esc(name)}</a>`);
+      }
+    });
+    pathEl.innerHTML = parts.join("");
+    pathEl.querySelectorAll("[data-crumb-scope]").forEach((a) => {
+      a.addEventListener("click", () => {
+        const target = a.dataset.crumbScope || null;
+        if (target === null) {
+          goCoreRoot();
+        } else {
+          enterPlugin(target, "macro");
+        }
+      });
+    });
+  }
+
+  function renderLegend() {
+    const el = document.getElementById("legend");
+    const th = currentHeatThresholds;
+    const lowPct = fmtPct(th.low * 100);
+    const highPct = fmtPct(th.high * 100);
+    const heatSwatches = state.colorBy === "fire"
+      ? `<span class="legend-item"><span class="swatch" style="background:var(--surface);border:1px solid var(--border-strong)"></span>0%</span>` +
+        `<span class="legend-item"><span class="swatch" style="background:var(--ok-bg);border:1px solid var(--ok-border)"></span>&lt;${lowPct}</span>` +
+        `<span class="legend-item"><span class="swatch" style="background:var(--ok-bg);border:1px solid var(--ok)"></span>&ge;${highPct}</span>`
+      : `<span class="legend-item"><span class="swatch" style="background:var(--surface);border:1px solid var(--border-strong)"></span>0%</span>` +
+        `<span class="legend-item"><span class="swatch" style="background:var(--warn-bg);border:1px solid var(--warn)"></span>&lt;${highPct}</span>` +
+        `<span class="legend-item"><span class="swatch" style="background:var(--bad-bg);border:1px solid var(--bad)"></span>&ge;${highPct}</span>`;
+
+    if (state.view === "macro") {
+      el.innerHTML = heatSwatches +
+        `<span class="legend-item"><span class="line-swatch"></span>Forward</span>` +
+        `<span class="legend-item"><span class="line-swatch dashed"></span>Feedback (Cycle)</span>` +
+        `<span class="legend-item">Double-click plugin to enter</span>`;
+    } else {
+      el.innerHTML = heatSwatches +
+        `<span class="legend-item"><span class="line-swatch"></span>StageLink</span>` +
+        `<span class="legend-item"><span class="line-swatch dashed"></span>DirectLink</span>` +
+        `<span class="legend-item"><span class="line-swatch" style="border-color:var(--bad)"></span>Ctrl Halt</span>` +
+        `<span class="legend-item"><span class="line-swatch" style="border-color:var(--warn)"></span>Ctrl Backpressure</span>` +
+        `<span class="legend-item"><span class="line-swatch" style="border-color:var(--cancel)"></span>Ctrl Throw</span>`;
+    }
+  }
+
+  function stackBarHtml(segments) {
+    const inner = segments
+      .filter((s) => s.pct > 0)
+      .map((s) => `<div class="${s.cls}" style="width:${s.pct}%" title="${esc(s.label)}: ${s.pct.toFixed(1)}%"></div>`)
+      .join("");
+    return `<div class="stack-bar">${inner}</div>`;
+  }
+
+  function multiPortAttributionHtml(entry, ctx, total) {
+    const { link, port } = entry;
+    const { nodeInfoMap } = ctx;
+    if (!port || port.stall === 0) return "";
+    const rows = [];
+    if (link.link_type === "JoinLink") {
+      rows.push(`<div class="kv-row"><span class="kv-k">SyncWait</span><span class="kv-v mono">${fmtInt(port.primary)} (${fmtPct(pct(port.primary, total))})</span></div>`);
+      rows.push(`<div class="kv-row"><span class="kv-k">Backpressure</span><span class="kv-v mono">${fmtInt(port.backpressure)} (${fmtPct(pct(port.backpressure, total))})</span></div>`);
+    } else if (link.link_type === "ArbiterLink" || link.link_type === "MuxLink") {
+      rows.push(`<div class="kv-row"><span class="kv-k">Contention</span><span class="kv-v mono">${fmtInt(port.primary)} (${fmtPct(pct(port.primary, total))})</span></div>`);
+      rows.push(`<div class="kv-row"><span class="kv-k">Backpressure</span><span class="kv-v mono">${fmtInt(port.backpressure)} (${fmtPct(pct(port.backpressure, total))})</span></div>`);
+      if (port.select_blocked > 0) {
+        rows.push(`<div class="kv-row"><span class="kv-k">SelectBlocked</span><span class="kv-v mono">${fmtInt(port.select_blocked)} (${fmtPct(pct(port.select_blocked, total))})</span></div>`);
+      }
+    } else {
+      rows.push(`<div class="kv-row"><span class="kv-k">Branch Blocked</span><span class="kv-v mono">${fmtInt(port.primary)} (${fmtPct(pct(port.primary, total))})</span></div>`);
+    }
+    const causes = (port.causes || []).map((c) => {
+      const cInfo = nodeInfoMap.get(c.node);
+      const cOwner = (cInfo && cInfo.owner) || link.owner || "";
+      return `<div class="link-chip" data-jump-node="${esc(c.node)}" data-jump-owner="${esc(cOwner)}">` +
+        `<span class="link-chip-name mono">${esc(c.cause)} ${esc(shortNodeName(c.node, cOwner))}</span>` +
+        `<span class="badge badge-bad mono">${fmtInt(c.cycles)}c (${fmtPct(pct(c.cycles, port.stall))})</span></div>`;
+    }).join("");
+    return `<div class="insp-section"><div class="insp-sec-title">${esc(link.link_type)} Stall Attribution</div>` +
+      rows.join("") + (causes ? `<div class="link-list" style="margin-top:6px">${causes}</div>` : "") + `</div>`;
+  }
+
+  function renderInspector() {
+    const body = document.getElementById("inspectorBody");
+    const clearBtn = document.getElementById("clearSelBtn");
+    const ctx = coreCtx();
+    const { sCore, tCore, nodeInfoMap, nodeStatMap, pluginInfoMap, pluginStatMap, childrenOf, pluginMetrics } = ctx;
+    const total = sCore.total_cycles || 1;
+
+    if (!state.selected) {
+      clearBtn.style.display = "none";
+      const topStalled = [...sCore.node_stats]
+        .filter((n) => n.stall > 0)
+        .sort((a, b) => b.stall - a.stall)
+        .slice(0, 8);
+      const topCtrls = [...sCore.ctrl_link_stats]
+        .filter((c) => c.halt + c.backpressure > 0)
+        .sort((a, b) => (b.halt + b.backpressure) - (a.halt + a.backpressure))
+        .slice(0, 6);
+
+      body.innerHTML =
+        `<div class="insp-title">Core ${sCore.core_id} Overview</div>` +
+        `<div class="insp-sub">Click any plugin, node, or link on the canvas to inspect.</div>` +
+        `<div class="insp-section"><div class="insp-sec-title">Top Stalled Nodes</div><div class="link-list">` +
+        (topStalled.length
+          ? topStalled.map((n) =>
+              `<div class="link-chip" data-jump-node="${esc(n.id)}" data-jump-owner="${esc(n.owner || "")}">` +
+              `<span class="link-chip-name mono">${esc(shortNodeName(n.id, n.owner))}</span>` +
+              `<span class="badge badge-bad mono">${fmtPct(pct(n.stall, total))}</span></div>`
+            ).join("")
+          : `<div class="insp-sub">No stalled nodes in window.</div>`) +
+        `</div></div>` +
+        `<div class="insp-section"><div class="insp-sec-title">Blocked CtrlLinks</div><div class="link-list">` +
+        (topCtrls.length
+          ? topCtrls.map((c) =>
+              `<div class="link-chip" data-jump-node="${esc(c.up_node)}" data-jump-owner="${esc(c.owner || "")}">` +
+              `<span class="link-chip-name mono">${esc(shortNodeName(c.up_node, c.owner))}</span>` +
+              `<span class="badge badge-warn mono">${fmtInt(c.halt + c.backpressure)}c</span></div>`
+            ).join("")
+          : `<div class="insp-sub">No blocked CtrlLinks in window.</div>`) +
+        `</div></div>`;
+      bindInspectorJumps(body);
+      return;
+    }
+
+    clearBtn.style.display = "inline-flex";
+
+    if (state.selected.kind === "plugin") {
+      const name = state.selected.pluginName;
+      const pInfo = pluginInfoMap.get(name);
+      const pStat = pluginStatMap.get(name);
+      const kids = childrenOf.get(name) || [];
+      const m = pluginMetrics(name, state.selected.includeChildren);
+
+      const actionBtns = [];
+      if (kids.length > 0) {
+        actionBtns.push(`<button id="enterSubBtn" class="btn btn-primary" type="button">Sub-plugins (${kids.length}) &rarr;</button>`);
+      }
+      actionBtns.push(`<button id="enterMicroBtn" class="btn ${kids.length === 0 ? "btn-primary" : ""}" type="button">Nodes (${m.nodeCount}) &rarr;</button>`);
+
+      body.innerHTML =
+        `<div class="insp-title mono">${esc(name)}</div>` +
+        `<div class="insp-sub">${esc(pInfo ? pInfo.class_name : "Plugin")}${pInfo && pInfo.parent ? ` · parent: ${esc(pInfo.parent)}` : ""}</div>` +
+        `<div class="insp-actions">${actionBtns.join("")}</div>` +
+        `<div class="kv-row"><span class="kv-k">Head Fire</span><span class="kv-v mono">${pStat && pStat.head_fire != null ? fmtInt(pStat.head_fire) : "-"}</span></div>` +
+        `<div class="kv-row"><span class="kv-k">Tail Fire</span><span class="kv-v mono">${pStat && pStat.tail_fire != null ? fmtInt(pStat.tail_fire) : "-"}</span></div>` +
+        `<div class="kv-row"><span class="kv-k">Max Node Stall</span><span class="kv-v mono">${fmtInt(m.maxStall)} (${fmtPct(pct(m.maxStall, total))})</span></div>` +
+        `<div class="kv-row"><span class="kv-k">Ctrl Halt</span><span class="kv-v mono">${fmtInt(m.halt)}</span></div>` +
+        `<div class="kv-row"><span class="kv-k">Ctrl Backpressure</span><span class="kv-v mono">${fmtInt(m.backpressure)}</span></div>` +
+        (m.maxStallNode
+          ? `<div class="insp-section"><div class="insp-sec-title">Worst Stalled Node</div>` +
+            `<div class="link-chip" data-jump-node="${esc(m.maxStallNode)}" data-jump-owner="${esc((nodeInfoMap.get(m.maxStallNode) || {}).owner || name)}">` +
+            `<span class="link-chip-name mono">${esc(shortNodeName(m.maxStallNode, (nodeInfoMap.get(m.maxStallNode) || {}).owner))}</span>` +
+            `<span class="badge badge-bad mono">${fmtPct(pct(m.maxStall, total))}</span></div></div>`
+          : "") +
+        (kids.length
+          ? `<div class="insp-section"><div class="insp-sec-title">Child Plugins (${kids.length})</div><div class="link-list">` +
+            kids.map((ch) =>
+              `<div class="link-chip" data-jump-plugin="${esc(ch.name)}"><span class="link-chip-name mono">${esc(ch.name)}</span><span class="insp-sub" style="margin:0">${esc(ch.class_name)}</span></div>`
+            ).join("") +
+            `</div></div>`
+          : "");
+
+      const subBtn = document.getElementById("enterSubBtn");
+      if (subBtn) subBtn.addEventListener("click", () => enterPlugin(name, "macro"));
+      document.getElementById("enterMicroBtn").addEventListener("click", () => enterPlugin(name, "micro"));
+      bindInspectorJumps(body);
+      return;
+    }
+
+    if (state.selected.kind === "node") {
+      const nid = state.selected.nodeId;
+      const info = nodeInfoMap.get(nid);
+      const st = nodeStatMap.get(nid) || { fire: 0, stall: 0, bubble: total, cancel: 0 };
+      const pFire = pct(st.fire, total);
+      const pStall = pct(st.stall, total);
+      const pCancel = pct(st.cancel, total);
+      const pBubble = pct(st.bubble, total);
+
+      const inLinks = tCore.links.filter((lk) => lk.downs.includes(nid));
+      const outLinks = tCore.links.filter((lk) => lk.ups.includes(nid));
+      const sigs = [];
+      if (info) {
+        if (info.valid) sigs.push(["valid", info.valid]);
+        if (info.ready) sigs.push(["ready", info.ready]);
+        if (info.cancel) sigs.push(["cancel", info.cancel]);
+        for (const [k, v] of Object.entries(info.payloads || {})) sigs.push([k, v]);
+      }
+
+      body.innerHTML =
+        `<div class="insp-title mono">${esc(shortNodeName(nid, info && info.owner))}</div>` +
+        `<div class="insp-sub mono">${esc(nid)} · ${esc((info && info.owner) || "<top>")}</div>` +
+        stackBarHtml([
+          { cls: "seg-fire", pct: pFire, label: "Fire" },
+          { cls: "seg-stall", pct: pStall, label: "Stall" },
+          { cls: "seg-cancel", pct: pCancel, label: "Cancel" },
+          { cls: "seg-bubble", pct: pBubble, label: "Bubble" },
+        ]) +
+        `<div class="kv-row"><span class="kv-k">Fire</span><span class="kv-v mono">${fmtInt(st.fire)} (${fmtPct(pFire)})</span></div>` +
+        `<div class="kv-row"><span class="kv-k">Stall</span><span class="kv-v mono">${fmtInt(st.stall)} (${fmtPct(pStall)})</span></div>` +
+        `<div class="kv-row"><span class="kv-k">Cancel</span><span class="kv-v mono">${fmtInt(st.cancel)} (${fmtPct(pCancel)})</span></div>` +
+        `<div class="kv-row"><span class="kv-k">Bubble</span><span class="kv-v mono">${fmtInt(st.bubble)} (${fmtPct(pBubble)})</span></div>` +
+        (ctx.multiByPort.get(nid) || []).map((entry) => multiPortAttributionHtml(entry, ctx, total)).join("") +
+        `<div class="insp-section"><div class="insp-sec-title">Incoming (${inLinks.length})</div><div class="link-list">` +
+        inLinks.flatMap((lk) => lk.ups.map((u) => {
+          const uInfo = nodeInfoMap.get(u);
+          return `<div class="link-chip" data-jump-node="${esc(u)}" data-jump-owner="${esc((uInfo && uInfo.owner) || "")}">` +
+            `<span class="link-chip-name mono">${esc(shortNodeName(u, uInfo && uInfo.owner))}</span>` +
+            `<span class="insp-sub" style="margin:0">${esc(lk.link_type)}</span></div>`;
+        })).join("") +
+        `</div></div>` +
+        `<div class="insp-section"><div class="insp-sec-title">Outgoing (${outLinks.length})</div><div class="link-list">` +
+        outLinks.flatMap((lk) => lk.downs.map((d) => {
+          const dInfo = nodeInfoMap.get(d);
+          return `<div class="link-chip" data-jump-node="${esc(d)}" data-jump-owner="${esc((dInfo && dInfo.owner) || "")}">` +
+            `<span class="link-chip-name mono">${esc(shortNodeName(d, dInfo && dInfo.owner))}</span>` +
+            `<span class="insp-sub" style="margin:0">${esc(lk.link_type)}</span></div>`;
+        })).join("") +
+        `</div></div>` +
+        `<div class="insp-section"><div class="insp-sec-title">RTL Signals</div>` +
+        sigs.map(([k, v]) => `<div class="sig-item mono"><span class="sig-key">${esc(k)}:</span>${esc(v)}</div>`).join("") +
+        `</div>`;
+
+      bindInspectorJumps(body);
+      return;
+    }
+
+    if (state.selected.kind === "link") {
+      const d = state.selected.data;
+      const ctrl = d.ctrl;
+      let ctrlHtml = "";
+      if (ctrl) {
+        const pf = pct(ctrl.fire, total);
+        const ph = pct(ctrl.halt, total);
+        const pb = pct(ctrl.backpressure, total);
+        const pt = pct(ctrl.throw, total);
+        const pu = pct(ctrl.bubble, total);
+        ctrlHtml =
+          `<div class="insp-section"><div class="insp-sec-title">CtrlLink 5-State Breakdown</div>` +
+          stackBarHtml([
+            { cls: "seg-fire", pct: pf, label: "Fire" },
+            { cls: "seg-stall", pct: ph, label: "Halt" },
+            { cls: "seg-bp", pct: pb, label: "Backpressure" },
+            { cls: "seg-cancel", pct: pt, label: "Throw" },
+            { cls: "seg-bubble", pct: pu, label: "Bubble" },
+          ]) +
+          `<div class="kv-row"><span class="kv-k">Fire</span><span class="kv-v mono">${fmtInt(ctrl.fire)} (${fmtPct(pf)})</span></div>` +
+          `<div class="kv-row"><span class="kv-k">Halt</span><span class="kv-v mono">${fmtInt(ctrl.halt)} (${fmtPct(ph)})</span></div>` +
+          `<div class="kv-row"><span class="kv-k">Backpressure</span><span class="kv-v mono">${fmtInt(ctrl.backpressure)} (${fmtPct(pb)})</span></div>` +
+          `<div class="kv-row"><span class="kv-k">Throw</span><span class="kv-v mono">${fmtInt(ctrl.throw)} (${fmtPct(pt)})</span></div>` +
+          `<div class="kv-row"><span class="kv-k">Bubble</span><span class="kv-v mono">${fmtInt(ctrl.bubble)} (${fmtPct(pu)})</span></div></div>`;
+      }
+      const multiHtml = d.multi ? multiPortAttributionHtml(d.multi, ctx, total) : "";
+      body.innerHTML =
+        `<div class="insp-title">${esc(d.linkType)}</div>` +
+        `<div class="insp-sub">owner: ${esc(d.owner || "<top>")}</div>` +
+        `<div class="kv-row"><span class="kv-k">Up</span><span class="kv-v mono">${esc(shortNodeName(d.upNode, d.owner))}</span></div>` +
+        `<div class="kv-row"><span class="kv-k">Down</span><span class="kv-v mono">${esc(shortNodeName(d.downNode, d.owner))}</span></div>` +
+        ctrlHtml + multiHtml;
+      bindInspectorJumps(body);
+      return;
+    }
+
+    if (state.selected.kind === "macro-edge") {
+      const d = state.selected.data;
+      body.innerHTML =
+        `<div class="insp-title">${d.isFeedback ? "Feedback / Cycle Edge" : "Cross-Plugin Connection"}</div>` +
+        `<div class="insp-sub mono">${esc(d.source.replace("plugin:", ""))} &rarr; ${esc(d.target.replace("plugin:", ""))}</div>` +
+        `<div class="kv-row"><span class="kv-k">Max Fire</span><span class="kv-v mono">${fmtInt(d.fire)}</span></div>` +
+        `<div class="kv-row"><span class="kv-k">Underlying Links</span><span class="kv-v mono">${fmtInt(d.linkCount)}</span></div>` +
+        `<div class="kv-row"><span class="kv-k">Types</span><span class="kv-v mono">${esc((d.types || []).join(", "))}</span></div>`;
+    }
+  }
+
+  function bindInspectorJumps(root) {
+    root.querySelectorAll("[data-jump-node]").forEach((el) => {
+      el.addEventListener("click", () => {
+        focusNode(el.dataset.jumpNode, el.dataset.jumpOwner || null);
+      });
+    });
+    root.querySelectorAll("[data-jump-plugin]").forEach((el) => {
+      el.addEventListener("click", () => enterPlugin(el.dataset.jumpPlugin));
+    });
+  }
+
+  function renderDrawer() {
+    const body = document.getElementById("drawerBody");
+    const { sCore } = coreCtx();
+    const total = sCore.total_cycles || 1;
+
+    if (state.activeTab === "warps") {
+      if (!sCore.warp_accounting.length) {
+        body.innerHTML = `<div class="insp-sub">No warp status signals recorded.</div>`;
+        return;
+      }
+      body.innerHTML =
+        `<table class="tbl"><thead><tr><th>Warp</th><th class="num">Issued</th><th class="num">ReadyWait</th><th class="num">Stalled</th><th class="num">Inactive</th><th style="width:240px">Distribution</th></tr></thead><tbody>` +
+        sCore.warp_accounting.map((w) => {
+          const pi = pct(w.issued, total), pr = pct(w.ready_wait, total), ps = pct(w.stalled, total), pn = pct(w.inactive, total);
+          return `<tr>` +
+            `<td class="mono"><strong>W${w.warp_id}</strong></td>` +
+            `<td class="num mono">${fmtPct(pi)} (${fmtInt(w.issued)})</td>` +
+            `<td class="num mono">${fmtPct(pr)} (${fmtInt(w.ready_wait)})</td>` +
+            `<td class="num mono">${fmtPct(ps)} (${fmtInt(w.stalled)})</td>` +
+            `<td class="num mono">${fmtPct(pn)} (${fmtInt(w.inactive)})</td>` +
+            `<td><div class="stack-bar stack-bar-sm">` +
+              `<div class="seg-fire" style="width:${pi}%"></div>` +
+              `<div class="seg-ready" style="width:${pr}%"></div>` +
+              `<div class="seg-stall" style="width:${ps}%"></div>` +
+              `<div class="seg-bubble" style="width:${pn}%"></div>` +
+            `</div></td></tr>`;
+        }).join("") + `</tbody></table>`;
+      return;
+    }
+
+    if (state.activeTab === "stalls") {
+      const topNodes = [...sCore.node_stats].filter((n) => n.stall > 0).sort((a, b) => b.stall - a.stall).slice(0, 20);
+      const multiRows = [];
+      for (const ml of sCore.multi_link_stats || []) {
+        for (const p of ml.ports) {
+          if (p.stall > 0) multiRows.push({ ml, p });
+        }
+      }
+      multiRows.sort((a, b) => b.p.stall - a.p.stall);
+      const topCtrls = [...sCore.ctrl_link_stats]
+        .filter((c) => c.halt + c.backpressure > 0)
+        .sort((a, b) => (b.halt + b.backpressure) - (a.halt + a.backpressure))
+        .slice(0, 10);
+
+      function fmtMultiReason(ml, p) {
+        const causes = (p.causes || []).slice(0, 2)
+          .map((c) => `${shortNodeName(c.node, ml.owner)}:${c.cycles}`).join(", ");
+        const parts = [];
+        if (ml.link_type === "ForkLink" || ml.link_type === "DemuxLink") {
+          if (causes) parts.push(`blocked_by ${causes}`);
+        } else if (ml.link_type === "JoinLink") {
+          if (p.primary > 0) parts.push(`SyncWait ${p.primary}${causes ? ` (${causes})` : ""}`);
+          if (p.backpressure > 0) parts.push(`BP ${p.backpressure}`);
+        } else {
+          if (p.primary > 0) parts.push(`Cont ${p.primary}${causes ? ` (${causes})` : ""}`);
+          if (p.backpressure > 0) parts.push(`BP ${p.backpressure}`);
+          if (p.select_blocked > 0) parts.push(`SelBlk ${p.select_blocked}`);
+        }
+        return parts.join(", ") || "-";
+      }
+
+      body.innerHTML = `<div class="split-grid">` +
+        `<div><table class="tbl"><thead><tr><th>Node (click to locate)</th><th>Owner</th><th class="num">Stall</th><th class="num">Fire</th></tr></thead><tbody>` +
+        topNodes.map((n) =>
+          `<tr class="clickable" data-jump-node="${esc(n.id)}" data-jump-owner="${esc(n.owner || "")}">` +
+          `<td class="mono">${esc(shortNodeName(n.id, n.owner))}</td>` +
+          `<td class="mono">${esc(n.owner || "<top>")}</td>` +
+          `<td class="num mono">${fmtPct(pct(n.stall, total))} (${fmtInt(n.stall)})</td>` +
+          `<td class="num mono">${fmtInt(n.fire)}</td></tr>`
+        ).join("") + `</tbody></table></div>` +
+        `<div><table class="tbl"><thead><tr><th>Link</th><th>Stalled Port</th><th class="num">Stall</th><th>Attribution</th></tr></thead><tbody>` +
+        multiRows.slice(0, 15).map(({ ml, p }) =>
+          `<tr class="clickable" data-jump-node="${esc(p.node)}" data-jump-owner="${esc(ml.owner || "")}">` +
+          `<td class="mono">${esc(ml.link_type.replace("Link", ""))}</td>` +
+          `<td class="mono">${esc(shortNodeName(p.node, ml.owner))}</td>` +
+          `<td class="num mono">${fmtPct(pct(p.stall, total))} (${fmtInt(p.stall)})</td>` +
+          `<td class="mono">${esc(fmtMultiReason(ml, p))}</td></tr>`
+        ).join("") +
+        topCtrls.map((c) =>
+          `<tr class="clickable" data-jump-node="${esc(c.up_node)}" data-jump-owner="${esc(c.owner || "")}">` +
+          `<td class="mono">Ctrl</td>` +
+          `<td class="mono">${esc(shortNodeName(c.up_node, c.owner))}</td>` +
+          `<td class="num mono">${fmtPct(pct(c.halt + c.backpressure, total))} (${fmtInt(c.halt + c.backpressure)})</td>` +
+          `<td class="mono">Halt ${c.halt}, BP ${c.backpressure}</td></tr>`
+        ).join("") + `</tbody></table></div></div>`;
+      bindInspectorJumps(body);
+      return;
+    }
+
+    if (state.activeTab === "pcs") {
+      body.innerHTML =
+        `<table class="tbl"><thead><tr><th>PC</th><th>Instr</th><th>Execution Unit</th><th class="num">Count</th><th class="num">Share</th><th class="num">Avg Lanes</th></tr></thead><tbody>` +
+        sCore.hotspot_pcs.map((h) =>
+          `<tr class="clickable" data-jump-plugin="${esc(h.unit)}">` +
+          `<td class="mono">${esc(h.pc)}</td>` +
+          `<td class="mono"><strong>${esc(h.instr)}</strong></td>` +
+          `<td class="mono">${esc(h.unit)}</td>` +
+          `<td class="num mono">${fmtInt(h.count)}</td>` +
+          `<td class="num mono">${h.share_pct.toFixed(1)}%</td>` +
+          `<td class="num mono">${h.avg_lanes.toFixed(2)} / ${sCore.thread_num_per_warp}</td></tr>`
+        ).join("") + `</tbody></table>`;
+      bindInspectorJumps(body);
+      return;
+    }
+
+    if (state.activeTab === "mix") {
+      body.innerHTML = `<div class="split-grid">` +
+        `<div><table class="tbl"><thead><tr><th>Execution Unit (click to inspect)</th><th class="num">Count</th><th class="num">Share</th></tr></thead><tbody>` +
+        sCore.unit_mix.map((u) =>
+          `<tr class="clickable" data-jump-plugin="${esc(u.unit)}">` +
+          `<td class="mono">${esc(u.unit)}</td>` +
+          `<td class="num mono">${fmtInt(u.count)}</td>` +
+          `<td class="num mono">${u.share_pct.toFixed(1)}%</td></tr>`
+        ).join("") + `</tbody></table></div>` +
+        `<div><table class="tbl"><thead><tr><th>Instruction</th><th>Unit</th><th class="num">Count</th><th class="num">Share</th></tr></thead><tbody>` +
+        sCore.instr_mix.slice(0, 25).map((m) =>
+          `<tr><td class="mono"><strong>${esc(m.name)}</strong></td>` +
+          `<td class="mono">${esc(m.unit)}</td>` +
+          `<td class="num mono">${fmtInt(m.count)}</td>` +
+          `<td class="num mono">${m.share_pct.toFixed(1)}%</td></tr>`
+        ).join("") + `</tbody></table></div></div>`;
+      bindInspectorJumps(body);
+    }
+  }
+
+  function enterPlugin(pluginName, preferredView = null, focusNodeId = null) {
+    const ctx = coreCtx();
+    state.scopePlugin = pluginName;
+    if (focusNodeId) {
+      state.view = "micro";
+      state.selected = { kind: "node", nodeId: focusNodeId };
+    } else if (preferredView === "macro" && ctx.hasChildren(pluginName)) {
+      state.view = "macro";
+      state.selected = { kind: "plugin", pluginName, includeChildren: true };
+    } else if (preferredView === "micro") {
+      state.view = "micro";
+      state.selected = { kind: "plugin", pluginName, includeChildren: true };
+    } else {
+      // Default: parent plugin -> Macro (sub-plugins); leaf plugin -> Micro (nodes)
+      state.view = ctx.hasChildren(pluginName) ? "macro" : "micro";
+      state.selected = { kind: "plugin", pluginName, includeChildren: true };
+    }
+    syncToolbarButtons();
+    renderGraph();
+    if (focusNodeId && cy) {
+      const el = cy.getElementById(`node:${focusNodeId}`);
+      if (el.length) {
+        cy.elements().unselect();
+        el.select();
+        cy.center(el);
+      }
+    }
+    renderInspector();
+  }
+
+  function focusNode(nodeId, owner) {
+    const ctx = coreCtx();
+    const inCurrentMicro = state.view === "micro" && (
+      state.scopePlugin === null ||
+      (owner && ctx.pluginSubtreeNames(state.scopePlugin).has(owner))
+    );
+    if (!inCurrentMicro) {
+      if (owner) {
+        enterPlugin(owner, "micro", nodeId);
+        return;
+      }
+      state.scopePlugin = null;
+      state.view = "micro";
+      syncToolbarButtons();
+      renderGraph();
+    }
+    state.selected = { kind: "node", nodeId };
+    if (cy) {
+      const el = cy.getElementById(`node:${nodeId}`);
+      if (el.length) {
+        cy.elements().unselect();
+        el.select();
+        cy.animate({ center: { eles: el }, zoom: Math.max(cy.zoom(), 1.1) }, { duration: 180 });
+      }
+    }
+    renderInspector();
+  }
+
+  function goCoreRoot() {
+    state.scopePlugin = null;
+    state.view = "macro";
+    state.selected = null;
+    syncToolbarButtons();
+    renderGraph();
+    renderInspector();
+  }
+
+  function goUpLevel() {
+    if (state.scopePlugin === null) return;
+    const ctx = coreCtx();
+    const pInfo = ctx.pluginInfoMap.get(state.scopePlugin);
+    const parent = pInfo && pInfo.parent && ctx.pluginInfoMap.has(pInfo.parent) ? pInfo.parent : null;
+    if (parent === null) {
+      goCoreRoot();
+    } else {
+      enterPlugin(parent, "macro");
+    }
+  }
+
+  function syncToolbarButtons() {
+    const ctx = coreCtx();
+    const canMacro = ctx.scopeHasSubPlugins();
+    const macroBtn = document.getElementById("viewMacroBtn");
+    macroBtn.disabled = !canMacro;
+    macroBtn.title = canMacro
+      ? "Show sub-plugins in current scope"
+      : "Current plugin has no child plugins";
+    macroBtn.classList.toggle("active", state.view === "macro");
+    document.getElementById("viewMicroBtn").classList.toggle("active", state.view === "micro");
+    document.getElementById("colorStallBtn").classList.toggle("active", state.colorBy === "stall");
+    document.getElementById("colorFireBtn").classList.toggle("active", state.colorBy === "fire");
+    document.getElementById("colorHaltBtn").classList.toggle("active", state.colorBy === "halt");
+    document.getElementById("colorBpBtn").classList.toggle("active", state.colorBy === "bp");
+
+    const showExpand = state.view === "macro" && ctx.scopeHasNestedGrandchildren();
+    const expBtn = document.getElementById("expandSubBtn");
+    expBtn.style.display = showExpand ? "inline-flex" : "none";
+    expBtn.classList.toggle("active", state.expandSub);
+
+    const fbBtn = document.getElementById("fbToggleBtn");
+    fbBtn.style.display = state.view === "macro" ? "inline-flex" : "none";
+    fbBtn.classList.toggle("active", state.showFeedback);
+  }
+
+  function applySearch(query) {
+    if (!cy) return;
+    const q = query.trim().toLowerCase();
+    cy.elements().removeClass("dimmed matched");
+    if (!q) return;
+    const hits = cy.nodes().filter((n) => {
+      const d = n.data();
+      const hay = `${d.label || ""} ${d.nodeId || ""} ${d.pluginName || ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+    if (hits.length > 0) {
+      cy.elements().addClass("dimmed");
+      hits.removeClass("dimmed").addClass("matched");
+      hits.connectedEdges().removeClass("dimmed");
+      cy.fit(hits, 60);
+    }
+  }
+
+  function setupResizers() {
+    const inspResizer = document.getElementById("inspResizer");
+    const inspector = document.getElementById("inspector");
+    inspResizer.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      inspResizer.setPointerCapture(e.pointerId);
+      inspResizer.classList.add("dragging");
+      const startX = e.clientX;
+      const startW = inspector.getBoundingClientRect().width;
+      const onMove = (ev) => {
+        const w = Math.max(220, Math.min(600, startW - (ev.clientX - startX)));
+        inspector.style.width = `${w}px`;
+        if (cy) cy.resize();
+      };
+      const onUp = () => {
+        inspResizer.classList.remove("dragging");
+        inspResizer.removeEventListener("pointermove", onMove);
+        inspResizer.removeEventListener("pointerup", onUp);
+        if (cy) cy.resize();
+      };
+      inspResizer.addEventListener("pointermove", onMove);
+      inspResizer.addEventListener("pointerup", onUp);
+    });
+
+    const drawerResizer = document.getElementById("drawerResizer");
+    const drawer = document.getElementById("drawer");
+    drawerResizer.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      drawerResizer.setPointerCapture(e.pointerId);
+      drawerResizer.classList.add("dragging");
+      const startY = e.clientY;
+      const startH = drawer.getBoundingClientRect().height;
+      const maxH = Math.floor(window.innerHeight * 0.65);
+      const onMove = (ev) => {
+        const h = Math.max(72, Math.min(maxH, startH - (ev.clientY - startY)));
+        if (state.drawerCollapsed) {
+          state.drawerCollapsed = false;
+          drawer.classList.remove("collapsed");
+          document.getElementById("drawerToggleBtn").textContent = "Collapse";
+        }
+        state.drawerHeight = h;
+        drawer.style.height = `${h}px`;
+        if (cy) cy.resize();
+      };
+      const onUp = () => {
+        drawerResizer.classList.remove("dragging");
+        drawerResizer.removeEventListener("pointermove", onMove);
+        drawerResizer.removeEventListener("pointerup", onUp);
+        if (cy) cy.resize();
+      };
+      drawerResizer.addEventListener("pointermove", onMove);
+      drawerResizer.addEventListener("pointerup", onUp);
+    });
+  }
+
+  function refreshAll() {
+    syncToolbarButtons();
+    renderTopHeader();
+    renderMetricStrip();
+    renderGraph();
+    renderInspector();
+    renderDrawer();
+  }
+
+  // Wire controls
+  document.getElementById("viewMacroBtn").addEventListener("click", () => {
+    if (!coreCtx().scopeHasSubPlugins()) return;
+    state.view = "macro";
+    syncToolbarButtons();
+    renderGraph();
+  });
+  document.getElementById("viewMicroBtn").addEventListener("click", () => {
+    state.view = "micro";
+    syncToolbarButtons();
+    renderGraph();
+  });
+  document.getElementById("colorStallBtn").addEventListener("click", () => { state.colorBy = "stall"; syncToolbarButtons(); renderGraph(); });
+  document.getElementById("colorFireBtn").addEventListener("click", () => { state.colorBy = "fire"; syncToolbarButtons(); renderGraph(); });
+  document.getElementById("colorHaltBtn").addEventListener("click", () => { state.colorBy = "halt"; syncToolbarButtons(); renderGraph(); });
+  document.getElementById("colorBpBtn").addEventListener("click", () => { state.colorBy = "bp"; syncToolbarButtons(); renderGraph(); });
+  document.getElementById("expandSubBtn").addEventListener("click", () => { state.expandSub = !state.expandSub; syncToolbarButtons(); renderGraph(); });
+  document.getElementById("fbToggleBtn").addEventListener("click", () => { state.showFeedback = !state.showFeedback; syncToolbarButtons(); renderGraph(); });
+  document.getElementById("fitBtn").addEventListener("click", () => { if (cy) cy.fit(undefined, 28); });
+  document.getElementById("crumbUpBtn").addEventListener("click", goUpLevel);
+  document.getElementById("clearSelBtn").addEventListener("click", () => {
+    state.selected = null;
+    if (cy) cy.elements().unselect().removeClass("dimmed matched");
+    renderInspector();
+  });
+  document.getElementById("searchInput").addEventListener("input", (e) => applySearch(e.target.value));
+
+  document.getElementById("themeBtn").addEventListener("click", () => {
+    state.theme = state.theme === "light" ? "dark" : "light";
+    document.documentElement.dataset.theme = state.theme === "dark" ? "dark" : "";
+    document.getElementById("themeBtn").textContent = state.theme === "dark" ? "Light" : "Dark";
+    renderGraph();
+  });
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.activeTab = btn.dataset.tab;
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      if (state.drawerCollapsed) {
+        state.drawerCollapsed = false;
+        const drawer = document.getElementById("drawer");
+        drawer.classList.remove("collapsed");
+        drawer.style.height = `${state.drawerHeight}px`;
+        document.getElementById("drawerToggleBtn").textContent = "Collapse";
+      }
+      renderDrawer();
+    });
+  });
+
+  document.getElementById("drawerToggleBtn").addEventListener("click", () => {
+    state.drawerCollapsed = !state.drawerCollapsed;
+    const drawer = document.getElementById("drawer");
+    drawer.classList.toggle("collapsed", state.drawerCollapsed);
+    if (!state.drawerCollapsed) drawer.style.height = `${state.drawerHeight}px`;
+    document.getElementById("drawerToggleBtn").textContent = state.drawerCollapsed ? "Expand" : "Collapse";
+    setTimeout(() => { if (cy) { cy.resize(); cy.fit(undefined, 28); } }, 60);
+  });
+
+  setupResizers();
+  refreshAll();
+})();
+</script>
+</body>
+</html>
