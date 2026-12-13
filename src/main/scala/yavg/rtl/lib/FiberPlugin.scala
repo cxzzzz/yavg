@@ -1,18 +1,16 @@
 package yavg.rtl.lib
 
 import spinal.core.fiber.{Fiber, Handle, Lock, RetainerGroup}
-import spinal.core.{Area, BooleanPimped, ClassName, OnCreateStack}
-import spinal.lib.misc.plugin
-import yavg.lib.plugin.{PriorityHostable, PluginHost}
-import yavg.lib.plugin.Plugin
+import spinal.core.{Area, BooleanPimped, ClassName, Component, OnCreateStack}
+import yavg.lib.plugin.{Plugin, PluginHost}
 
 import scala.collection.mutable
-import scala.collection.mutable.ArrayBuffer
 import scala.reflect.ClassTag
 
 class FiberPlugin extends Area with Plugin{
 
   override def setHost(h: PluginHost): Unit = {
+    pluginEnabled = true
     super.setHost(h)
     if(!isNamed){
       this.setName(ClassName(this))
@@ -66,67 +64,63 @@ class FiberPlugin extends Area with Plugin{
 
   var buildCount = 0
 
+  /** When `PluginHierarchy` is enabled on `SpinalConfig`, isolate this plugin's
+    * elaborated hardware into its own child `Component` (nested under its parent
+    * plugin's component if any). Override to `false` for glue/interconnect plugins.
+    */
+  def isolateComponent: Boolean = true
+
+  private def parentComponent: Component = parentPlugin match {
+    case Some(fp: FiberPlugin) => fp.targetComponent
+    case _                     => host.rework { Component.current }
+  }
+
+  private lazy val pluginComponent: Component = parentComponent.rework {
+    new PluginComponent(this.getName(), ClassName(this))
+  }
+
+  def targetComponent: Component =
+    if (isolateComponent && PluginHierarchy.isEnabled) pluginComponent
+    else parentComponent
+
+  private def runInTarget[T](body: => T): T = pluginEnabled generate {
+    hostLock.await()
+    val onCreate = OnCreateStack.getOrElse(null)
+    if (PluginHierarchy.isEnabled) {
+      targetComponent.rework {
+        OnCreateStack.set(onCreate)
+        body
+      }
+    } else {
+      host.rework {
+        OnCreateStack.set(onCreate)
+        body
+      }
+    }
+  }
+
   val t = this
 
   def during = new {
-    def setup[T: ClassTag](body: => T): Handle[T] = spinal.core.fiber.Fiber setup {
-      pluginEnabled generate {
-        hostLock.await()
-        val onCreate = OnCreateStack.getOrElse(null)
-        host.rework {
-          OnCreateStack.set(onCreate)
-          body
-        }
-      }
-    }
-
+    def setup[T: ClassTag](body: => T): Handle[T] =
+      spinal.core.fiber.Fiber setup runInTarget(body)
 
     def build[T: ClassTag](body: => T): Handle[T] = {
       buildCount += 1
-      spinal.core.fiber.Fiber build {
-        pluginEnabled generate {
-          hostLock.await()
-          val onCreate = OnCreateStack.getOrElse(null)
-          val ret = host.rework{
-            OnCreateStack.set(onCreate)
-            body
-          }
-          buildCount -= 1
-          if (buildCount == 0) {
-            lockables.foreach(_().release())
-          }
-          ret
+      spinal.core.fiber.Fiber build runInTarget {
+        val ret = body
+        buildCount -= 1
+        if (buildCount == 0) {
+          lockables.foreach(_().release())
         }
+        ret
       }
     }
 
-    def patch[T: ClassTag](body: => T): Handle[T] = {
-      spinal.core.fiber.Fiber patch {
-        pluginEnabled generate {
-          hostLock.await()
-          val onCreate = OnCreateStack.getOrElse(null)
-          val ret = host.rework{
-            OnCreateStack.set(onCreate)
-            body
-          }
-          ret
-        }
-      }
-    }
+    def patch[T: ClassTag](body: => T): Handle[T] =
+      spinal.core.fiber.Fiber patch runInTarget(body)
 
-    def check[T: ClassTag](body: => T): Handle[T] = {
-      spinal.core.fiber.Fiber check {
-        pluginEnabled generate {
-          hostLock.await()
-          val onCreate = OnCreateStack.getOrElse(null)
-          val ret = host.rework{
-            OnCreateStack.set(onCreate)
-            body
-          }
-          ret
-        }
-      }
-    }
-
+    def check[T: ClassTag](body: => T): Handle[T] =
+      spinal.core.fiber.Fiber check runInTarget(body)
   }
 }

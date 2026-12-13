@@ -32,13 +32,24 @@ class PluginHost extends plugin.PluginHost {
     val oldPlugins = list[T]
     assert(oldPlugins.length == 1, s"Replace with $newService failed, found ${oldPlugins.length} plugins of type ${implicitly[ClassTag[T]].runtimeClass.getName}")
     val oldPlugin = oldPlugins.head
+    val oldParent = oldPlugin match {
+      case p: Plugin => p.parentPlugin
+      case _         => None
+    }
     if(oldPlugin.isInstanceOf[Plugin]){
-      oldPlugin.asInstanceOf[Plugin].resetHost()
+      val op = oldPlugin.asInstanceOf[Plugin]
+      oldParent.foreach(_.subservices -= op)
+      op.resetHost()
     } else {
       removeService[T](oldPlugin)
     }
     if(newService.isInstanceOf[Plugin]){
-      newService.asInstanceOf[Plugin].setHost(this)
+      val np = newService.asInstanceOf[Plugin]
+      oldParent.foreach { parent =>
+        np.parentPlugin = Some(parent)
+        parent.subservices += np
+      }
+      np.setHost(this)
     } else {
       addService(newService)
     }

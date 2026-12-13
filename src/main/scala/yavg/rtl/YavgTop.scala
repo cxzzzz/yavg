@@ -2,6 +2,7 @@ package yavg.rtl
 
 import spinal.core._
 import yavg.rtl.core.YavgCore
+import yavg.rtl.lib.PluginHierarchy._
 import yavg.{YavgCoreParam, YavgTopParam}
 
 class YavgTop(tp: YavgTopParam, coreGen: YavgCoreParam => YavgCore)
@@ -9,5 +10,7 @@ class YavgTop(tp: YavgTopParam, coreGen: YavgCoreParam => YavgCore)
 
 object YavgTopMain extends App {
   val tp = YavgTopParam()
-  SpinalVerilog(new YavgTop(tp, cp => YavgCore.default(cp)))
+  SpinalConfig()
+    .withPluginHierarchy()
+    .generateVerilog(new YavgTop(tp, cp => YavgCore.default(cp)))
 }

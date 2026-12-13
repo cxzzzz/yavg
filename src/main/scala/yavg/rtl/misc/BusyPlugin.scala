@@ -1,6 +1,5 @@
 package yavg.rtl.misc
 
-import spinal.core.fiber.Fiber
 import spinal.core.{Area, Bool, Bundle, out}
 import yavg.rtl.lib.FiberPlugin
 
@@ -10,6 +9,7 @@ trait BusyService {
 
 class BusyPlugin extends FiberPlugin with BusyService{
 
+  override def isolateComponent: Boolean = false
 
   override def getBusy: Bool = logic.io.busy
 
@@ -19,7 +19,7 @@ class BusyPlugin extends FiberPlugin with BusyService{
     }
     val pipelines = host.list[PipelineService]
     val links = pipelines.flatMap(_.getLinks())
-    val nodes = links.flatMap(link => link.ups ++ link.downs)
-    io.busy := nodes.map(_.valid).reduce(_ || _)
+    val nodes = links.flatMap(link => link.ups ++ link.downs).distinct
+    io.busy := nodes.map(n => if (n.component != null) n.component.rework(n.valid) else n.valid).reduce(_ || _)
   }
 }

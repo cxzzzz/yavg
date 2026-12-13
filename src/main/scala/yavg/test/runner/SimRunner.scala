@@ -14,6 +14,7 @@ import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
+import yavg.rtl.lib.PluginHierarchy._
 import yavg.test.cases.{Program, TestCase}
 import yavg.test.profile.{ProfileTap, Topology}
 
@@ -210,11 +211,11 @@ object SimRunner {
       profileOnly: Option[Boolean] = None
   ): SimRunner[T] = {
     val fmt = parseWaveFormat(waveFormat)
-    var cfg = fmt match {
+    var cfg = (fmt match {
       case "fst"  => SpinalSimConfig().withFstWave
       case "vcd"  => SpinalSimConfig().withVcdWave
       case "none" => SpinalSimConfig()
-    }
+    }).withPluginHierarchy()
 
     val useProfileOnly = parseProfileOnly(profileOnly) && fmt != "none"
     workspaceName.foreach(name => cfg = cfg.workspaceName(name))

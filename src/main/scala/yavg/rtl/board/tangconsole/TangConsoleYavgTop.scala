@@ -6,6 +6,7 @@ import spinal.lib.bus.misc.SizeMapping
 import spinal.lib.com.uart.{UartCtrlGenerics, UartCtrlInitConfig, UartCtrlMemoryMappedConfig, UartParityType, UartStopType}
 import spinal.lib._
 import yavg.rtl.core.YavgCore
+import yavg.rtl.lib.PluginHierarchy._
 import yavg.rtl.YavgSoc
 import yavg.{YavgCoreParam, YavgSocketParam, YavgTopParam}
 
@@ -94,6 +95,7 @@ object TangConsoleYavgTopMain extends App {
     defaultClockDomainFrequency = FixedFrequency(tp.defaultFreq),
     defaultConfigForClockDomains = ClockDomainConfig(resetKind = ASYNC, resetActiveLevel = LOW),
     targetDirectory = "build/tang_console_138k/rtl"
-  ).addStandardMemBlackboxing(blackboxByteEnables)
+  ).withPluginHierarchy()
+    .addStandardMemBlackboxing(blackboxByteEnables)
     .generateVerilog(new TangConsoleYavgTop(tp, YavgCore.default))
 }
