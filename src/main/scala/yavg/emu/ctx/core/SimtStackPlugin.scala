@@ -7,7 +7,7 @@ import yavg.YavgCoreParam
 import scala.collection.mutable
 
 class SimtStackPlugin[T](cp:YavgCoreParam) extends StatefulContextPlugin{
-  private val stacks = Array.fill(cp.threadNumPerWarp){
+  private val stacks = Array.fill(cp.warpNum){
     new mutable.Stack[T]()
   }
 
