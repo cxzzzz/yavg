@@ -8,6 +8,49 @@ constexpr int KSIZE = 3;
 constexpr int HALO = KSIZE / 2;
 constexpr int STILE = TILE + 2 * HALO;
 
+template <int Size>
+struct IntArray {
+    int data[Size];
+};
+
+constexpr IntArray<KSIZE * KSIZE> FILTER_W = {{
+    1, -2,  3,
+    0,  5, -1,
+    2,  1, -3
+}};
+
+constexpr IntArray<H * W> make_img() {
+    IntArray<H * W> arr{};
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            arr.data[y * W + x] = ((y * 11 + x * 7 + 3) % 31) - 15;
+        }
+    }
+    return arr;
+}
+
+constexpr IntArray<H * W> make_golden(const IntArray<H * W>& img, const IntArray<KSIZE * KSIZE>& flt) {
+    IntArray<H * W> arr{};
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            int acc = 0;
+            for (int ky = 0; ky < KSIZE; ky++) {
+                for (int kx = 0; kx < KSIZE; kx++) {
+                    int gy = y + ky - HALO;
+                    int gx = x + kx - HALO;
+                    int pixel = (gy >= 0 && gy < H && gx >= 0 && gx < W) ? img.data[gy * W + gx] : 0;
+                    acc += pixel * flt.data[ky * KSIZE + kx];
+                }
+            }
+            arr.data[y * W + x] = acc;
+        }
+    }
+    return arr;
+}
+
+constexpr IntArray<H * W> IMG_IN = make_img();
+constexpr IntArray<H * W> GOLDEN = make_golden(IMG_IN, FILTER_W);
+
 __global__ void conv2d_kernel(const int* img, const int* filter, int* out, int h, int w) {
     __shared__ int s_tile[STILE][STILE];
 
@@ -43,41 +86,18 @@ __global__ void conv2d_kernel(const int* img, const int* filter, int* out, int h
     }
 }
 
-int img_in[H * W];
 int img_out[H * W];
-int filter_w[KSIZE * KSIZE] = {
-    1, -2,  3,
-    0,  5, -1,
-    2,  1, -3
-};
 
 int main() {
     printf(">>>>>>> conv2d_test >>>>>>>\n");
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) {
-            img_in[y * W + x] = ((y * 11 + x * 7 + 3) % 31) - 15;
-            img_out[y * W + x] = 0;
-        }
-    }
 
-    yavg::launch(dim3(TILE, TILE), conv2d_kernel, img_in, filter_w, img_out, H, W);
+    yavg::launch(dim3(TILE, TILE), conv2d_kernel, IMG_IN.data, FILTER_W.data, img_out, H, W);
 
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) {
-            int expected = 0;
-            for (int ky = 0; ky < KSIZE; ky++) {
-                for (int kx = 0; kx < KSIZE; kx++) {
-                    int gy = y + ky - HALO;
-                    int gx = x + kx - HALO;
-                    int pixel = (gy >= 0 && gy < H && gx >= 0 && gx < W) ? img_in[gy * W + gx] : 0;
-                    expected += pixel * filter_w[ky * KSIZE + kx];
-                }
-            }
-            if (img_out[y * W + x] != expected) {
-                printf("conv2d_test FAILED at (%d, %d): %d != %d\n",
-                       y, x, img_out[y * W + x], expected);
-                return 1;
-            }
+    for (int i = 0; i < H * W; i++) {
+        if (img_out[i] != GOLDEN.data[i]) {
+            printf("conv2d_test FAILED at (%d, %d): %d != %d\n",
+                   i / W, i % W, img_out[i], GOLDEN.data[i]);
+            return 1;
         }
     }
 

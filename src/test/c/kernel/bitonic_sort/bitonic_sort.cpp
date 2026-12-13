@@ -3,13 +3,44 @@
 
 constexpr int N = 64;
 
-__global__ void bitonic_sort_kernel(int* data) {
+template <int Size>
+struct IntArray {
+    int data[Size];
+};
+
+constexpr IntArray<N> make_init() {
+    IntArray<N> arr{};
+    unsigned int seed = 0x2468ACE1u;
+    for (int i = 0; i < N; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        arr.data[i] = (int)((seed >> 16) % 201) - 100;
+    }
+    return arr;
+}
+
+constexpr IntArray<N> make_golden(IntArray<N> arr) {
+    for (int i = 1; i < N; i++) {
+        int key = arr.data[i];
+        int j = i - 1;
+        while (j >= 0 && arr.data[j] > key) {
+            arr.data[j + 1] = arr.data[j];
+            j--;
+        }
+        arr.data[j + 1] = key;
+    }
+    return arr;
+}
+
+constexpr IntArray<N> INIT_DATA = make_init();
+constexpr IntArray<N> GOLDEN = make_golden(INIT_DATA);
+
+__global__ void bitonic_sort_kernel(const int* in, int* out) {
     __shared__ int sdata[N];
     int tid = (int)threadIdx.x;
     int bdim = (int)blockDim.x;
 
     for (int i = tid; i < N; i += bdim) {
-        sdata[i] = data[i];
+        sdata[i] = in[i];
     }
     __syncthreads();
 
@@ -34,44 +65,24 @@ __global__ void bitonic_sort_kernel(int* data) {
     }
 
     for (int i = tid; i < N; i += bdim) {
-        data[i] = sdata[i];
+        out[i] = sdata[i];
     }
 }
 
-int sort_data[N];
-int golden[N];
+int sort_out[N];
 
 int main() {
     printf(">>>>>>> bitonic_sort_test >>>>>>>\n");
 
-    unsigned int seed = 0x2468ACE1u;
-    for (int i = 0; i < N; i++) {
-        seed = seed * 1664525u + 1013904223u;
-        int v = (int)((seed >> 16) % 201) - 100;
-        sort_data[i] = v;
-        golden[i] = v;
-    }
-
-    // Simple reference sort
-    for (int i = 1; i < N; i++) {
-        int key = golden[i];
-        int j = i - 1;
-        while (j >= 0 && golden[j] > key) {
-            golden[j + 1] = golden[j];
-            j--;
-        }
-        golden[j + 1] = key;
-    }
-
-    yavg::launch(dim3(THREAD_NUM), bitonic_sort_kernel, sort_data);
+    yavg::launch(dim3(THREAD_NUM), bitonic_sort_kernel, INIT_DATA.data, sort_out);
 
     for (int i = 0; i < N; i++) {
-        if (sort_data[i] != golden[i]) {
-            printf("bitonic_sort_test FAILED at %d: %d != %d\n", i, sort_data[i], golden[i]);
+        if (sort_out[i] != GOLDEN.data[i]) {
+            printf("bitonic_sort_test FAILED at %d: %d != %d\n", i, sort_out[i], GOLDEN.data[i]);
             return 1;
         }
     }
 
-    printf("bitonic_sort_test PASSED (min=%d, max=%d)\n", sort_data[0], sort_data[N - 1]);
+    printf("bitonic_sort_test PASSED (min=%d, max=%d)\n", sort_out[0], sort_out[N - 1]);
     return 0;
 }

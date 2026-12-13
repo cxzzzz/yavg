@@ -2,7 +2,39 @@
 #include "yavg_print.h"
 
 constexpr int N = 128;
-constexpr int BLOCK_ELEMS = 32; // 2 elements per thread across 16 threads
+constexpr int BLOCK_ELEMS = THREAD_NUM * 2; // 2 elements per thread
+
+template <int Size>
+struct IntArray {
+    int data[Size];
+};
+
+struct ScanGolden {
+    int out[N];
+    int total;
+};
+
+constexpr IntArray<N> make_in() {
+    IntArray<N> arr{};
+    for (int i = 0; i < N; i++) {
+        arr.data[i] = ((i * 7 + 5) % 19) - 9;
+    }
+    return arr;
+}
+
+constexpr ScanGolden make_golden(const IntArray<N>& in) {
+    ScanGolden g{};
+    int running = 0;
+    for (int i = 0; i < N; i++) {
+        g.out[i] = running;
+        running += in.data[i];
+    }
+    g.total = running;
+    return g;
+}
+
+constexpr IntArray<N> SCAN_IN = make_in();
+constexpr ScanGolden GOLDEN = make_golden(SCAN_IN);
 
 // Blelloch work-efficient exclusive prefix sum across tiled blocks
 __global__ void scan_blelloch_kernel(const int* in, int* out, int n) {
@@ -55,27 +87,20 @@ __global__ void scan_blelloch_kernel(const int* in, int* out, int n) {
     }
 }
 
-int scan_in[N];
 int scan_out[N];
 
 int main() {
     printf(">>>>>>> scan_test >>>>>>>\n");
-    for (int i = 0; i < N; i++) {
-        scan_in[i] = ((i * 7 + 5) % 19) - 9;
-        scan_out[i] = 0;
-    }
 
-    yavg::launch(dim3(THREAD_NUM), scan_blelloch_kernel, scan_in, scan_out, N);
+    yavg::launch(dim3(THREAD_NUM), scan_blelloch_kernel, SCAN_IN.data, scan_out, N);
 
-    int running = 0;
     for (int i = 0; i < N; i++) {
-        if (scan_out[i] != running) {
-            printf("scan_test FAILED at %d: %d != %d\n", i, scan_out[i], running);
+        if (scan_out[i] != GOLDEN.out[i]) {
+            printf("scan_test FAILED at %d: %d != %d\n", i, scan_out[i], GOLDEN.out[i]);
             return 1;
         }
-        running += scan_in[i];
     }
 
-    printf("scan_test PASSED (total=%d)\n", running);
+    printf("scan_test PASSED (total=%d)\n", GOLDEN.total);
     return 0;
 }

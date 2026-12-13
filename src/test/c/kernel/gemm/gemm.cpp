@@ -4,7 +4,50 @@
 constexpr int N = 16;
 constexpr int TILE = 4;
 
-__global__ void gemm_tiled_kernel(const int* A, const int* B, int* C, int n) {
+template <int Size>
+struct IntArray {
+    int data[Size];
+};
+
+constexpr IntArray<N * N> make_a() {
+    IntArray<N * N> arr{};
+    for (int i = 0; i < N; i++) {
+        for (int j = 0; j < N; j++) {
+            arr.data[i * N + j] = ((i * 3 + j * 5) % 17) - 8;
+        }
+    }
+    return arr;
+}
+
+constexpr IntArray<N * N> make_b() {
+    IntArray<N * N> arr{};
+    for (int i = 0; i < N; i++) {
+        for (int j = 0; j < N; j++) {
+            arr.data[i * N + j] = ((i * 7 - j * 2 + 13) % 19) - 9;
+        }
+    }
+    return arr;
+}
+
+constexpr IntArray<N * N> make_golden(const IntArray<N * N>& a, const IntArray<N * N>& b) {
+    IntArray<N * N> arr{};
+    for (int i = 0; i < N; i++) {
+        for (int j = 0; j < N; j++) {
+            int acc = 0;
+            for (int k = 0; k < N; k++) {
+                acc += a.data[i * N + k] * b.data[k * N + j];
+            }
+            arr.data[i * N + j] = acc;
+        }
+    }
+    return arr;
+}
+
+constexpr IntArray<N * N> A = make_a();
+constexpr IntArray<N * N> B = make_b();
+constexpr IntArray<N * N> GOLDEN = make_golden(A, B);
+
+__global__ void gemm_tiled_kernel(const int* a, const int* b, int* c, int n) {
     __shared__ int As[TILE][TILE];
     __shared__ int Bs[TILE][TILE];
 
@@ -18,8 +61,8 @@ __global__ void gemm_tiled_kernel(const int* A, const int* B, int* C, int n) {
             int acc = 0;
 
             for (int k_base = 0; k_base < n; k_base += TILE) {
-                As[ty][tx] = A[row * n + (k_base + tx)];
-                Bs[ty][tx] = B[(k_base + ty) * n + col];
+                As[ty][tx] = a[row * n + (k_base + tx)];
+                Bs[ty][tx] = b[(k_base + ty) * n + col];
                 __syncthreads();
 
                 for (int k = 0; k < TILE; k++) {
@@ -28,38 +71,23 @@ __global__ void gemm_tiled_kernel(const int* A, const int* B, int* C, int n) {
                 __syncthreads();
             }
 
-            C[row * n + col] = acc;
+            c[row * n + col] = acc;
         }
     }
 }
 
-int A[N * N];
-int B[N * N];
 int C[N * N];
 
 int main() {
     printf(">>>>>>> gemm_test >>>>>>>\n");
-    for (int i = 0; i < N; i++) {
-        for (int j = 0; j < N; j++) {
-            A[i * N + j] = ((i * 3 + j * 5) % 17) - 8;
-            B[i * N + j] = ((i * 7 - j * 2 + 13) % 19) - 9;
-            C[i * N + j] = 0;
-        }
-    }
 
-    yavg::launch(dim3(TILE, TILE), gemm_tiled_kernel, A, B, C, N);
+    yavg::launch(dim3(TILE, TILE), gemm_tiled_kernel, A.data, B.data, C, N);
 
-    for (int i = 0; i < N; i++) {
-        for (int j = 0; j < N; j++) {
-            int expected = 0;
-            for (int k = 0; k < N; k++) {
-                expected += A[i * N + k] * B[k * N + j];
-            }
-            if (C[i * N + j] != expected) {
-                printf("gemm_test FAILED at (%d, %d): %d != %d\n",
-                       i, j, C[i * N + j], expected);
-                return 1;
-            }
+    for (int i = 0; i < N * N; i++) {
+        if (C[i] != GOLDEN.data[i]) {
+            printf("gemm_test FAILED at (%d, %d): %d != %d\n",
+                   i / N, i % N, C[i], GOLDEN.data[i]);
+            return 1;
         }
     }
 

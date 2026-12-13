@@ -13,7 +13,12 @@ constexpr int X_MAX = (1 << SHIFT);        // +1.0
 constexpr int Y_MIN = -(6 << (SHIFT - 2)); // -1.5
 constexpr int Y_MAX = (6 << (SHIFT - 2));  // +1.5
 
-__device__ int mandelbrot_pixel(int cx, int cy, int max_iter) {
+struct MandelbrotGolden {
+    int iters[H * W];
+    int total_iters;
+};
+
+constexpr __device__ int mandelbrot_pixel(int cx, int cy, int max_iter) {
     int x = 0;
     int y = 0;
     int iter = 0;
@@ -32,6 +37,26 @@ __device__ int mandelbrot_pixel(int cx, int cy, int max_iter) {
     return iter;
 }
 
+constexpr MandelbrotGolden make_golden() {
+    MandelbrotGolden g{};
+    int dx = (X_MAX - X_MIN) / W;
+    int dy = (Y_MAX - Y_MIN) / H;
+    int sum = 0;
+    for (int py = 0; py < H; py++) {
+        int cy = Y_MIN + py * dy;
+        for (int px = 0; px < W; px++) {
+            int cx = X_MIN + px * dx;
+            int it = mandelbrot_pixel(cx, cy, MAX_ITER);
+            g.iters[py * W + px] = it;
+            sum += it;
+        }
+    }
+    g.total_iters = sum;
+    return g;
+}
+
+constexpr MandelbrotGolden GOLDEN = make_golden();
+
 __global__ void mandelbrot_kernel(int* out, int w, int h, int max_iter) {
     int dx = (X_MAX - X_MIN) / w;
     int dy = (Y_MAX - Y_MIN) / h;
@@ -49,29 +74,17 @@ int out_iters[H * W];
 
 int main() {
     printf(">>>>>>> mandelbrot_test >>>>>>>\n");
+
+    yavg::launch(dim3(4, WARP_NUM), mandelbrot_kernel, out_iters, W, H, MAX_ITER);
+
     for (int i = 0; i < H * W; i++) {
-        out_iters[i] = -1;
-    }
-
-    yavg::launch(dim3(4, 4), mandelbrot_kernel, out_iters, W, H, MAX_ITER);
-
-    int dx = (X_MAX - X_MIN) / W;
-    int dy = (Y_MAX - Y_MIN) / H;
-    int total_iters = 0;
-    for (int py = 0; py < H; py++) {
-        int cy = Y_MIN + py * dy;
-        for (int px = 0; px < W; px++) {
-            int cx = X_MIN + px * dx;
-            int expected = mandelbrot_pixel(cx, cy, MAX_ITER);
-            total_iters += expected;
-            if (out_iters[py * W + px] != expected) {
-                printf("mandelbrot_test FAILED at (%d, %d): %d != %d\n",
-                       px, py, out_iters[py * W + px], expected);
-                return 1;
-            }
+        if (out_iters[i] != GOLDEN.iters[i]) {
+            printf("mandelbrot_test FAILED at (%d, %d): %d != %d\n",
+                   i % W, i / W, out_iters[i], GOLDEN.iters[i]);
+            return 1;
         }
     }
 
-    printf("mandelbrot_test PASSED (total_iters=%d)\n", total_iters);
+    printf("mandelbrot_test PASSED (total_iters=%d)\n", GOLDEN.total_iters);
     return 0;
 }
