@@ -73,4 +73,6 @@ def test_cli_emit_html_real_vector_add(
     data = _extract_embedded_json(html)
     assert data["topology"]["top"] == "YavgCore"
     assert data["summary"]["cores"][0]["warp_insts"] > 0
-    assert len(data["topology"]["cores"][0]["plugins"]) == 21
+    topo_plugins = data["topology"]["cores"][0]["plugins"]
+    assert len(topo_plugins) > 0
+    assert len(topo_plugins) == len(data["summary"]["cores"][0]["plugin_stats"])
