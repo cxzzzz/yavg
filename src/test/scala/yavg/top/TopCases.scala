@@ -92,4 +92,40 @@ class TopCases extends AnyFlatSpec with Matchers {
     defaultRunner.run(KernelCases.find("cppFeatures").get)
   }
 
+  "gemm kernel" should "sim pass" taggedAs(
+    new Tag("defaultConfig"), new Tag("gemmKernel")
+  ) in {
+    defaultRunner.run(KernelCases.find("gemm").get)
+  }
+
+  "conv2d kernel" should "sim pass" taggedAs(
+    new Tag("defaultConfig"), new Tag("conv2dKernel")
+  ) in {
+    defaultRunner.run(KernelCases.find("conv2d").get)
+  }
+
+  "spmv kernel" should "sim pass" taggedAs(
+    new Tag("defaultConfig"), new Tag("spmvKernel")
+  ) in {
+    defaultRunner.run(KernelCases.find("spmv").get)
+  }
+
+  "mandelbrot kernel" should "sim pass" taggedAs(
+    new Tag("defaultConfig"), new Tag("mandelbrotKernel")
+  ) in {
+    defaultRunner.run(KernelCases.find("mandelbrot").get)
+  }
+
+  "scan kernel" should "sim pass" taggedAs(
+    new Tag("defaultConfig"), new Tag("scanKernel")
+  ) in {
+    defaultRunner.run(KernelCases.find("scan").get)
+  }
+
+  "bitonicSort kernel" should "sim pass" taggedAs(
+    new Tag("defaultConfig"), new Tag("bitonicSortKernel")
+  ) in {
+    defaultRunner.run(KernelCases.find("bitonicSort").get)
+  }
+
 }

@@ -17,7 +17,8 @@ else
   $(error Unsupported TARGET='$(TARGET)' (expected: core or top))
 endif
 
-KERNELS  := transpose vectorAdd sharedMemoryReduction divergentControlFlow cppFeatures
+KERNELS  := transpose vectorAdd sharedMemoryReduction divergentControlFlow cppFeatures \
+            gemm conv2d spmv mandelbrot scan bitonicSort
 PROF_CMD := uv run --frozen --project tools/profiler yavg-prof
 
 .DEFAULT_GOAL := help

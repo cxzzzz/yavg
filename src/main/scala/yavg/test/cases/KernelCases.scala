@@ -28,6 +28,36 @@ object KernelCases {
       name = "cppFeatures",
       description = "C++ global ctors, templates, device methods, RAII, and multi-launch kernel",
       program = Program.fromBinary("src/test/c/kernel/cpp_features/cpp_features.bin")
+    ),
+    TestCase(
+      name = "gemm",
+      description = "Tiled 16x16 int32 GEMM kernel",
+      program = Program.fromBinary("src/test/c/kernel/gemm/gemm.bin")
+    ),
+    TestCase(
+      name = "conv2d",
+      description = "3x3 2D convolution with shared-memory halo tiling kernel",
+      program = Program.fromBinary("src/test/c/kernel/conv2d/conv2d.bin")
+    ),
+    TestCase(
+      name = "spmv",
+      description = "CSR sparse matrix-vector multiplication kernel",
+      program = Program.fromBinary("src/test/c/kernel/spmv/spmv.bin")
+    ),
+    TestCase(
+      name = "mandelbrot",
+      description = "Fixed-point Q11 Mandelbrot escape-time kernel",
+      program = Program.fromBinary("src/test/c/kernel/mandelbrot/mandelbrot.bin")
+    ),
+    TestCase(
+      name = "scan",
+      description = "Blelloch exclusive parallel prefix sum kernel",
+      program = Program.fromBinary("src/test/c/kernel/scan/scan.bin")
+    ),
+    TestCase(
+      name = "bitonicSort",
+      description = "Shared-memory bitonic sorting network kernel",
+      program = Program.fromBinary("src/test/c/kernel/bitonic_sort/bitonic_sort.bin")
     )
   )
 
