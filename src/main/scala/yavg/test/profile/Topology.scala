@@ -15,7 +15,6 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import scala.collection.immutable.ListMap
 import scala.collection.mutable
-import scala.language.reflectiveCalls
 
 case class Topology(
     version: Int,
@@ -27,10 +26,7 @@ case class Topology(
   def toJson: String = Topology.serialize(this)
 
   def writeTo(outFile: File): Unit = {
-    val parent = outFile.getParentFile
-    if (parent != null && !parent.exists()) {
-      parent.mkdirs()
-    }
+    Option(outFile.getParentFile).foreach(_.mkdirs())
     Files.writeString(outFile.toPath, toJson, StandardCharsets.UTF_8)
   }
 }
@@ -126,65 +122,105 @@ object Topology {
 
   // --- Pure extraction from elaborated SpinalHDL components ---
 
-  private case class ResolvedPlugin(
+  private[profile] case class ResolvedPlugin(
       service: PipelineService,
       name: String,
       parent: Option[String],
       depth: Int
   )
 
-  private case class ResolvedLink(
+  private[profile] case class ResolvedLink(
       link: Link,
       owner: Option[String]
   )
 
-  private case class ResolvedNode(
+  private[profile] case class ResolvedNode(
       node: Node,
       id: String,
       owner: Option[String]
+  ) {
+    def payloadOf(tpe: NamedType[_ <: Data]): Option[Data] = {
+      val lookup = NamedTypeKey(tpe.asInstanceOf[NamedType[Data]], node.defaultKey)
+      node.keyToData.get(lookup).filter(hasSignalBits)
+    }
+  }
+
+  private[profile] case class ResolvedCore(
+      core: YavgCore,
+      plugins: Seq[ResolvedPlugin],
+      links: Seq[ResolvedLink],
+      nodes: Seq[ResolvedNode]
   )
+
+  private[profile] def hasSignalBits(d: Data): Boolean =
+    d != null && d.getBitsWidth > 0
+
+  private[profile] def resolveCore(core: YavgCore): ResolvedCore = {
+    val plugins = resolvePlugins(core)
+    val links = resolveLinks(core, plugins)
+    val nodes = resolveNodes(plugins, links)
+    ResolvedCore(core, plugins, links, nodes)
+  }
 
   def defaultRtlPath(d: Data): String =
     if (d.component == null) d.getName() else d.getRtlPath(".")
 
-  def extract[T <: Component](
-      dut: T,
+  def defaultPathOf(d: Data): Option[String] =
+    if (!hasSignalBits(d)) None
+    else Option(defaultRtlPath(d)).filter(_.nonEmpty)
+
+  def extract(
+      dut: Component,
       cores: Seq[YavgCore],
       clockDomain: ClockDomain,
-      pathOf: Data => String = defaultRtlPath
-  ): Topology = Topology(
-    version = SchemaVersion,
-    top = dut.definitionName,
-    clock = pathOf(clockDomain.clock),
-    reset = Option(clockDomain.reset).flatMap(nonEmptyPath(_, pathOf)),
-    cores = cores.zipWithIndex.map { case (core, id) =>
-      extractCore(core, id, pathOf)
-    }
-  )
+      pathOf: Data => Option[String] = defaultPathOf
+  ): Topology = {
+    val clockPath = Option(clockDomain.clock)
+      .flatMap(nonEmptyPath(_, pathOf))
+      .getOrElse(
+        throw new IllegalStateException(
+          s"Clock signal could not be resolved for topology '${dut.definitionName}'"
+        )
+      )
+    Topology(
+      version = SchemaVersion,
+      top = dut.definitionName,
+      clock = clockPath,
+      reset = Option(clockDomain.reset).flatMap(nonEmptyPath(_, pathOf)),
+      cores = cores.zipWithIndex.map { case (core, id) =>
+        extractCore(core, id, pathOf)
+      }
+    )
+  }
 
   private def extractCore(
       core: YavgCore,
       coreId: Int,
-      pathOf: Data => String
+      pathOf: Data => Option[String]
   ): CoreTopology = {
     val cp = core.cp
+    val trackedPayloads: Seq[(String, NamedType[_ <: Data])] = Seq(
+      "pc" -> cp.pc,
+      "warpId" -> cp.warpId,
+      "threadMask" -> cp.threadMask,
+      "instr" -> cp.instr,
+      "uuid" -> cp.uuid
+    )
 
     // Phase 1: resolve graph elements, ownership, and stable IDs
-    val plugins = resolvePlugins(core)
-    val links = resolveLinks(core, plugins)
-    val nodes = resolveNodes(plugins, links)
-    val nodeIdOf = nodes.map(rn => rn.node -> rn.id).toMap
+    val resolved = resolveCore(core)
+    val nodeIdOf = resolved.nodes.map(rn => rn.node -> rn.id).toMap
 
     // Phase 2: project resolved graph and core metadata into output models
     CoreTopology(
       coreId = coreId,
       corePath = core.getRtlPath("."),
       params = toCoreParams(cp),
-      plugins = plugins.map(toPluginInfo(_, nodeIdOf)),
-      nodes = nodes.map(toNodeInfo(cp, _, pathOf)),
-      links = links.map(toLinkInfo(_, nodeIdOf)),
+      plugins = resolved.plugins.map(toPluginInfo(_, nodeIdOf)),
+      nodes = resolved.nodes.map(toNodeInfo(_, trackedPayloads, pathOf)),
+      links = resolved.links.map(toLinkInfo(_, nodeIdOf)),
       warpStatus = extractWarpStatus(core, pathOf),
-      isa = extractIsa(core, plugins)
+      isa = extractIsa(core, resolved.plugins)
     )
   }
 
@@ -326,21 +362,13 @@ object Topology {
   )
 
   private def toNodeInfo(
-      cp: YavgCoreParam,
       rn: ResolvedNode,
-      pathOf: Data => String
+      trackedPayloads: Seq[(String, NamedType[_ <: Data])],
+      pathOf: Data => Option[String]
   ): NodeInfo = {
     val n = rn.node
-    val trackedPayloads: Seq[(String, NamedType[_ <: Data])] = Seq(
-      "pc" -> cp.pc,
-      "warpId" -> cp.warpId,
-      "threadMask" -> cp.threadMask,
-      "instr" -> cp.instr,
-      "uuid" -> cp.uuid
-    )
     val payloads = ListMap.from(trackedPayloads.flatMap { case (k, tpe) =>
-      val lookup = NamedTypeKey(tpe.asInstanceOf[NamedType[Data]], n.defaultKey)
-      n.keyToData.get(lookup).flatMap(nonEmptyPath(_, pathOf)).map(k -> _)
+      rn.payloadOf(tpe).flatMap(nonEmptyPath(_, pathOf)).map(k -> _)
     })
 
     NodeInfo(
@@ -355,7 +383,7 @@ object Topology {
 
   private def extractWarpStatus(
       core: YavgCore,
-      pathOf: Data => String
+      pathOf: Data => Option[String]
   ): Option[WarpStatusInfo] =
     core.host.get[ScheduleService].map { sch =>
       val ws = sch.getWarpStatusIf
@@ -392,16 +420,12 @@ object Topology {
 
   private def nonEmptyPath(
       d: Data,
-      pathOf: Data => String
-  ): Option[String] = {
-    if (d == null || d.getBitsWidth <= 0) None
-    else {
-      val p = pathOf(d)
-      if (p.isEmpty) None else Some(p)
-    }
-  }
+      pathOf: Data => Option[String]
+  ): Option[String] =
+    if (!hasSignalBits(d)) None
+    else pathOf(d).filter(_.nonEmpty)
 
-  private def disambiguate(
+  private[profile] def disambiguate(
       base: String,
       used: mutable.HashSet[String]
   ): String = {

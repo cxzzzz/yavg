@@ -3,7 +3,7 @@ package yavg.test.runner
 import scribe._
 import scribe.message.LoggableMessage
 import scribe.modify.LogModifier
-import spinal.core.{ClockDomain, Component}
+import spinal.core.{ClockDomain, Component, Data}
 import spinal.core.fiber.Fiber
 import spinal.core.sim._
 import spinal.sim.{SimManagerContext, SimThread}
@@ -15,7 +15,7 @@ import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.test.cases.{Program, TestCase}
-import yavg.test.profile.Topology
+import yavg.test.profile.{ProfileTap, Topology}
 
 import java.io.File
 
@@ -35,21 +35,23 @@ object SimLoggerModifier extends LogModifier {
   override def withId(id: String): LogModifier = ???
 }
 
-/**
- * Unified simulation verification runner.
- *
- * Holds a compiled DUT (`compiledHw`), allowing cheap `.copy(target = ..., checkers = ...)`
- * derived runners that reuse the exact same compiled Verilator model without recompiling.
- */
+/** Unified simulation verification runner.
+  *
+  * Holds a compiled DUT (`compiledHw`), allowing cheap
+  * `.copy(target = ..., checkers = ...)` derived runners that reuse the exact
+  * same compiled Verilator model without recompiling.
+  */
 case class SimRunner[T <: Component](
-  compiledHw: SimCompiled[T],
-  emu: CoreEmulator,
-  target: SimTarget[T],
-  checkers: Seq[SimChecker]
+    compiledHw: SimCompiled[T],
+    emu: CoreEmulator,
+    target: SimTarget[T],
+    checkers: Seq[SimChecker]
 ) extends AnyLogging {
 
   val supportedInstrs: Seq[Instruction] =
-    target.coresOf(compiledHw.dut).flatMap(_.host.list[ExecutePlugin].flatMap(_.instrs))
+    target
+      .coresOf(compiledHw.dut)
+      .flatMap(_.host.list[ExecutePlugin].flatMap(_.instrs))
 
   /** Run a single TestCase. */
   def run(tc: TestCase): Unit = {
@@ -75,24 +77,30 @@ case class SimRunner[T <: Component](
   }
 
   private def forkHaltWatcher(
-    cd: ClockDomain,
-    cores: Seq[YavgCore],
-    tailCycles: Int
+      cd: ClockDomain,
+      cores: Seq[YavgCore],
+      tailCycles: Int
   ): SimThread = fork {
     val schs = cores.map(_.host[ScheduleService])
-    cd.waitSamplingWhere(schs.exists(_.getWarpStatusIf.activeWarps.toBooleans.exists(identity)))
-    cd.waitSamplingWhere(!schs.exists(_.getWarpStatusIf.activeWarps.toBooleans.exists(identity)))
+    cd.waitSamplingWhere(
+      schs.exists(_.getWarpStatusIf.activeWarps.toBooleans.exists(identity))
+    )
+    cd.waitSamplingWhere(
+      !schs.exists(_.getWarpStatusIf.activeWarps.toBooleans.exists(identity))
+    )
     cd.waitSampling(tailCycles)
     this.logger.info("sim end")
     simSuccess()
   }
 
   private def formatCoreStatus(cores: Seq[YavgCore]): String =
-    cores.zipWithIndex.map { case (core, idx) =>
-      val ws = core.host[ScheduleService].getWarpStatusIf
-      val pcs = ws.warpPCs.map(p => f"0x${p.toBigInt}%x").mkString(",")
-      s"core$idx(activeWarps=0x${ws.activeWarps.toBigInt.toString(16)}, pcs=[$pcs])"
-    }.mkString("; ")
+    cores.zipWithIndex
+      .map { case (core, idx) =>
+        val ws = core.host[ScheduleService].getWarpStatusIf
+        val pcs = ws.warpPCs.map(p => f"0x${p.toBigInt}%x").mkString(",")
+        s"core$idx(activeWarps=0x${ws.activeWarps.toBigInt.toString(16)}, pcs=[$pcs])"
+      }
+      .mkString("; ")
 
   private def withSimLogging[A](body: => A): A = {
     scribe.Logger.root.withModifier(SimLoggerModifier).replace()
@@ -121,10 +129,16 @@ case class SimRunner[T <: Component](
         handle.reset()
 
         // Phase 2: Attach online checkers
-        val verifiers = checkers.map(_.start(emu, cores, msg => {
-          failed = true
-          simFailure(msg)
-        }))
+        val verifiers = checkers.map(
+          _.start(
+            emu,
+            cores,
+            msg => {
+              failed = true
+              simFailure(msg)
+            }
+          )
+        )
 
         // Phase 3: Load program & attach peripheral responders
         handle.load(tc.program)
@@ -139,9 +153,12 @@ case class SimRunner[T <: Component](
 
         // Phase 6: Unified end-of-simulation verification
         onSimEnd {
-          val timedOut = kernelStartTime != 0 && simTime() - kernelStartTime >= timeoutDuration
+          val timedOut =
+            kernelStartTime != 0 && simTime() - kernelStartTime >= timeoutDuration
           if (timedOut) {
-            simFailure(s"timeout after ${simTime()} (${formatCoreStatus(cores)})")
+            simFailure(
+              s"timeout after ${simTime()} (${formatCoreStatus(cores)})"
+            )
           }
           if (!timedOut && !failed) {
             verifiers.foreach(_())
@@ -155,33 +172,60 @@ case class SimRunner[T <: Component](
 }
 
 object SimRunner {
-  def simConfig: SpinalSimConfig = {
-    val waveMode = sys.props.get("yavg.wave")
-      .orElse(sys.env.get("YAVG_WAVE"))
-      .map(_.trim.toLowerCase)
+  private def readEnv(name: String): Option[String] =
+    sys.env.get(name).map(_.trim.toLowerCase).filter(_.nonEmpty)
 
-    waveMode match {
-      case None | Some("") | Some("none") | Some("off") | Some("false") | Some("0") =>
-        SpinalSimConfig()
-      case Some("fst") =>
-        SpinalSimConfig().withFstWave
-      case Some("vcd") =>
-        SpinalSimConfig().withVcdWave
-      case Some(other) =>
-        throw new IllegalArgumentException(
-          s"Unsupported YAVG_WAVE='$other' (expected: none, fst, vcd)"
-        )
-    }
+  private def parseWaveFormat(waveFormat: Option[String]): String = {
+    val fmt = waveFormat
+      .map(_.trim.toLowerCase)
+      .filter(_.nonEmpty)
+      .orElse(readEnv("YAVG_WAVE"))
+      .getOrElse("none")
+    require(
+      fmt == "none" || fmt == "fst" || fmt == "vcd",
+      s"Unsupported wave format '$fmt' (expected: none, fst, vcd)"
+    )
+    fmt
   }
 
+  private def parseProfileOnly(profileOnly: Option[Boolean]): Boolean =
+    profileOnly.getOrElse {
+      readEnv("YAVG_PROFILE_ONLY") match {
+        case None | Some("0") => false
+        case Some("1")        => true
+        case Some(other)      =>
+          throw new IllegalArgumentException(
+            s"Unsupported YAVG_PROFILE_ONLY='$other' (expected: 0 or 1)"
+          )
+      }
+    }
+
   def apply[T <: Component](
-    hwGen: => T,
-    emu: CoreEmulator,
-    target: SimTarget[T],
-    checkers: Seq[SimChecker] = Seq(TraceChecker),
-    workspaceName: Option[String] = None
+      hwGen: => T,
+      emu: CoreEmulator,
+      target: SimTarget[T],
+      checkers: Seq[SimChecker] = Seq(TraceChecker),
+      workspaceName: Option[String] = None,
+      waveFormat: Option[String] = None,
+      profileOnly: Option[Boolean] = None
   ): SimRunner[T] = {
-    val cfg = workspaceName.fold(simConfig)(simConfig.workspaceName)
+    val fmt = parseWaveFormat(waveFormat)
+    var cfg = fmt match {
+      case "fst"  => SpinalSimConfig().withFstWave
+      case "vcd"  => SpinalSimConfig().withVcdWave
+      case "none" => SpinalSimConfig()
+    }
+
+    val useProfileOnly = parseProfileOnly(profileOnly) && fmt != "none"
+    workspaceName.foreach(name => cfg = cfg.workspaceName(name))
+    if (useProfileOnly) {
+      val vlt = ProfileTap.writeVlt(new File(cfg._workspacePath, "profile.vlt"))
+      cfg = cfg.addSimulatorFlag(
+        "\"" + vlt.getAbsolutePath.replace("\\", "/") + "\""
+      )
+    }
+    var profileTap: Option[ProfileTap] = None
+
     val compiledHw = cfg.compile {
       val hw = hwGen
       Fiber.patch {
@@ -191,13 +235,23 @@ object SimRunner {
         }
         target.patchDut(hw)
       }
+      if (useProfileOnly) {
+        Fiber.check {
+          profileTap = Some(
+            ProfileTap.attach(hw, target.coresOf(hw), target.clockDomainOf(hw))
+          )
+        }
+      }
       hw
     }
+    val pathOf: Data => Option[String] =
+      profileTap.fold[Data => Option[String]](Topology.defaultPathOf)(_.pathOf)
     Topology
       .extract(
         compiledHw.dut,
         target.coresOf(compiledHw.dut),
-        target.clockDomainOf(compiledHw.dut)
+        target.clockDomainOf(compiledHw.dut),
+        pathOf = pathOf
       )
       .writeTo(new File(compiledHw.compiledPath, "topology.json"))
     new SimRunner(compiledHw, emu, target, checkers)
