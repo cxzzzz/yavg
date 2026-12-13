@@ -6,7 +6,7 @@ MEMORY {
     RAM (rwx) : ORIGIN = 0x90000000, LENGTH = 1024K /* RAM 起始地址 */
 }
 
-__thread_num = 16;
+__thread_num = 32;
 __per_thread_local_size = 1K;
 __per_thread_local_size_log2 = 10;
 __per_thread_stack_size = 16K;

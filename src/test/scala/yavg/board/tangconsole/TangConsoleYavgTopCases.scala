@@ -15,7 +15,7 @@ import yavg.{YavgCoreParam, YavgSocketParam, YavgTopParam}
 
 class TangConsoleYavgTopCases extends AnyFlatSpec with Matchers {
   private def tangConsoleParam: YavgTopParam = {
-    val cp = YavgCoreParam(threadNumPerWarp = 4, warpNum = 4)
+    val cp = YavgCoreParam(threadNumPerWarp = 4, warpNum = 8)
     YavgTopParam(
       socketParam = YavgSocketParam(
         coreParam = cp,

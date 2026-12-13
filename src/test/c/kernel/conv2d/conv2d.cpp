@@ -3,10 +3,12 @@
 
 constexpr int H = 16;
 constexpr int W = 16;
-constexpr int TILE = 4;
+constexpr int TILE_X = THREAD_NUM_PER_WARP;
+constexpr int TILE_Y = WARP_NUM;
 constexpr int KSIZE = 3;
 constexpr int HALO = KSIZE / 2;
-constexpr int STILE = TILE + 2 * HALO;
+constexpr int STILE_X = TILE_X + 2 * HALO;
+constexpr int STILE_Y = TILE_Y + 2 * HALO;
 
 template <int Size>
 struct IntArray {
@@ -52,18 +54,18 @@ constexpr IntArray<H * W> IMG_IN = make_img();
 constexpr IntArray<H * W> GOLDEN = make_golden(IMG_IN, FILTER_W);
 
 __global__ void conv2d_kernel(const int* img, const int* filter, int* out, int h, int w) {
-    __shared__ int s_tile[STILE][STILE];
+    __shared__ int s_tile[STILE_Y][STILE_X];
 
     int tx = (int)threadIdx.x;
     int ty = (int)threadIdx.y;
-    int tid = ty * TILE + tx;
+    int tid = ty * TILE_X + tx;
 
-    for (int tile_y = 0; tile_y < h; tile_y += TILE) {
-        for (int tile_x = 0; tile_x < w; tile_x += TILE) {
-            // Cooperatively load (TILE + 2) x (TILE + 2) tile with zero-padded halo
-            for (int idx = tid; idx < STILE * STILE; idx += TILE * TILE) {
-                int sy = idx / STILE;
-                int sx = idx % STILE;
+    for (int tile_y = 0; tile_y < h; tile_y += TILE_Y) {
+        for (int tile_x = 0; tile_x < w; tile_x += TILE_X) {
+            // Cooperatively load (TILE_Y + 2) x (TILE_X + 2) tile with zero-padded halo
+            for (int idx = tid; idx < STILE_Y * STILE_X; idx += TILE_Y * TILE_X) {
+                int sy = idx / STILE_X;
+                int sx = idx % STILE_X;
                 int gy = tile_y + sy - HALO;
                 int gx = tile_x + sx - HALO;
                 if (gy >= 0 && gy < h && gx >= 0 && gx < w) {
@@ -91,7 +93,7 @@ int img_out[H * W];
 int main() {
     printf(">>>>>>> conv2d_test >>>>>>>\n");
 
-    yavg::launch(dim3(TILE, TILE), conv2d_kernel, IMG_IN.data, FILTER_W.data, img_out, H, W);
+    yavg::launch(dim3(TILE_X, TILE_Y), conv2d_kernel, IMG_IN.data, FILTER_W.data, img_out, H, W);
 
     for (int i = 0; i < H * W; i++) {
         if (img_out[i] != GOLDEN.data[i]) {

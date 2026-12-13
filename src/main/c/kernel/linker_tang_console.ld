@@ -6,11 +6,11 @@ MEMORY {
     RAM (rwx) : ORIGIN = 0x90000000, LENGTH = 64K
 }
 
-__thread_num = 16;
+__thread_num = 32;
 __per_thread_local_size = 1K;
 __per_thread_local_size_log2 = 10;
-__per_thread_stack_size = 2K;
-__per_thread_stack_size_log2 = 11;
+__per_thread_stack_size = 1K;
+__per_thread_stack_size_log2 = 10;
 
 ENTRY(_start)
 

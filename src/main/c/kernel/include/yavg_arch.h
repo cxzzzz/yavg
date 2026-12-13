@@ -1,10 +1,16 @@
 #pragma once
 
+#ifndef THREAD_NUM_PER_WARP
 #define THREAD_NUM_PER_WARP 4
-#define WARP_NUM 4
+#endif
+#ifndef WARP_NUM
+#define WARP_NUM 8
+#endif
 #define THREAD_NUM (WARP_NUM * THREAD_NUM_PER_WARP)
 
+#ifndef LOG2_THREAD_NUM_PER_WARP
 #define LOG2_THREAD_NUM_PER_WARP 2
+#endif
 #define CSR_THREADID_IN_WARP 0xCC0
 #define CSR_WARPID 0xCC1
 #define CSR_TMASK 0xCC4

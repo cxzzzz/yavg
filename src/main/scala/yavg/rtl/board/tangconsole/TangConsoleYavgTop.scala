@@ -79,7 +79,7 @@ class TangConsoleYavgTop(val tp: YavgTopParam, coreGen: YavgCoreParam => YavgCor
 }
 
 object TangConsoleYavgTopMain extends App {
-  val cp = YavgCoreParam(threadNumPerWarp = 4, warpNum = 4)
+  val cp = YavgCoreParam(threadNumPerWarp = 4, warpNum = 8)
   val tp = YavgTopParam(
     socketParam = YavgSocketParam(
       coreParam = cp,
