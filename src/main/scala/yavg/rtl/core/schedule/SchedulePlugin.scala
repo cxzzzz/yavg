@@ -5,6 +5,7 @@ import spinal.lib._
 import spinal.lib.misc.pipeline.{Node, Payload}
 import yavg.rtl.lib.plugin.FiberPlugin
 import yavg.YavgCoreParam
+import yavg.rtl.core.issue.InstrBufferService
 import yavg.rtl.lib.MaskedExt._
 import yavg.rtl.lib.pipeline.{PipelineService, TypedNode}
 
@@ -100,8 +101,22 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
     pre.warpStatusIf.stalledWarps := stalledWarps
     pre.warpStatusIf.activeThreads := activeThreads
 
+    val ibufCreditOpt = host.get[InstrBufferService].filter(_.depth > 0).map { ibufSvc =>
+      assert(
+        ibufSvc.popFireMask.getWidth == cp.warpNum,
+        s"InstrBufferService popFireMask width (${ibufSvc.popFireMask.getWidth}) != warpNum (${cp.warpNum})"
+      )
+      val credits = Vec.fill(cp.warpNum) {
+        Reg(UInt(log2Up(ibufSvc.depth + 1) bits)) init ibufSvc.depth
+      }
+      (ibufSvc, credits)
+    }
+    val hasCreditMask = ibufCreditOpt match {
+      case Some((_, credits)) => credits.map(_ > 0).asBits
+      case None               => B(cp.warpNum bits, default -> true)
+    }
 
-    val readyWarps = activeWarps & ~stalledWarps
+    val readyWarps = activeWarps & ~stalledWarps & hasCreditMask
     val maskedReadyWarps = OHMasking.first(readyWarps)
     val selWid = OHToUInt(maskedReadyWarps)
     val selWidValid = readyWarps =/= 0
@@ -114,6 +129,29 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
       stalledWarps(selWid) := True
       warpPCs(selWid) := warpPCs(selWid) + 4
       uuidCtr := (uuidCtr + 1).resized
+    }
+
+    ibufCreditOpt.foreach { case (ibufSvc, ibufCredits) =>
+      val depth = ibufSvc.depth
+      when(baseDcrsIf.fire) {
+        for (w <- 0 until cp.warpNum) {
+          assert(
+            ibufCredits(w) === depth,
+            s"InstrBuffer credit leak before kernel launch on warp $w"
+          )
+        }
+      }
+      for (w <- 0 until cp.warpNum) {
+        val dec = selStream.fire && (selWid === w)
+        val inc = ibufSvc.popFire(w)
+        when(dec) {
+          assert(ibufCredits(w) > 0, s"InstrBuffer credit underflow on warp $w")
+        }
+        when(inc) {
+          assert(ibufCredits(w) < depth, s"InstrBuffer credit overflow on warp $w")
+        }
+        ibufCredits(w) := ibufCredits(w) + inc.asUInt - dec.asUInt
+      }
     }
 
     selNode.driveFrom(selStream){ case (node, nodata) =>

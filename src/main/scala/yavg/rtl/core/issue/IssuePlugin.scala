@@ -17,11 +17,13 @@ trait IssueService extends RegfileService with DispatchService
 
 class IssuePlugin(
     cp: YavgCoreParam,
-    scoreboardGen: => FiberPlugin with PipelineService with WarpScoreboardService
+    scoreboardGen: => FiberPlugin with PipelineService with WarpScoreboardService,
+    instrBufDepth: Int = 2
 ) extends FiberPlugin
     with PipelineService
     with IssueService {
 
+  val instrBuffer = new InstrBufferPlugin(cp, instrBufDepth)
   val scoreboards = for (i <- 0 until cp.warpNum) yield {
     scoreboardGen.setName(s"scoreboard_$i")
   }
@@ -35,9 +37,10 @@ class IssuePlugin(
   withPriority(
     (scoreboards.map(
       _.priority
-    ) :+ regfile.priority :+ dispatch.priority).max + 1
+    ) :+ instrBuffer.priority :+ regfile.priority :+ dispatch.priority).max + 1
   )
 
+  addService(instrBuffer)
   addService(scoreboards)
   addService(regfile)
   addService(dispatch)
@@ -81,7 +84,10 @@ class IssuePlugin(
 
   val logic = during build new Area {
     val inNode = Node()
-    inNode >> DemuxL(inNode(cp.warpId)) >> scoreboards.map(_.headNode)
+    inNode >> DemuxL(inNode(cp.warpId)) >> instrBuffer.headNodes
+    instrBuffer.tailNodes.zip(scoreboards).foreach { case (out, sb) =>
+      out >> sb.headNode
+    }
     scoreboards.map(_.tailNode) >> ArbiterL() >> regfile.headNode
     regfile.tailNode >> dispatch.headNode
     val outNodes = dispatch.tailNodes
