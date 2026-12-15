@@ -26,6 +26,10 @@ case class CoalescedLoadStoreMemTag(
 class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     extends ExecutePlugin
     with LoadStoreService {
+  require(
+    rspBufSize >= 2,
+    s"CoalescedLoadStorePlugin rspBufSize must be at least 2, got $rspBufSize"
+  )
   def headNodes = Seq(logic.inNode)
   def tailNodes = Seq[Node]()
 

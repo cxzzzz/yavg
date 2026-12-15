@@ -25,7 +25,7 @@ case class ReorderLink(val depth: Int)(val up: Node, val down: Node)(
   }
 
   override def build(): Unit = {
-    assert(depth > 0, s"ReorderLink ${this.getName()} depth must be positive")
+    assert(depth >= 2, s"ReorderLink ${this.getName()} depth must be at least 2, got $depth")
     assert(
       log2Up(depth) == upSelect.getWidth,
       s"${this.getName()} upSelect width mismatch: ${upSelect.getWidth} != ${log2Up(depth)}"

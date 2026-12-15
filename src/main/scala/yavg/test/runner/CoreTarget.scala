@@ -59,7 +59,7 @@ object CoreTarget extends AnyLogging with SimTarget[YavgCore] {
       val memIf = dut[LoadStoreService].memIf
       val dataByte = memIf(0).req.data.getBitsWidth / 8
       for (i <- memIf.indices) {
-        val dReqQueue = new LinkedBlockingQueue[(Long, BigInt)]()
+        val dReqQueue = new LinkedBlockingQueue[(BigInt, BigInt)]()
         fork {
           memIf(i).req.ready #= true
           while (true) {
@@ -73,7 +73,8 @@ object CoreTarget extends AnyLogging with SimTarget[YavgCore] {
             if (write) {
               mem.write(addr, dataByte, data, strb = strb)
             } else {
-              dReqQueue.put((addr, tag))
+              val rspData = mem.read(addr, dataByte)
+              dReqQueue.put((rspData, tag))
             }
           }
         }
@@ -81,9 +82,8 @@ object CoreTarget extends AnyLogging with SimTarget[YavgCore] {
           memIf(i).rsp.valid #= false
           while (true) {
             if (dReqQueue.size > 0) {
-              val (addr, tag) = dReqQueue.poll()
-              val rspData = mem.read(addr, dataByte)
-              logger.trace(s"send rsp: addr=$addr, tag=$tag, data=0x${rspData.toString(16)}")
+              val (rspData, tag) = dReqQueue.poll()
+              logger.trace(s"send rsp: tag=$tag, data=0x${rspData.toString(16)}")
               memIf(i).rsp.valid #= true
               memIf(i).rsp.data #= rspData
               memIf(i).rsp.tag #= tag

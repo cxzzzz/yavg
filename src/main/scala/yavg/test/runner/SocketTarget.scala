@@ -28,7 +28,7 @@ object SocketTarget extends AnyLogging with SimTarget[YavgSocket] {
 
       val memIf = dut.io.mem
       val dataByte = memIf.req.data.getBitsWidth / 8
-      val reqQueue = new LinkedBlockingQueue[(Long, BigInt)]()
+      val reqQueue = new LinkedBlockingQueue[(BigInt, BigInt)]()
 
       fork {
         memIf.req.ready #= true
@@ -43,7 +43,8 @@ object SocketTarget extends AnyLogging with SimTarget[YavgSocket] {
           if (write) {
             mem.write(addr, dataByte, data, strb = strb)
           } else {
-            reqQueue.put((addr, tag))
+            val rspData = mem.read(addr, dataByte)
+            reqQueue.put((rspData, tag))
           }
         }
       }
@@ -52,9 +53,8 @@ object SocketTarget extends AnyLogging with SimTarget[YavgSocket] {
         memIf.rsp.valid #= false
         while (true) {
           if (reqQueue.size > 0) {
-            val (addr, tag) = reqQueue.poll()
-            val rspData = mem.read(addr, dataByte)
-            logger.trace(s"send rsp: addr=$addr, tag=$tag, data=0x${rspData.toString(16)}")
+            val (rspData, tag) = reqQueue.poll()
+            logger.trace(s"send rsp: tag=$tag, data=0x${rspData.toString(16)}")
             memIf.rsp.valid #= true
             memIf.rsp.data #= rspData
             memIf.rsp.tag #= tag
