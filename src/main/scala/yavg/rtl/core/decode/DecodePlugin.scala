@@ -2,14 +2,7 @@ package yavg.rtl.core.decode
 
 import spinal.core._
 import spinal.lib.logic.Masked
-import spinal.lib.misc.pipeline.{
-  CtrlLink,
-  DirectLink,
-  Link,
-  Node,
-  Payload,
-  StageLink
-}
+import spinal.lib.misc.pipeline.{CtrlLink, Node, Payload}
 import yavg.rtl.lib.plugin.FiberPlugin
 import yavg.YavgCoreParam
 import yavg.isa.MicroOp
@@ -105,13 +98,22 @@ class DecodePlugin(cp: YavgCoreParam)
 
   val pre = during setup new Area {
     addMicroOpDecodingDefault(ScheduleService.earlyResume, False)
+    val decodeRwNode = host[ScheduleService].addResumeWarpNode()
   }
 
   val logic = during build new Area {
 
-    val inNode, decodeNode, outNode = new Node()
+    val inNode, decodeNode, mainNode, outNode = new Node()
+    val decodeRwCtrl = CtrlLink()
 
-    inNode >> decodeNode >-> outNode
+    inNode >> decodeNode >> ForkL(synchronous = false) >> Seq(mainNode, decodeRwCtrl)
+    decodeRwCtrl >> pre.decodeRwNode
+    mainNode >-> outNode
+
+    val decodeRw = new decodeRwCtrl.Area {
+      pre.decodeRwNode.updatePC.setIdle()
+      terminateWhen(!this(ScheduleService.earlyResume))
+    }
 
     val decode = new decodeNode.Area {
       val allOps = (decodingSpecs.values.flatMap(

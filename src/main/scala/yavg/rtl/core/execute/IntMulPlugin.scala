@@ -35,27 +35,20 @@ class IntMulPlugin(cp: YavgCoreParam) extends ExecutePlugin {
     add(Yavg.MULHU()).decode(op -> OPType.MULHU)
 
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
-    val rwNode = host[ScheduleService].addResumeWarpNode()
     setup()
   }
 
   val logic = during build new Area {
-    val inNode, mulNode, sumNode, outNode = new Node()
+    val inNode, mulNode, sumNode = new Node()
     val wbNode = pre.wbNode
-    val rwNode = pre.rwNode
 
-    inNode >-> mulNode >-> sumNode >-> outNode
-    outNode >> ForkL(synchronous = false) >> Seq(wbNode, rwNode)
+    inNode >-> mulNode >-> sumNode >-> wbNode
 
     val aLo = Payload(Vec(SInt(17 bits), cp.threadNumPerWarp))
     val aHi = Payload(Vec(SInt(17 bits), cp.threadNumPerWarp))
     val bExt = Payload(Vec(SInt(33 bits), cp.threadNumPerWarp))
     val pLo = Payload(Vec(SInt(50 bits), cp.threadNumPerWarp))
     val pHi = Payload(Vec(SInt(50 bits), cp.threadNumPerWarp))
-
-    val rw = new rwNode.Area {
-      this(rwNode.updatePC).setIdle()
-    }
 
     // Stage 0 -> 1: sign/zero-extend to 33-bit signed and split operand A (registered into DSP inputs)
     val prepare = new inNode.Area {

@@ -2,7 +2,6 @@ package yavg.rtl.core.schedule
 
 import spinal.core._
 import spinal.lib._
-import spinal.lib.logic.Masked
 import spinal.lib.misc.pipeline.{NodeApi, Payload}
 import yavg.YavgCoreParam
 import yavg.rtl.lib.pipeline.{PayloadArea, TypedNode}
@@ -54,7 +53,4 @@ trait ScheduleService {
 object ScheduleService extends AreaRoot {
   /** Decoded flag indicating an instruction does not alter warp control state and may resume fetch early. */
   val earlyResume = Payload(Bool())
-
-  /** In-flight token set once an instruction has already resumed its warp earlier in the pipeline. */
-  val resumeDone = Payload(Bool())
 }

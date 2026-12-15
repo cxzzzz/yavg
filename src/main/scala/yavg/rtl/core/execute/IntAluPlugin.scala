@@ -55,7 +55,6 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
     add(Yavg.AUIPC()).decode(intOp -> OPType.LUI, addPC -> True)
 
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
-    val rwNode = host[ScheduleService].addResumeWarpNode()
     setup()
   }
 
@@ -63,10 +62,8 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
 
     val inNode, opNode, aluNode = new Node()
     val wbNode = pre.wbNode
-    val rwNode = pre.rwNode
 
-    inNode >> ForkL(synchronous = false)>> Seq(opNode, rwNode)
-    opNode >-> aluNode >-> wbNode
+    inNode >> opNode >-> aluNode >-> wbNode
 
     val RS2Value = Payload(Bits(32 bits))
     val op = new opNode.Area{
@@ -80,10 +77,6 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
           this(RS2Value, i) := Mux(pre.isImm, immExt, this (RS2.value, i))
         }
       }
-    }
-
-    val rw = new rwNode.Area{
-      this(rwNode.updatePC).setIdle()
     }
 
     val alu = new aluNode.Area{

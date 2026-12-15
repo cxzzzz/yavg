@@ -1,13 +1,11 @@
 package yavg.rtl.core.execute
 
 import spinal.core._
-import spinal.lib.{OHMasking, OHToUInt}
 import spinal.lib.misc.pipeline._
 import yavg.YavgCoreParam
 import yavg.isa.Yavg
-import yavg.isa.Yavg.{IMM_I, IMM_SHIFTI, RD, RS1, RS2}
+import yavg.isa.Yavg.{IMM_I, RD, RS1}
 import yavg.rtl.core.issue.regfile.RegfileService
-import yavg.rtl.core.issue.regfile.WriteBackPayload
 import yavg.rtl.core.schedule.ScheduleService
 
 class CsrPlugin(cp:YavgCoreParam) extends ExecutePlugin{
@@ -27,23 +25,19 @@ class CsrPlugin(cp:YavgCoreParam) extends ExecutePlugin{
     add(Yavg.CSRRC()).decode(op -> OPType.CSRRC)
 
     val wbNode = host[RegfileService].addWriteBackNode(RD, 1)
-    val rwNode = host[ScheduleService].addResumeWarpNode()
 
     setup()
   }
 
   val logic = during build new Area{
-    val inNode, opNode, outNode = new Node()
-    inNode >> opNode >-> outNode
-    //TODO: should use FK(synchronous = true)
-    outNode >> ForkL(synchronous = false) >> Seq(pre.wbNode, pre.rwNode)
+    val inNode, opNode = new Node()
+    inNode >> opNode >-> pre.wbNode
 
     val op = new opNode.Area{
       when(this.isFiring){
         assert(RS1.addr === 0x0, "CSR access must use x0 as rs1")
       }
 
-      pre.rwNode.updatePC.setIdle()
       RD.strb.setAll()
 
       switch(this(IMM_I.value)){

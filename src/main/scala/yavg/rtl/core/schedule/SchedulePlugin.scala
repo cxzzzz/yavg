@@ -2,12 +2,11 @@ package yavg.rtl.core.schedule
 
 import spinal.core._
 import spinal.lib._
-import spinal.lib.misc.pipeline.Node
+import spinal.lib.misc.pipeline.{Node, Payload}
 import yavg.rtl.lib.plugin.FiberPlugin
 import yavg.YavgCoreParam
 import yavg.rtl.lib.MaskedExt._
 import yavg.rtl.lib.pipeline.{PipelineService, TypedNode}
-import yavg.rtl.lib.MaskedVec
 
 import scala.collection.mutable
 
@@ -69,11 +68,9 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
     for(resumeWarpNode <- resumeWarpNodeArray){
       when(resumeWarpNode.isFiring) {
         import resumeWarpNode._
-        when(resumeWarpNode.valid){
-          stalledWarps(cp.warpId) := False
-          when(resumeWarpNode.updatePC.valid){
-            warpPCs(cp.warpId) := resumeWarpNode.updatePC.payload
-          }
+        stalledWarps(cp.warpId) := False
+        when(resumeWarpNode.updatePC.valid){
+          warpPCs(cp.warpId) := resumeWarpNode.updatePC.payload
         }
       }
       resumeWarpNode.ready := True
@@ -124,6 +121,40 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
       node(warpId) := selWid
       node(threadMask) := activeThreads(selWid)
       node(uuid) := uuidCtr
+    }
+
+    GenerationFlags.simulation {
+      val simResumeCheck = new Area {
+        val instrId = Payload(UInt(16 bits))
+        val instrIdCtr = Counter(1 << 16, inc = selStream.fire)
+        val stalledId = Reg(Vec(UInt(16 bits), cp.warpNum))
+
+        when(selStream.fire) {
+          stalledId(selWid) := instrIdCtr.value
+        }
+        selNode(instrId) := instrIdCtr.value
+
+        for (resumeWarpNode <- resumeWarpNodeArray) {
+          when(resumeWarpNode.isFiring) {
+            val rwWid = resumeWarpNode(cp.warpId)
+            assert(
+              stalledWarps(rwWid) === True,
+              "resumeWarp fired on non-stalled warp"
+            )
+            assert(
+              resumeWarpNode(instrId) === stalledId(rwWid),
+              "resumeWarp instrId mismatch (duplicate or stale resume)"
+            )
+          }
+        }
+
+        for (Seq(a, b) <- resumeWarpNodeArray.toSeq.combinations(2)) {
+          assert(
+            !(a.isFiring && b.isFiring && a(cp.warpId) === b(cp.warpId)),
+            "multiple resumeWarpNodes fired for same warp in same cycle"
+          )
+        }
+      }.setName("simResumeCheck")
     }
   }
 }

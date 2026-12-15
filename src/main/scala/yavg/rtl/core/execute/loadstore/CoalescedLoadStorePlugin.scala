@@ -1,7 +1,7 @@
 package yavg.rtl.core.execute.loadstore
 
 import spinal.core._
-import spinal.lib.{Flow, OHMasking, OHToUInt, Stream, boolPimped, master}
+import spinal.lib.{Flow, OHMasking, OHToUInt, Stream, master}
 import spinal.lib.misc.pipeline._
 import yavg.YavgCoreParam
 import yavg.isa.Yavg
@@ -41,7 +41,6 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     )
 
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
-    val rwNode = host[ScheduleService].addResumeWarpNode()
 
     val op = Payload(OPType())
     val dataSize = Payload(UInt(log2Up((cp.xlen / 8) + 1) bits))
@@ -85,18 +84,15 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
   val logic = during build new Area {
 
-    val inNode, reqNode, outNode = Node()
-    val coalesceCtrl, reorderInCtrl, reorderOutCtrl, preRwCtrl = CtrlLink()
+    val inNode, reqNode = Node()
+    val coalesceCtrl, reorderInCtrl, reorderOutCtrl = CtrlLink()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(rspBufSize) bits)
 
-    inNode >> ForkL(false) >> Seq(coalesceCtrl, preRwCtrl)
-    preRwCtrl >> pre.rwNode
-
-    coalesceCtrl >> ForkL(true) >> Seq(reqNode, reorderInCtrl)
+    inNode >> coalesceCtrl >> ForkL(true) >> Seq(reqNode, reorderInCtrl)
     reorderInCtrl >> ReorderL(rspBufSize)(
       reorderInAddr,
       reorderOutAddr
-    ) >> reorderOutCtrl >> outNode >-> pre.wbNode
+    ) >> reorderOutCtrl >-> pre.wbNode
 
     val immExt = Payload(SInt(cp.xlen bits))
     val addrOffsetInCache = Payload(UInt(log2Up(cp.dCacheDataWidth / 8) bits))
@@ -136,11 +132,6 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
           assert(this(addrOffsetInCache, i) % pre.dataSize === 0)
         }
       }
-    }
-
-    val preRw = new preRwCtrl.Area {
-      pre.rwNode.updatePC.setIdle()
-      terminateWhen(pre.op === OPType.FENCE)
     }
 
     val coalesce = new coalesceCtrl.Area {
@@ -235,13 +226,13 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
         val nextThreadMask =
           threadMask(update.payload.bufIdx) & (~update.payload.threadMask)
         threadMask(update.payload.bufIdx) := nextThreadMask
+        data.write(
+          update.payload.bufIdx,
+          update.payload.data,
+          mask = update.payload.threadMask
+        )
         when(nextThreadMask === 0) {
           state(update.payload.bufIdx) := State.VALID
-          data.write(
-            update.payload.bufIdx,
-            update.payload.data,
-            mask = update.payload.threadMask
-          )
         }
       }
     }
@@ -268,9 +259,11 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     }
 
     val reorderIn = new reorderInCtrl.Area {
-      haltWhen(isFirstReq && pre.op === OPType.LD && !rspDataBuf.push.ready)
-      terminateWhen(!isFirstReq)
-      rspDataBuf.push.valid := isFirstReq && down.isFiring && pre.op === OPType.LD
+      val isLoadFirst = isFirstReq && pre.op === OPType.LD
+      haltWhen(isLoadFirst && !rspDataBuf.push.ready)
+      terminateWhen(!isLoadFirst)
+      ignoreReadyWhen(!isLoadFirst)
+      rspDataBuf.push.valid := isLoadFirst && down.isFiring
       rspDataBuf.push.payload.threadMask := cp.threadMask
       when(rspDataBuf.push.valid) {
         assert(rspDataBuf.push.fire)
@@ -290,9 +283,9 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
     reorderOutAddr := rspDataBuf.pop.payload.bufIdx
     val reorderOut = new reorderOutCtrl.Area {
-      haltWhen(pre.op === OPType.LD && !rspDataBuf.pop.valid)
-      rspDataBuf.pop.ready := pre.op === OPType.LD && up.isValid && down.isReady
-      when(down.isFiring && pre.op === OPType.LD) {
+      haltWhen(!rspDataBuf.pop.valid)
+      rspDataBuf.pop.ready := up.isValid && down.isReady
+      when(down.isFiring) {
         assert(rspDataBuf.pop.fire)
       }
       RD.strb.setAll()

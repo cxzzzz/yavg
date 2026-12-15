@@ -43,22 +43,15 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
     add(Yavg.REMU()).decode(op -> OPType.REMU)
 
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
-    val rwNode = host[ScheduleService].addResumeWarpNode()
     setup()
   }
 
   val logic = during build new Area {
-    val inNode, outNode = new Node()
+    val inNode = new Node()
     val divCtrl = CtrlLink()
     val wbNode = pre.wbNode
-    val rwNode = pre.rwNode
 
-    inNode >> divCtrl >-> outNode
-    outNode >> ForkL(synchronous = false) >> Seq(wbNode, rwNode)
-
-    val rw = new rwNode.Area {
-      this(rwNode.updatePC).setIdle()
-    }
+    inNode >> divCtrl >-> wbNode
 
     def divStep(
         dividendIn: UInt,

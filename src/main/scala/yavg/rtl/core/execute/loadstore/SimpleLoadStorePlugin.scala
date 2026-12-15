@@ -30,7 +30,7 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam)
 
     assert(cp.dCacheDataWidth == cp.xlen) // TODO: support different data width
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
-    val rwNode, fenceRwNode = host[ScheduleService].addResumeWarpNode()
+    val fenceRwNode = host[ScheduleService].addResumeWarpNode()
 
     val op = Payload(OPType())
     val dataSize = Payload(UInt(log2Up((cp.xlen / 8) + 1) bits))
@@ -76,12 +76,11 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam)
 
     val inNode, reqNode, reorderInNode, reorderOutNode, rspNode, joinNode,
         outNode = Node()
-    val preRwCtrl, preFenceRwCtrl = CtrlLink()
+    val preFenceRwCtrl = CtrlLink()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(cp.warpNum) bits)
     val reqForkNodes = Seq.fill(cp.threadNumPerWarp) { Node() }
 
-    inNode >> ForkL(true) >> Seq(reorderInNode, reqNode, preRwCtrl)
-    preRwCtrl >> pre.rwNode
+    inNode >> ForkL(true) >> Seq(reorderInNode, reqNode)
 
     reqNode >> ForkL(false) >> reqForkNodes
     reorderInNode >> ReorderL(cp.warpNum)(
@@ -106,10 +105,8 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam)
     val immExt = Payload(SInt(cp.xlen bits))
     val addrOffset = Payload(UInt(log2Up(cp.xlen / 8) bits))
     val addr = Payload(UInt(cp.xlen bits))
-    val memTag = new SimpleLoadStoreMemTag(cp.warpNum)
     val in_ = new inNode.Area {
       immExt := this(IMM_I.value).asSInt.resize(cp.xlen)
-      memTag.wid := cp.warpId
 
       for (i <- 0 until cp.threadNumPerWarp) {
         this(addr, i) := (this(
@@ -121,11 +118,6 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam)
           assert(this(addrOffset, i) % pre.dataSize === 0)
         }
       }
-    }
-
-    val preRw = new preRwCtrl.Area {
-      pre.rwNode.updatePC.setIdle()
-      terminateWhen(pre.op === OPType.FENCE)
     }
 
     for (i <- 0 until cp.threadNumPerWarp) {
