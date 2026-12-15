@@ -22,13 +22,13 @@ class IntMulPlugin(cp: YavgCoreParam) extends ExecutePlugin {
   override def tailNodes: Seq[Node] = Seq.empty
 
   object OPType extends SpinalEnum {
-    val NONE, MUL, MULH, MULHSU, MULHU = newElement()
+    val MUL, MULH, MULHSU, MULHU = newElement()
   }
 
   val pre = during setup new Area {
     val op = Payload(OPType())
 
-    decodeDefault(op -> OPType.NONE)
+    decodeDefault(ScheduleService.earlyResume -> True)
     add(Yavg.MUL()).decode(op -> OPType.MUL)
     add(Yavg.MULH()).decode(op -> OPType.MULH)
     add(Yavg.MULHSU()).decode(op -> OPType.MULHSU)

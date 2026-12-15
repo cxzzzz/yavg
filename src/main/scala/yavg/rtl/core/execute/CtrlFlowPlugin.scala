@@ -15,12 +15,12 @@ class CtrlFlowPlugin(cp:YavgCoreParam) extends ExecutePlugin{
   def tailNodes() = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, JAL, JALR, BEQ, BNE, BLT, BLTU, BGE, BGEU = newElement()
+    val JAL, JALR, BEQ, BNE, BLT, BLTU, BGE, BGEU = newElement()
   }
 
   val pre = during setup new Area {
     val op = Payload(OPType())
-    decodeDefault(op -> OPType.NONE)
+    decodeDefault(ScheduleService.earlyResume -> False)
     add(Yavg.JAL()).decode(op -> OPType.JAL)
     add(Yavg.JALR()).decode(op -> OPType.JALR)
 

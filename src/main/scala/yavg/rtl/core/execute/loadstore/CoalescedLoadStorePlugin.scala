@@ -30,7 +30,7 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
   def tailNodes = Seq[Node]()
 
   object OPType extends SpinalEnum {
-    val NONE, LD, ST, FENCE = newElement()
+    val LD, ST, FENCE = newElement()
   }
 
   val pre = during setup new Area {
@@ -47,6 +47,8 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     val dataSize = Payload(UInt(log2Up((cp.xlen / 8) + 1) bits))
     val signed = Payload(Bool())
 
+    decodeDefault(ScheduleService.earlyResume -> True)
+
     add(Yavg.LW()).decode(op -> OPType.LD, dataSize -> U(4), signed -> True)
     add(Yavg.LH()).decode(op -> OPType.LD, dataSize -> U(2), signed -> True)
     add(Yavg.LB()).decode(op -> OPType.LD, dataSize -> U(1), signed -> True)
@@ -56,7 +58,7 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     add(Yavg.SH()).decode(op -> OPType.ST, dataSize -> U(2))
     add(Yavg.SB()).decode(op -> OPType.ST, dataSize -> U(1))
 
-    // add(Yavg.FENCE()).decode(op -> OPType.FENCE, dataSize -> U(0))
+    // add(Yavg.FENCE()).decode(op -> OPType.FENCE, dataSize -> U(0), ScheduleService.earlyResume -> False)
 
     setup()
   }

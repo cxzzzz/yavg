@@ -14,13 +14,13 @@ class WarpCtrlPlugin (cp:YavgCoreParam) extends ExecutePlugin  {
   def tailNodes = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, TMC, WSPAWN = newElement()
+    val TMC, WSPAWN = newElement()
   }
 
   val pre = during setup new Area{
     val op = Payload(OPType())
 
-    decodeDefault(op -> OPType.NONE)
+    decodeDefault(ScheduleService.earlyResume -> False)
     add(Yavg.TMC()).decode(op -> OPType.TMC)
     add(Yavg.WSPAWN()).decode(op -> OPType.WSPAWN)
 

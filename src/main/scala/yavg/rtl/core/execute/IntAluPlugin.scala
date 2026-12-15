@@ -15,7 +15,7 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
   def tailNodes() = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, ADD, SUB, SLT, XOR, OR, AND, SLL, SRL, SRA, SLTU, LUI = newElement()
+    val ADD, SUB, SLT, XOR, OR, AND, SLL, SRL, SRA, SLTU, LUI = newElement()
   }
 
 
@@ -25,9 +25,11 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
     val isShiftImm = Payload(Bool())
     val addPC = Payload(Bool())
 
-    decodeDefault(intOp -> OPType.NONE)
-    decodeDefault(isImm -> False)
-    decodeDefault(isShiftImm -> False)
+    decodeDefault(
+      isImm -> False,
+      isShiftImm -> False,
+      ScheduleService.earlyResume -> True
+    )
     add(Yavg.ADD()).decode(intOp -> OPType.ADD, isImm -> False)
     add(Yavg.SUB()).decode(intOp -> OPType.SUB, isImm -> False)
     add(Yavg.SLL()).decode(intOp -> OPType.SLL, isImm -> False)
@@ -121,9 +123,6 @@ class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
           }
           is(OPType.LUI){
             this(RD.value, i) := this(RS2Value, i)
-          }
-          default{
-            this(RD.value, i).assignDontCare()
           }
         }
       }

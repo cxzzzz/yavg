@@ -19,7 +19,7 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
   def tailNodes = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, SPLIT, JOIN, PRED = newElement()
+    val SPLIT, JOIN, PRED = newElement()
   }
 
   case class IPDOMItem(pcWidth:Int, threadNum:Int) extends Bundle{
@@ -31,7 +31,7 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
   val pre = during setup new Area {
     val op = Payload(OPType())
 
-    decodeDefault(op -> OPType.NONE)
+    decodeDefault(ScheduleService.earlyResume -> False)
     add(Yavg.SPLIT()).decode(op -> OPType.SPLIT)
     add(Yavg.JOIN()).decode(op -> OPType.JOIN)
     add(Yavg.PRED()).decode(op -> OPType.PRED)

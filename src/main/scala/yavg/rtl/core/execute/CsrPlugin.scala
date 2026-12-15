@@ -16,12 +16,12 @@ class CsrPlugin(cp:YavgCoreParam) extends ExecutePlugin{
   def tailNodes() = Seq[Node]()
 
   object OPType extends SpinalEnum{
-    val NONE, CSRRS, CSRRC = newElement()
+    val CSRRS, CSRRC = newElement()
   }
 
   val pre = during setup new Area{
     val op = Payload(OPType())
-    decodeDefault(op -> OPType.NONE)
+    decodeDefault(ScheduleService.earlyResume -> True)
 
     add(Yavg.CSRRS()).decode(op -> OPType.CSRRS)
     add(Yavg.CSRRC()).decode(op -> OPType.CSRRC)

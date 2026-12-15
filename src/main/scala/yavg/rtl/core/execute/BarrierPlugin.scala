@@ -13,6 +13,7 @@ class BarrierPlugin(cp:YavgCoreParam, barrierNum:Int) extends ExecutePlugin {
   def tailNodes() = Seq[Node]()
 
   val pre = during setup new Area{
+    decodeDefault(ScheduleService.earlyResume -> False)
     add(Yavg.BAR()).decode()
     val uwsNode = host[ScheduleService].addUpdateWarpStatusNode()
 

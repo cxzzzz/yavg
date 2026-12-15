@@ -13,6 +13,7 @@ import spinal.lib.misc.pipeline.{
 import yavg.rtl.lib.plugin.FiberPlugin
 import yavg.YavgCoreParam
 import yavg.isa.MicroOp
+import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.lib.MultiRange.BitMultiRangeExt
 import yavg.rtl.lib.{DecodingSpec, MultiRange}
 import yavg.rtl.lib.pipeline.PipelineService
@@ -101,6 +102,10 @@ class DecodePlugin(cp: YavgCoreParam)
 
   override def headNodes: Seq[Node] = Seq(logic.inNode)
   override def tailNodes: Seq[Node] = Seq(logic.outNode)
+
+  val pre = during setup new Area {
+    addMicroOpDecodingDefault(ScheduleService.earlyResume, False)
+  }
 
   val logic = during build new Area {
 

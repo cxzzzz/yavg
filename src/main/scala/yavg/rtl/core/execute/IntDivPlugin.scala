@@ -30,13 +30,13 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
   override def tailNodes: Seq[Node] = Seq.empty
 
   object OPType extends SpinalEnum {
-    val NONE, DIV, DIVU, REM, REMU = newElement()
+    val DIV, DIVU, REM, REMU = newElement()
   }
 
   val pre = during setup new Area {
     val op = Payload(OPType())
 
-    decodeDefault(op -> OPType.NONE)
+    decodeDefault(ScheduleService.earlyResume -> True)
     add(Yavg.DIV()).decode(op -> OPType.DIV)
     add(Yavg.DIVU()).decode(op -> OPType.DIVU)
     add(Yavg.REM()).decode(op -> OPType.REM)
@@ -137,9 +137,6 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
               rs1,
               remainderReg(i)(31 downto 0).asBits
             )
-          }
-          default {
-            this(RD.value, i).assignDontCare()
           }
         }
       }

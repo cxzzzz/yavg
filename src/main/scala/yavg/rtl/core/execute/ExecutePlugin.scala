@@ -40,12 +40,18 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
   def getSupportedInstructions: Seq[Instruction] = instrs.toSeq
 
   def decodeDefault(_decodings: (Payload[_ <: BaseType], Any)*): this.type = {
-    decodingDefaults.addAll(_decodings)
+    _decodings.foreach { case (key, value) =>
+      assert(!decodingDefaults.contains(key), s"Duplicate plugin-local decodeDefault for $key")
+      decodingDefaults(key) = value
+    }
     this
   }
 
   def fieldDefault(_fields: (Payload[_ <: BaseType], MultiRange)*): this.type = {
-    fieldDefaults.addAll(_fields)
+    _fields.foreach { case (key, value) =>
+      assert(!fieldDefaults.contains(key), s"Duplicate plugin-local fieldDefault for $key")
+      fieldDefaults(key) = value
+    }
     this
   }
 
@@ -109,13 +115,26 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
     srcOperandSet.foreach(regfile.addSrcOperand(_))
     dstOperandSet.foreach(regfile.addDstOperand(_))
 
-    //add decodings and fields
-    decodingDefaults.foreach { case (key, value) => decode.addMicroOpDecodingDefault(key, value) }
-    fieldDefaults.foreach { case (key, value) => decode.addMicroOpFieldDefault(key, value) }
-    uops.foreach(uop => {
-      decodings(uop).foreach { case (key, value) => decode.addMicroOpDecoding(uop, DecodeList(key -> value)) }
-      fields(uop).foreach { case (key, ranges) => decode.addMicroOpField(uop, key, ranges) }
-    })
+    // Expand plugin-local decodingDefaults and fieldDefaults onto this plugin's uops (unless explicitly overridden)
+    uops.foreach { uop =>
+      val explicitDecodings = decodings(uop)
+      val explicitDecodingKeys = explicitDecodings.map(_._1).toSet
+      val mergedDecodings = explicitDecodings.toSeq ++ decodingDefaults.collect {
+        case (key, value) if !explicitDecodingKeys.contains(key) => (key, value)
+      }
+      if (mergedDecodings.nonEmpty) {
+        decode.addMicroOpDecoding(uop, mergedDecodings)
+      }
+
+      val explicitFields = fields(uop)
+      val explicitFieldKeys = explicitFields.map(_._1).toSet
+      val mergedFields = explicitFields.toSeq ++ fieldDefaults.collect {
+        case (key, ranges) if !explicitFieldKeys.contains(key) => (key, ranges)
+      }
+      if (mergedFields.nonEmpty) {
+        decode.addMicroOpField(uop, mergedFields)
+      }
+    }
     //add writeback
 
   }
