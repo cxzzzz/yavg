@@ -74,6 +74,11 @@ class YavgSoc(val tp: YavgTopParam,
     assert(axiDecoder.pendingError === False, "axi decoder error")
   }
 
-  axiArbiter.io.output >> axiDecoder.io.input
+  axiArbiter.io.output.pipelined(
+    arw = StreamPipe.FULL,
+    w = StreamPipe.FULL,
+    b = StreamPipe.FULL,
+    r = StreamPipe.FULL,
+  ) >> axiDecoder.io.input
   for((memBus, i) <- memMaps.values.zipWithIndex) axiDecoder.io.sharedOutputs(i) >> memBus
 }

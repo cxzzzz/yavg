@@ -2,11 +2,16 @@ package yavg.rtl.core.issue.regfile
 
 import spinal.core._
 import spinal.core.sim._
-import spinal.lib.Flow
+import spinal.lib.{Flow, StreamArbiterFactory}
 import spinal.lib.misc.pipeline._
 import yavg.YavgCoreParam
 import yavg.isa.{RegDstOperand, RegSrcOperand}
-import yavg.rtl.lib.pipeline.{NoPayloadArea, PayloadArea, PipelineService, TypedNode}
+import yavg.rtl.lib.pipeline.{
+  NoPayloadArea,
+  PayloadArea,
+  PipelineService,
+  TypedNode
+}
 import yavg.rtl.lib.plugin.FiberPlugin
 
 import scala.collection.mutable
@@ -71,7 +76,9 @@ class RegfilePlugin(cp: YavgCoreParam)
     val postWbNode = addWriteBackNode(priority)
     val wbNode = new TypedNode(NoPayloadArea())
     wbNode >> CtrlL() >> postWbNode
-    wbNode.down.asInstanceOf[CtrlLink].throwWhen(!wbNode(rd.valid))
+    wbNode.down
+      .asInstanceOf[CtrlLink]
+      .throwWhen(!wbNode(rd.valid) || wbNode(rd.addr) === 0, usingReady = true)
     wbNode(postWbNode.addr) := wbNode(rd.addr)
     wbNode(postWbNode.value) := Vec(
       (0 until cp.threadNumPerWarp).map(wbNode(rd.value, _))
@@ -111,8 +118,10 @@ class RegfilePlugin(cp: YavgCoreParam)
       mem
     }
 
-    val wbNode = Node()
-    wbPriorities.toSeq.sortBy(_._2).map(_._1) >> ArbiterL() >> wbNode
+    val wbArbNode, wbNode = Node()
+    wbPriorities.toSeq
+      .sortBy(_._2)
+      .map(_._1) >> ArbiterL(Some(StreamArbiterFactory().roundRobin.noLock)) >> wbArbNode >-> wbNode
 
     val wbCommitAll = Flow(new Bundle {
       val warpId = UInt(log2Up(cp.warpNum) bits)

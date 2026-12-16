@@ -48,7 +48,7 @@ class YavgSocket(sp: YavgSocketParam, coreGen: (YavgCoreParam) => YavgCore) exte
   val instrMemBuses = Seq.fill(sp.coreNum)(CoreMemBus(busConfig))
   for( cidx <- 0 until sp.coreNum){
     val coreMemIf = cores(cidx).host[FetchService].memIf.removeFlags.castTagToBits(busConfig.tagGen.getBitsWidth)
-    instrMemBuses(cidx).req <-< coreMemIf.req
+    instrMemBuses(cidx).req <-/< coreMemIf.req
     coreMemIf.rsp <-< instrMemBuses(cidx).rsp
   }
 
@@ -60,13 +60,14 @@ class YavgSocket(sp: YavgSocketParam, coreGen: (YavgCoreParam) => YavgCore) exte
         maps = dataMaps.keys.toSeq,
       )
       val coreMemIf = cores(cidx).host[LoadStoreService].memIf(bidx)
-      dataBusDecoder.io.input.req <-< coreMemIf.req
-      coreMemIf.rsp <-< dataBusDecoder.io.input.rsp
+      dataBusDecoder.io.input << coreMemIf
 
       for((mem,idx) <- dataMaps.values.toList.zipWithIndex){
         val memBus = mem(cidx * dataBusNum + bidx)
         val memAddrWidth = memBus.config.addrWidth
-        dataBusDecoder.io.outputs(idx).resizeAddr(memAddrWidth) >> memBus
+        val outBus = dataBusDecoder.io.outputs(idx).resizeAddr(memAddrWidth)
+        memBus.req <-/< outBus.req
+        outBus.rsp <-/< memBus.rsp
       }
     }
   }

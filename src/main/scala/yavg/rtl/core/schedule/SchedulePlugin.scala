@@ -126,10 +126,14 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
 
     val selStream = new Stream(NoData())
     selStream.valid := selWidValid
-    when(selStream.fire){
-      stalledWarps(selWid) := True
-      warpPCs(selWid) := warpPCs(selWid) + 4
+    when(selStream.fire) {
       uuidCtr := (uuidCtr + 1).resized
+    }
+    for (w <- 0 until cp.warpNum) {
+      when(selStream.fire && maskedReadyWarps(w)) {
+        stalledWarps(w) := True
+        warpPCs(w) := warpPCs(w) + 4
+      }
     }
 
     ibufCreditOpt.foreach { case (ibufSvc, ibufCredits) =>
@@ -143,7 +147,7 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
       }
       for (w <- 0 until cp.warpNum) {
         when(ibufSvc.popFire(w)) { ibufCredits(w).increment() }
-        when(selStream.fire && (selWid === w)) { ibufCredits(w).decrement() }
+        when(selStream.fire && maskedReadyWarps(w)) { ibufCredits(w).decrement() }
       }
     }
 

@@ -36,7 +36,9 @@ class DispatchPlugin extends FiberPlugin with PipelineService with DispatchServi
 
         val executor = executorConds.keys.toSeq(idx)
         val cond = executorConds(executor)
-        filterNode.up.asInstanceOf[CtrlLink].throwWhen(!cond(filterNode))
+        filterNode.up
+          .asInstanceOf[CtrlLink]
+          .throwWhen(!cond(filterNode), usingReady = true)
 
         executorNodes(executor) = outNode.setPartialName(s"outNodeTo${executor.getClass.getSimpleName}")
     }

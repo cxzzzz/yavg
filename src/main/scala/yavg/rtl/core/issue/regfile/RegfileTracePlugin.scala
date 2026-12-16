@@ -29,6 +29,7 @@ class RegfileTracePlugin(cp:YavgCoreParam) extends FiberPlugin with RegfileServi
 
   override def addWriteBackNode(rd: RegDstOperand, priority: Int): TypedNode[NoPayloadArea] = {
     val node = regfile.addWriteBackNode(rd, priority)
+    node(rd.valid).simPublic()
     node(rd.addr).simPublic()
     for(i <- 0 until cp.threadNumPerWarp) node(rd.value, i).simPublic()
     node(rd.strb).simPublic()
@@ -63,7 +64,7 @@ class RegfileTracePlugin(cp:YavgCoreParam) extends FiberPlugin with RegfileServi
       fork{
         while(true){
           node.valid.clockDomain.waitSampling()
-          if(node.valid.toBoolean && node.ready.toBoolean){
+          if(node.valid.toBoolean && node.ready.toBoolean && node(rd.valid).toBoolean && node(rd.addr).toBigInt != 0){
             val threadMasks = node(cp.threadMask).toBooleans
             val warpId = node(cp.warpId).toInt
             val pc = node(cp.pc).toBigInt

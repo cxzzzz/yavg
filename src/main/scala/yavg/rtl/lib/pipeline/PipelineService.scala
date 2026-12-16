@@ -59,6 +59,14 @@ trait LinkBuilder {
       ev(ep) << StageL() << that
     def >->(that: PipelineEndpoint): PipelineEndpoint =
       ev(ep) >> StageL() >> that
+    def </<(that: PipelineEndpoint): PipelineEndpoint =
+      ev(ep) << S2ML() << that
+    def >/>(that: PipelineEndpoint): PipelineEndpoint =
+      ev(ep) >> S2ML() >> that
+    def <-/<(that: PipelineEndpoint): PipelineEndpoint =
+      ev(ep) <-< Node() </< that
+    def >/->(that: PipelineEndpoint): PipelineEndpoint =
+      ev(ep) >/> Node() >-> that
   }
 
   implicit class EndpointSeqPimper[T](val eps: Seq[T])(implicit
@@ -170,6 +178,10 @@ trait LinkBuilder {
 
   case class StageL() extends OneToOneLinkGen[StageLink] {
     def build = StageLink(up, down)
+  }
+
+  case class S2ML() extends OneToOneLinkGen[S2MLink] {
+    def build = S2MLink(up, down)
   }
 
   case class ForkL(synchronous: Boolean = false)

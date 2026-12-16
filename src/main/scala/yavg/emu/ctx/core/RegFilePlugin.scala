@@ -63,9 +63,11 @@ class RegFileTracePlugin(warpNum:Int, threadNumPerWarp:Int, registerNum:Int, dat
 
   override def write(warpId: Int)(threadId: Int)(addr: Int, value: BigInt, strb: BigInt = -1): Unit = {
     regfile.write(warpId)(threadId)(addr, value, strb)
-    val pc = sch.warpPCs(warpId).get
-    val realStrb = if(strb == -1) (BigInt(1) << dataByte) - 1 else strb
-    add(RegFileEvent(warpId * threadNumPerWarp + threadId, pc, write = true, addr = addr, data = value, strb = realStrb))
+    if (addr != 0) {
+      val pc = sch.warpPCs(warpId).get
+      val realStrb = if(strb == -1) (BigInt(1) << dataByte) - 1 else strb
+      add(RegFileEvent(warpId * threadNumPerWarp + threadId, pc, write = true, addr = addr, data = value, strb = realStrb))
+    }
   }
 
   override def reset(): Unit = {

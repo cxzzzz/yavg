@@ -34,7 +34,7 @@ class SinglePortMem[FT<:Data, TT<:Data](memSize:BigInt, config:CoreMemBusConfig[
     rsp.tag := RegNextWhen(io.bus.req.tag, io.bus.req.fire)
     rsp.valid.setAsReg.clearWhen(rsp.ready).setWhen(io.bus.req.fire && !(Bool(!withWriteRsp) && io.bus.req.write)).init(False)
 
-    val req = io.bus.req.continueWhen((Bool(!withWriteRsp) && io.bus.req.write) || (rspFifo.io.availability > rsp.valid.asUInt))
+    val req = io.bus.req.continueWhen(rspFifo.io.availability > rsp.valid.asUInt)
     req.freeRun()
 
     when(rsp.valid){
