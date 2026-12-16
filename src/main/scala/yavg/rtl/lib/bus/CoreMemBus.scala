@@ -115,7 +115,7 @@ case class CoreMemBus[FT<: Data, TT<: Data](config:CoreMemBusConfig[FT, TT]
     rsp << that.rsp
   }
 
-  def toAxi4Shared(withWriteRsp:Boolean = false): Axi4Shared = {
+  def toAxi4Shared(): Axi4Shared = {
     val axiConfig = Axi4Config(
       dataWidth = config.dataWidth,
       addressWidth = config.addrWidth,
@@ -153,7 +153,7 @@ case class CoreMemBus[FT<: Data, TT<: Data](config:CoreMemBusConfig[FT, TT]
       }
     }
 
-    if(withWriteRsp) {
+    if(config.withWriteRsp) {
       val wrsp = CoreMemBusRsp(config)
       wrsp.translateFrom(axiBus.b) {
         (dst, src) => {

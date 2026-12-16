@@ -528,9 +528,6 @@ object Yavg extends AreaRoot{
     val uop = SingleDecoding(M"000011111111-----000-----0001111")
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       // do nothing because memory order of simulation is sequential
-      // read addr 0 to make sure trace is the same as  hardware
-      val mem = ctx.host[MemPlugin]
-      mem.read(0, 0)
     }
   }
 

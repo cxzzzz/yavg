@@ -17,7 +17,6 @@ case class CoalescedLoadStoreMemTag(
     threadNumPerWarp: Int,
     dCacheDataWidth: Int
 ) extends Bundle {
-  val fence = Bool()
   val bufIdx = UInt(log2Up(bufDepth) bits)
   val threadMap = Vec.fill(threadNumPerWarp) {
     Flow(UInt(log2Up(dCacheDataWidth / 8) bits))
@@ -79,7 +78,7 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
           CoreMemBusConfig(
             dataWidth = cp.dCacheDataWidth,
             addrWidth = cp.addrWidth,
-            flagsGen = new DataMemFlags(),
+            flagsGen = DataMemFlags(),
             tagGen = Bits(memTagGen.getBitsWidth bit)
           )
         )
@@ -245,7 +244,6 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     reorderInAddr := rspDataBuf.push.payload.bufIdx
     val req = new reqNode.Area {
       val reqTag = memTagGen
-      reqTag.fence := pre.op === OPType.FENCE
       reqTag.bufIdx := Mux(
         isFirstReq,
         reorderInAddr,
@@ -259,7 +257,6 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
         dst.write := pre.op === OPType.ST
         dst.address := reqAddr
         dst.tag := reqTag.asBits
-        dst.flags.fence := pre.op === OPType.FENCE
       }
     }
 

@@ -42,6 +42,9 @@ object SocketTarget extends AnyLogging with SimTarget[YavgSocket] {
           logger.trace(s"recv req: addr=$addr, tag=$tag, write=$write, mask=0b${strb.toString(2)}, data=0x${data.toString(16)}")
           if (write) {
             mem.write(addr, dataByte, data, strb = strb)
+            if (memIf.config.withWriteRsp) {
+              reqQueue.put((BigInt(0), tag))
+            }
           } else {
             val rspData = mem.read(addr, dataByte)
             reqQueue.put((rspData, tag))

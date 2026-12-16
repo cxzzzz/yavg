@@ -51,6 +51,10 @@ object CoreMemBusArbiter{
   def apply[FT<: Data, TT<: Data](inputs: Seq[CoreMemBus[FT, TT]],
                                   arbiterFactory: StreamArbiterFactory =
                                   StreamArbiterFactory().roundRobin)  = {
+    require(
+      inputs.forall(_.config.withWriteRsp == inputs.head.config.withWriteRsp),
+      "CoreMemBusArbiter inputs must agree on withWriteRsp"
+    )
     val arbiter = new CoreMemBusArbiter[FT, TT](inputs.head.config, inputs.size, arbiterFactory)
     for(i <- 0 until inputs.size){
       arbiter.io.inputs(i) << inputs(i)

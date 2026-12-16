@@ -4,7 +4,7 @@ import spinal.core._
 import spinal.lib.{StreamArbiterFactory, StreamDemux, slave}
 
 class MultiBankMem[FT<:Data, TT<:Data](memSize:BigInt, bankNum:Int, portNum:Int,
-                                       busConfig: CoreMemBusConfig[FT, TT], withWriteRsp:Boolean = false) extends Component {
+                                       busConfig: CoreMemBusConfig[FT, TT]) extends Component {
 
     assert(log2Up(memSize) == busConfig.addrWidth)
     import busConfig._

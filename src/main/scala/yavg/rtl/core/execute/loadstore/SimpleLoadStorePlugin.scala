@@ -73,8 +73,9 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
           CoreMemBusConfig(
             dataWidth = cp.xlen,
             addrWidth = cp.addrWidth,
-            flagsGen = new DataMemFlags(),
-            tagGen = Bits(memTagGen.getBitsWidth bits)
+            flagsGen = DataMemFlags(),
+            tagGen = Bits(memTagGen.getBitsWidth bits),
+            withWriteRsp = true
           )
         )
       )
@@ -83,19 +84,29 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
   val logic = during build new Area {
 
-    val inNode, reqNode, reorderInNode, outNode = Node()
-    val allocCtrl, reorderOutCtrl, preFenceRwCtrl = CtrlLink()
+    val inNode, reqNode, reorderInNode = Node()
+    val fenceCtrl, allocCtrl, reorderOutCtrl = CtrlLink()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(rspBufSize) bits)
     val reqForkNodes = Seq.fill(cp.threadNumPerWarp) { Node() }
 
-    inNode >> allocCtrl >> ForkL(true) >> Seq(reorderInNode, reqNode)
+    // Split FENCE from LD/ST at entry:
+    // - FENCE waits for lsuInflightCnt(warpId) == 0 (all prior loads and write-acked stores drained),
+    //   then resumes the warp directly without issuing a bus request or consuming an rspBuf slot.
+    // - LD/ST allocates an rspBuf slot and waits for all active-lane read/write responses.
+    // TODO: Decouple ST from rspBuf slots via a dedicated per-warp write-inflight counter (plus BusyPlugin
+    //       integration) so sustained global stores cannot exhaust rspBufSize.
+    inNode >> DemuxL((inNode(pre.op) === OPType.FENCE).asUInt) >> Seq(
+      allocCtrl,
+      fenceCtrl
+    )
+    fenceCtrl >> pre.fenceRwNode
 
+    allocCtrl >> ForkL(true) >> Seq(reorderInNode, reqNode)
     reqNode >> ForkL(true) >> reqForkNodes
     reorderInNode >> ReorderL(rspBufSize)(
       reorderInAddr,
       reorderOutAddr
-    ) >> reorderOutCtrl >-> outNode >> ForkL(false) >> Seq(pre.wbNode, preFenceRwCtrl)
-    preFenceRwCtrl >> pre.fenceRwNode
+    ) >> reorderOutCtrl >-> pre.wbNode
 
     val slotId = Payload(UInt(log2Up(rspBufSize) bits))
     val slotPool = SlotPool(rspBufSize)
@@ -158,10 +169,12 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
       }
     }
 
+    val fence = new fenceCtrl.Area {
+      haltWhen(!Vec(lsuInflightCnt.map(_.isEmpty))(this(cp.warpId)))
+      pre.fenceRwNode.updatePC.setIdle()
+    }
+
     val alloc = new allocCtrl.Area {
-      val fenceWait =
-        (this(pre.op) === OPType.FENCE) && !Vec(lsuInflightCnt.map(_.isEmpty))(this(cp.warpId))
-      haltWhen(fenceWait)
       this(slotId) := joinStream(slotPool.alloc)
     }
 
@@ -181,26 +194,13 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
           this.driveTo(memReq)((req, node) => {
             reqTag.slotId := this(slotId)
             req.tag := reqTag.asBits
-            when(pre.op === OPType.FENCE) {
-              req.address := 0
-              req.data := 0
-              req.mask := 0
-              req.flags.fence := True
-              req.write := False
-            } otherwise {
-              req.address := ((this(addr, i) >> log2Up(memByte)) << log2Up(
-                memByte
-              )).resized
-              req.data := this(RS2.value, i) |<< (this(addrOffset, i) * 8)
-              req.flags.fence := False
-              req.mask := strbPre |<< this(addrOffset, i)
-              req.write := pre.op === OPType.ST
-            }
+            req.address := ((this(addr, i) >> log2Up(memByte)) << log2Up(
+              memByte
+            )).resized
+            req.data := this(RS2.value, i) |<< (this(addrOffset, i) * 8)
+            req.mask := strbPre |<< this(addrOffset, i)
+            req.write := pre.op === OPType.ST
           })
-
-          when(memReq.fire && memReq.write) {
-            rspBuf.markLaneDone(this(slotId), i)
-          }
         } otherwise {
           this.ready := True
           when(this.isFiring) {
@@ -222,14 +222,10 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     }
 
     for (w <- 0 until cp.warpNum) {
-      when(
-        allocCtrl.down.isFiring && (allocCtrl.down(pre.op) =/= OPType.FENCE) && (allocCtrl.down(cp.warpId) === w)
-      ) {
+      when(allocCtrl.down.isFiring && (allocCtrl.down(cp.warpId) === w)) {
         lsuInflightCnt(w).increment()
       }
-      when(
-        reorderOutCtrl.down.isFiring && (reorderOutCtrl.down(pre.op) =/= OPType.FENCE) && (reorderOutCtrl.down(cp.warpId) === w)
-      ) {
+      when(reorderOutCtrl.down.isFiring && (reorderOutCtrl.down(cp.warpId) === w)) {
         lsuInflightCnt(w).decrement()
       }
     }
@@ -258,11 +254,6 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
           }
         }
       }
-    }
-
-    val preFenceRw = new preFenceRwCtrl.Area {
-      pre.fenceRwNode.updatePC.setIdle()
-      terminateWhen(pre.op =/= OPType.FENCE)
     }
   }
 }
