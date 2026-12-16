@@ -7,6 +7,7 @@ import yavg.rtl.lib.plugin.FiberPlugin
 import yavg.YavgCoreParam
 import yavg.rtl.core.issue.InstrBufferService
 import yavg.rtl.lib.MaskedExt._
+import yavg.rtl.lib.UpDownCounter
 import yavg.rtl.lib.pipeline.{PipelineService, TypedNode}
 
 import scala.collection.mutable
@@ -106,13 +107,13 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
         ibufSvc.popFireMask.getWidth == cp.warpNum,
         s"InstrBufferService popFireMask width (${ibufSvc.popFireMask.getWidth}) != warpNum (${cp.warpNum})"
       )
-      val credits = Vec.fill(cp.warpNum) {
-        Reg(UInt(log2Up(ibufSvc.depth + 1) bits)) init ibufSvc.depth
+      val credits = Seq.fill(cp.warpNum) {
+        UpDownCounter(maxValue = ibufSvc.depth, initValue = ibufSvc.depth)
       }
       (ibufSvc, credits)
     }
     val hasCreditMask = ibufCreditOpt match {
-      case Some((_, credits)) => credits.map(_ > 0).asBits
+      case Some((_, credits)) => credits.map(!_.isEmpty).asBits
       case None               => B(cp.warpNum bits, default -> true)
     }
 
@@ -132,25 +133,17 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
     }
 
     ibufCreditOpt.foreach { case (ibufSvc, ibufCredits) =>
-      val depth = ibufSvc.depth
       when(baseDcrsIf.fire) {
         for (w <- 0 until cp.warpNum) {
           assert(
-            ibufCredits(w) === depth,
+            ibufCredits(w).isFull,
             s"InstrBuffer credit leak before kernel launch on warp $w"
           )
         }
       }
       for (w <- 0 until cp.warpNum) {
-        val dec = selStream.fire && (selWid === w)
-        val inc = ibufSvc.popFire(w)
-        when(dec) {
-          assert(ibufCredits(w) > 0, s"InstrBuffer credit underflow on warp $w")
-        }
-        when(inc) {
-          assert(ibufCredits(w) < depth, s"InstrBuffer credit overflow on warp $w")
-        }
-        ibufCredits(w) := ibufCredits(w) + inc.asUInt - dec.asUInt
+        when(ibufSvc.popFire(w)) { ibufCredits(w).increment() }
+        when(selStream.fire && (selWid === w)) { ibufCredits(w).decrement() }
       }
     }
 

@@ -2,14 +2,14 @@ package yavg.rtl.core.execute
 
 import spinal.core._
 import spinal.lib._
-import spinal.lib.misc.pipeline._
+import spinal.lib.misc.pipeline.{Node, Payload}
 import yavg.YavgCoreParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{RD, RS1, RS2}
-import yavg.rtl.core.issue.IssueService
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.lib.StreamStack
+import yavg.rtl.lib.pipeline.CtrlLink
 
 
 
@@ -38,7 +38,6 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
 
     val uwsNode = host[ScheduleService].addUpdateWarpStatusNode()
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
-    val warpStatusIf = host[ScheduleService].getWarpStatusIf
 
     setup()
   }
@@ -53,7 +52,6 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
 
     inNode >> opCtrl >-> outNode >> ForkL(false) >> Seq(pre.uwsNode, pre.wbNode)
 
-    //val rs1Value, rs2Value = Payload(Bits(cp.xlen bits))
     val op = new opCtrl.Area {
 
       val rs1Values = Vec((0 until cp.threadNumPerWarp).map(this(RS1.value, _)))
@@ -64,8 +62,6 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
       StreamDemux(stackPush, select = cp.warpId, portCount = cp.warpNum).lazyZip(ipdomStacks.map(_.io.push)).foreach(_ <> _)
       val stackPop = StreamMux(cp.warpId, ipdomStacks.map(_.io.pop))
 
-      val stackOccupancy = Vec(ipdomStacks.map(_.io.occupancy))(cp.warpId)
-
       val stackPushFlow = Flow(IPDOMItem(cp.pcWidth, cp.threadNumPerWarp))
       stackPushFlow.toStream >> stackPush
       when(stackPushFlow.fire){
@@ -73,7 +69,6 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
       }
       stackPushFlow.setIdle()
 
-      stackPop.setBlocked()
       pre.uwsNode.payloads.clearAll(this.down)
 
 
@@ -129,11 +124,7 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
           }
 
           when(isDvg) { // isDvg
-            when(up.isValid && !stackPop.valid) {
-              haltIt()
-            }
-            stackPop.ready := up.isValid && down.isReady
-            val popitem = stackPop.payload
+            val popitem = joinStream(stackPop)
             when(!popitem.isLast) {
               stackPushFlow.valid := down.isFiring
               stackPushFlow.nextPC := cp.pc + cp.instrByte

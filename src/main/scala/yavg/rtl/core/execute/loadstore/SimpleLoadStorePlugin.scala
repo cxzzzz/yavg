@@ -1,15 +1,17 @@
 package yavg.rtl.core.execute.loadstore
 
 import spinal.core._
-import spinal.lib.misc.pipeline._
-import spinal.lib.{OHMasking, OHToUInt, master}
+import spinal.lib.misc.pipeline.{Node, Payload}
+import spinal.lib.{OHMasking, OHToUInt, Stream, master}
 import yavg.YavgCoreParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
+import yavg.rtl.lib.{SlotPool, UpDownCounter}
 import yavg.rtl.lib.bus.{CoreMemBus, CoreMemBusConfig}
+import yavg.rtl.lib.pipeline.CtrlLink
 
 case class SimpleLoadStoreMemTag(rspBufSize: Int) extends Bundle {
   val slotId = UInt(log2Up(rspBufSize) bits)
@@ -81,9 +83,8 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
   val logic = during build new Area {
 
-    val inNode, reqNode, reorderInNode, reorderOutNode, rspNode, joinNode,
-        outNode = Node()
-    val allocCtrl, preFenceRwCtrl = CtrlLink()
+    val inNode, reqNode, reorderInNode, outNode = Node()
+    val allocCtrl, reorderOutCtrl, preFenceRwCtrl = CtrlLink()
     val reorderInAddr, reorderOutAddr = UInt(log2Up(rspBufSize) bits)
     val reqForkNodes = Seq.fill(cp.threadNumPerWarp) { Node() }
 
@@ -93,26 +94,50 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     reorderInNode >> ReorderL(rspBufSize)(
       reorderInAddr,
       reorderOutAddr
-    ) >> reorderOutNode
-    Seq(reorderOutNode, rspNode) >> JoinL() >> joinNode
-    joinNode >-> outNode >> ForkL(false) >> Seq(pre.wbNode, preFenceRwCtrl)
+    ) >> reorderOutCtrl >-> outNode >> ForkL(false) >> Seq(pre.wbNode, preFenceRwCtrl)
     preFenceRwCtrl >> pre.fenceRwNode
 
     val slotId = Payload(UInt(log2Up(rspBufSize) bits))
-    val slotUsed = Reg(Bits(rspBufSize bits)) init 0
-    val lsuInflightCnt = Vec.fill(cp.warpNum) {
-      Reg(UInt(log2Up(rspBufSize + 1) bits)) init 0
-    }
+    val slotPool = SlotPool(rspBufSize)
+    val lsuInflightCnt = Seq.fill(cp.warpNum)(UpDownCounter(rspBufSize))
 
-    val rspDataBuf = Vec.fill(rspBufSize) {
-      Vec.fill(cp.threadNumPerWarp) { Reg(Bits(cp.xlen bits)) }
-    }
-    val rspDataBufValid = Vec.fill(rspBufSize) {
-      Vec.fill(cp.threadNumPerWarp) { Reg(Bool()) init False }
-    }
-    val rspDataBufMergedValid = Vec.fill(rspBufSize) { Bool() }
-    for (slot <- 0 until rspBufSize) {
-      rspDataBufMergedValid(slot) := rspDataBufValid(slot).reduce(_ && _)
+    val rspBuf = new Area {
+      val data = Vec.fill(rspBufSize) {
+        Vec.fill(cp.threadNumPerWarp) { Reg(Bits(cp.xlen bits)) }
+      }
+      val laneValid = Vec.fill(rspBufSize) {
+        Vec.fill(cp.threadNumPerWarp) { Reg(Bool()) init False }
+      }
+      val slotReady = Vec(laneValid.map(_.reduce(_ && _)))
+
+      def markLaneDone(slot: UInt, lane: Int): Unit = {
+        assert(!laneValid(slot)(lane))
+        laneValid(slot)(lane) := True
+      }
+
+      def writeLane(slot: UInt, lane: Int, rspData: Bits): Unit = {
+        assert(
+          slotPool.isUsed(slot),
+          "SimpleLoadStorePlugin received response for unused slot"
+        )
+        markLaneDone(slot, lane)
+        data(slot)(lane) := rspData
+      }
+
+      case class PopPayload() extends Bundle {
+        val slotId = UInt(log2Up(rspBufSize) bits)
+        val data = Vec.fill(cp.threadNumPerWarp) { Bits(cp.xlen bits) }
+      }
+
+      val pop = Stream(PopPayload())
+      val firstReadySlot = OHToUInt(OHMasking.first(slotReady))
+      pop.valid := slotReady.asBits.orR
+      pop.payload.slotId := firstReadySlot
+      pop.payload.data := data(firstReadySlot)
+      when(pop.fire) {
+        slotPool.free(firstReadySlot)
+        laneValid(firstReadySlot).foreach(_ := False)
+      }
     }
 
     val immExt = Payload(SInt(cp.xlen bits))
@@ -134,21 +159,10 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     }
 
     val alloc = new allocCtrl.Area {
-      val freeSlotMask = ~slotUsed
-      val allocSlotId = OHToUInt(OHMasking.first(freeSlotMask))
-      val slotFull = slotUsed.andR
       val fenceWait =
-        (this(pre.op) === OPType.FENCE) && (lsuInflightCnt(this(cp.warpId)) =/= 0)
-      haltWhen(slotFull || fenceWait)
-
-      this(slotId) := allocSlotId
-      when(down.isFiring) {
-        assert(
-          !slotUsed(allocSlotId),
-          "SimpleLoadStorePlugin allocated already-used slot"
-        )
-        slotUsed(allocSlotId) := True
-      }
+        (this(pre.op) === OPType.FENCE) && !Vec(lsuInflightCnt.map(_.isEmpty))(this(cp.warpId))
+      haltWhen(fenceWait)
+      this(slotId) := joinStream(slotPool.alloc)
     }
 
     for (i <- 0 until cp.threadNumPerWarp) {
@@ -161,7 +175,6 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
         val memByte = memReq.data.getBitsWidth / 8
         val strbPre = ((U(1, memByte bits) |<< pre.dataSize) - 1).asBits
-        // val addrOffsetMask = (pre.dataSize - 1).resize(log2Up(cp.xlen/8))
 
         when(cp.threadMask(i)) {
           val reqTag = memTagGen
@@ -186,14 +199,12 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
           })
 
           when(memReq.fire && memReq.write) {
-            assert(rspDataBufValid(this(slotId))(i) === False)
-            rspDataBufValid(this(slotId))(i) := True
+            rspBuf.markLaneDone(this(slotId), i)
           }
         } otherwise {
           this.ready := True
           when(this.isFiring) {
-            assert(rspDataBufValid(this(slotId))(i) === False)
-            rspDataBufValid(this(slotId))(i) := True
+            rspBuf.markLaneDone(this(slotId), i)
           }
         }
       }
@@ -204,64 +215,32 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
       val memTag = memTagGen
       memTag.assignFromBits(memRsp.tag)
 
-      memRsp.ready := rspDataBufValid(memTag.slotId)(i) === False
+      memRsp.ready := !rspBuf.laneValid(memTag.slotId)(i)
       when(memRsp.fire) {
-        assert(
-          slotUsed(memTag.slotId),
-          "SimpleLoadStorePlugin received response for unused slot"
-        )
-        rspDataBufValid(memTag.slotId)(i) := True
-        rspDataBuf(memTag.slotId)(i) := memRsp.data
+        rspBuf.writeLane(memTag.slotId, i, memRsp.data)
+      }
+    }
+
+    for (w <- 0 until cp.warpNum) {
+      when(
+        allocCtrl.down.isFiring && (allocCtrl.down(pre.op) =/= OPType.FENCE) && (allocCtrl.down(cp.warpId) === w)
+      ) {
+        lsuInflightCnt(w).increment()
+      }
+      when(
+        reorderOutCtrl.down.isFiring && (reorderOutCtrl.down(pre.op) =/= OPType.FENCE) && (reorderOutCtrl.down(cp.warpId) === w)
+      ) {
+        lsuInflightCnt(w).decrement()
       }
     }
 
     reorderInAddr := reorderInNode(slotId)
-    val rspDataBufFirstValidIdx =
-      OHToUInt(OHMasking.first(rspDataBufMergedValid))
-    reorderOutAddr := rspDataBufFirstValidIdx
-
-    rspNode.valid := rspDataBufMergedValid.asBits.orR
-    when(rspNode.isFiring) {
-      assert(
-        slotUsed(rspDataBufFirstValidIdx),
-        "SimpleLoadStorePlugin freeing unused slot"
-      )
-      slotUsed(rspDataBufFirstValidIdx) := False
-      rspDataBufValid(rspDataBufFirstValidIdx).foreach(_ := False)
-    }
-
-    for (w <- 0 until cp.warpNum) {
-      val inc =
-        allocCtrl.down.isFiring && (allocCtrl.down(pre.op) =/= OPType.FENCE) && (allocCtrl.down(cp.warpId) === w)
-      val dec =
-        joinNode.isFiring && (joinNode(pre.op) =/= OPType.FENCE) && (joinNode(cp.warpId) === w)
-      when(inc) {
-        assert(
-          lsuInflightCnt(w) < rspBufSize,
-          s"SimpleLoadStorePlugin inflight count overflow on warp $w"
-        )
-      }
-      when(dec) {
-        assert(
-          lsuInflightCnt(w) > 0,
-          s"SimpleLoadStorePlugin inflight count underflow on warp $w"
-        )
-      }
-      lsuInflightCnt(w) := lsuInflightCnt(w) + inc.asUInt - dec.asUInt
-    }
-
-    val rspData = Payload(Bits(cp.xlen bits))
-    val rsp = new rspNode.Area {
-      for (i <- 0 until cp.threadNumPerWarp) {
-        this(rspData, i) := rspDataBuf(rspDataBufFirstValidIdx)(i)
-        // this(RD.value, i) := rspDataBuf(rspDataBufFirstValidIdx)(i)
-      }
-    }
-
-    val join = new joinNode.Area {
+    reorderOutAddr := rspBuf.pop.payload.slotId
+    val reorderOut = new reorderOutCtrl.Area {
+      val pop = joinStream(rspBuf.pop)
       this(RD.strb).setAll()
       for (i <- 0 until cp.threadNumPerWarp) {
-        val shiftedRsp = this(rspData, i) >> (this(addrOffset, i) * 8)
+        val shiftedRsp = pop.data(i) >> (this(addrOffset, i) * 8)
         switch[UInt](pre.dataSize) {
           for (size <- Seq(1, 2, 4)) {
             is(size) {

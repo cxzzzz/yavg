@@ -7,8 +7,8 @@ import spinal.lib.misc.pipeline._
 import scala.collection.mutable
 import scala.language.implicitConversions
 
-/** Uniform pipeline connection endpoint wrapping either a raw Node or an
-  * official CtrlLink.
+/** Uniform pipeline connection endpoint wrapping either a raw Node or a
+  * CtrlLink.
   */
 sealed trait PipelineEndpoint {
   def asUp(subLinks: mutable.ArrayBuffer[Link]): Node
@@ -21,7 +21,7 @@ object PipelineEndpoint {
     override def asDown(subLinks: mutable.ArrayBuffer[Link]): Node = n
   }
 
-  implicit def fromCtrl(c: CtrlLink): PipelineEndpoint = new PipelineEndpoint {
+  implicit def fromCtrl(c: spinal.lib.misc.pipeline.CtrlLink): PipelineEndpoint = new PipelineEndpoint {
     override def asUp(subLinks: mutable.ArrayBuffer[Link]): Node = {
       subLinks += c
       c.down

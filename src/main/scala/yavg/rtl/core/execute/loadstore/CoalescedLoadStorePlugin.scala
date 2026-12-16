@@ -2,7 +2,7 @@ package yavg.rtl.core.execute.loadstore
 
 import spinal.core._
 import spinal.lib.{Flow, OHMasking, OHToUInt, Stream, master}
-import spinal.lib.misc.pipeline._
+import spinal.lib.misc.pipeline.{Node, Payload}
 import yavg.YavgCoreParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
@@ -10,6 +10,7 @@ import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.lib.bus.{CoreMemBus, CoreMemBusConfig}
+import yavg.rtl.lib.pipeline.CtrlLink
 
 case class CoalescedLoadStoreMemTag(
     bufDepth: Int,
@@ -264,13 +265,12 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
     val reorderIn = new reorderInCtrl.Area {
       val isLoadFirst = isFirstReq && pre.op === OPType.LD
-      haltWhen(isLoadFirst && !rspDataBuf.push.ready)
       terminateWhen(!isLoadFirst)
       ignoreReadyWhen(!isLoadFirst)
-      rspDataBuf.push.valid := isLoadFirst && down.isFiring
-      rspDataBuf.push.payload.threadMask := cp.threadMask
-      when(rspDataBuf.push.valid) {
-        assert(rspDataBuf.push.fire)
+      rspDataBuf.push.translateFrom(
+        forkStream(cond = isLoadFirst, synchronous = true)
+      ) { (dst, _) =>
+        dst.threadMask := cp.threadMask
       }
     }
 
@@ -287,17 +287,13 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
     reorderOutAddr := rspDataBuf.pop.payload.bufIdx
     val reorderOut = new reorderOutCtrl.Area {
-      haltWhen(!rspDataBuf.pop.valid)
-      rspDataBuf.pop.ready := up.isValid && down.isReady
-      when(down.isFiring) {
-        assert(rspDataBuf.pop.fire)
-      }
+      val pop = joinStream(rspDataBuf.pop)
       RD.strb.setAll()
       for (i <- 0 until cp.threadNumPerWarp) {
         switch[UInt](pre.dataSize) {
           for (size <- Seq(1, 2, 4)) {
             is(size) {
-              val value = rspDataBuf.pop.payload.data(i)(0, size * 8 bits)
+              val value = pop.data(i)(0, size * 8 bits)
               val extValue = Mux[Bits](
                 pre.signed,
                 value.asSInt.resize(cp.xlen).asBits,
