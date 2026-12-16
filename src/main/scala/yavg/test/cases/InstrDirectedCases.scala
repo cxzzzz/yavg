@@ -178,6 +178,62 @@ object InstrDirectedCases {
         EXIT()
       )),
 
+    TestCase("DIV_zero_dividend", "Zero dividend fast path for DIV/DIVU/REM/REMU",
+      Program.asm(
+        ADDI().RS1(0).RD(1).IMM(0),
+        ADDI().RS1(0).RD(2).IMM(7),
+        DIV().RS1(1).RS2(2).RD(3),
+        DIVU().RS1(1).RS2(2).RD(4),
+        REM().RS1(1).RS2(2).RD(5),
+        REMU().RS1(1).RS2(2).RD(6),
+        EXIT()
+      )),
+
+    TestCase("DIV_back_to_back_chunks", "Strictly back-to-back DIV/DIVU/REM/REMU across 0/1/2/5/8-chunk iterations",
+      Program.asm(
+        ADDI().RS1(0).RD(1).IMM(0),         // 0 chunks (0 iters)
+        ADDI().RS1(0).RD(2).IMM(13),        // 1 nibble (4b)
+        ADDI().RS1(0).RD(3).IMM(3),
+        ADDI().RS1(0).RD(4).IMM(240),       // 2 nibbles (8b)
+        ADDI().RS1(0).RD(5).IMM(17),
+        LUI().RD(6).IMM(0x10),
+        ADDI().RS1(6).RD(6).IMM(123),       // 5 nibbles (17b): 65659
+        ADDI().RS1(0).RD(7).IMM(19),
+        LUI().RD(8).IMM(0xfffff),
+        ORI().RS1(8).RD(8).IMM(0xfff),      // 8 nibbles (32b): 0xFFFFFFFF
+        ADDI().RS1(0).RD(9).IMM(1),
+        // Strictly back-to-back mixed-iteration transitions: 0 -> 1 -> 2 -> 5 -> 8 -> 0 -> 1 -> 8 -> 8
+        DIV().RS1(1).RS2(3).RD(10),         // 0 / 3 = 0
+        DIV().RS1(2).RS2(3).RD(11),         // 13 / 3 = 4
+        DIVU().RS1(4).RS2(5).RD(12),        // 240 / 17 = 14
+        REM().RS1(6).RS2(7).RD(13),         // 65659 % 19
+        DIVU().RS1(8).RS2(8).RD(14),        // 0xFFFFFFFF / 0xFFFFFFFF = 1
+        REMU().RS1(1).RS2(5).RD(15),        // 0 % 17 = 0
+        REM().RS1(2).RS2(3).RD(16),         // 13 % 3 = 1
+        DIVU().RS1(8).RS2(9).RD(17),        // 0xFFFFFFFF / 1 = 0xFFFFFFFF
+        REMU().RS1(8).RS2(8).RD(18),        // 0xFFFFFFFF % 0xFFFFFFFF = 0
+        EXIT()
+      )),
+
+    TestCase("DIV_signed_negatives", "Signed negative operands, INT_MIN, and negative REM by zero",
+      Program.asm(
+        ADDI().RS1(0).RD(1).IMM(-123),
+        ADDI().RS1(0).RD(2).IMM(7),
+        ADDI().RS1(0).RD(3).IMM(-7),
+        DIV().RS1(1).RS2(2).RD(4),          // -123 / 7 = -17
+        DIV().RS1(1).RS2(3).RD(5),          // -123 / -7 = 17
+        REM().RS1(1).RS2(2).RD(6),          // -123 % 7 = -4
+        REM().RS1(1).RS2(3).RD(7),          // -123 % -7 = -4
+        REM().RS1(1).RS2(0).RD(8),          // -123 % 0 = -123
+        LUI().RD(9).IMM(0x80000),           // INT_MIN
+        ADDI().RS1(0).RD(10).IMM(2),
+        ADDI().RS1(0).RD(11).IMM(-1),
+        DIV().RS1(9).RS2(10).RD(12),        // INT_MIN / 2 = -2^30
+        DIV().RS1(9).RS2(9).RD(13),         // INT_MIN / INT_MIN = 1
+        REM().RS1(9).RS2(11).RD(14),        // INT_MIN % -1 = 0
+        EXIT()
+      )),
+
     // I-Type
     TestCase("ADDI_basic", "x2 = x1 + 100",
       Program.asm(
@@ -226,6 +282,50 @@ object InstrDirectedCases {
       Program.asm(
         LI(1, -16),
         SRAI().RS1(1).RD(2).IMM(2),
+        EXIT()
+      ))
+  ) ++ Option.when(cp.threadNumPerWarp >= 4)(
+    TestCase("DIV_simt_mixed_lanes", "Mixed SIMT lanes: 1-chunk skip with div-by-zero, overflow, and inactive high-chunk lanes",
+      Program.asm(
+        // Lane 0: 13 / 3 (small 1-nibble normal lane)
+        ORI().RS1(0).RD(1).IMM(0x1),
+        TMC().RS1(1),
+        ADDI().RS1(0).RD(2).IMM(13),
+        ADDI().RS1(0).RD(3).IMM(3),
+        // Lane 1: 0x87654321 / 0 (high-chunk divByZero excluded from chunkNonZero; REM/REMU must preserve rs1)
+        ORI().RS1(0).RD(1).IMM(0x2),
+        TMC().RS1(1),
+        LI(2, 0x87654321L),
+        ADDI().RS1(0).RD(3).IMM(0),
+        // Lane 2: INT_MIN / -1 (signed overflow, full-width for DIVU/REMU)
+        ORI().RS1(0).RD(1).IMM(0x4),
+        TMC().RS1(1),
+        LI(2, 0x80000000L),
+        ADDI().RS1(0).RD(3).IMM(-1),
+        // Lane 3: 0x7FFFFFFF / 3 (high-chunk normal lane held inactive during masks 0x3 and 0x7)
+        ORI().RS1(0).RD(1).IMM(0x8),
+        TMC().RS1(1),
+        LI(2, 0x7fffffffL),
+        ADDI().RS1(0).RD(3).IMM(3),
+        // Mask 0x3 (lanes 0 & 1 active, lanes 2 & 3 inactive): takes 1-chunk skip path while lane 1 is high-chunk divByZero
+        ORI().RS1(0).RD(1).IMM(0x3),
+        TMC().RS1(1),
+        DIV().RS1(2).RS2(3).RD(5),
+        REM().RS1(2).RS2(3).RD(6),
+        DIVU().RS1(2).RS2(3).RD(7),
+        REMU().RS1(2).RS2(3).RD(8),
+        // Mask 0x7 (lanes 0..2 active, lane 3 inactive): mixes normal, divByZero, and signed overflow
+        ORI().RS1(0).RD(1).IMM(0x7),
+        TMC().RS1(1),
+        DIV().RS1(2).RS2(3).RD(9),
+        REM().RS1(2).RS2(3).RD(10),
+        DIVU().RS1(2).RS2(3).RD(11),
+        REMU().RS1(2).RS2(3).RD(12),
+        // Re-enable all lanes and verify all 4 lanes active
+        ORI().RS1(0).RD(1).IMM(fullThreadMask(cp)),
+        TMC().RS1(1),
+        DIV().RS1(2).RS2(3).RD(13),
+        REM().RS1(2).RS2(3).RD(14),
         EXIT()
       ))
   )

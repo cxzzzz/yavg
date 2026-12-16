@@ -1,8 +1,7 @@
 package yavg.rtl.core.execute
 
 import spinal.core._
-import spinal.lib.Counter
-import spinal.lib.fsm._
+import spinal.lib._
 import spinal.lib.misc.pipeline._
 import yavg.YavgCoreParam
 import yavg.isa.Yavg
@@ -10,21 +9,36 @@ import yavg.isa.Yavg.{RD, RS1, RS2}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 
-case class IntDivParam(bitsPerCycle: Int = 2) {
-  require(bitsPerCycle > 0, "IntDiv bitsPerCycle must be positive")
-  require(32 % bitsPerCycle == 0, "IntDiv bitsPerCycle must divide 32")
-  def iterCount: Int = 32 / bitsPerCycle
+// bitsPerCycle = radixBits * stagesPerCycle; skipChunkBits = 0 disables leading-zero skip.
+case class IntDivParam(
+    radixBits: Int = 2,
+    stagesPerCycle: Int = 2,
+    skipChunkBits: Int = 4
+) {
+  require(radixBits > 0 && radixBits < 31, "IntDiv radixBits must be in 1..30")
+  require(
+    stagesPerCycle > 0 && stagesPerCycle <= 32,
+    "IntDiv stagesPerCycle must be in 1..32"
+  )
+  def bitsPerCycle: Int = radixBits * stagesPerCycle
+  require(
+    skipChunkBits == 0 || (skipChunkBits > 0 && skipChunkBits % bitsPerCycle == 0),
+    s"IntDiv skipChunkBits ($skipChunkBits) must be 0 or a positive multiple of bitsPerCycle ($bitsPerCycle)"
+  )
+  def radix: Int = 1 << radixBits
 }
 
-/** Iterative multi-cycle RV32M integer divider/remainder unit.
-  *
-  * Processes `dp.bitsPerCycle` restoring-division bits per cycle across all
-  * warp lanes using a SpinalHDL `StateMachine` and `Counter` inside a
-  * `CtrlLink`.
-  */
 class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
     extends ExecutePlugin {
   require(cp.xlen == 32, "IntDivPlugin currently supports RV32 only")
+  require(
+    cp.xlen % dp.bitsPerCycle == 0,
+    s"IntDiv bitsPerCycle (${dp.bitsPerCycle}) must divide xlen (${cp.xlen})"
+  )
+  require(
+    dp.skipChunkBits == 0 || cp.xlen % dp.skipChunkBits == 0,
+    s"IntDiv skipChunkBits (${dp.skipChunkBits}) must divide xlen (${cp.xlen})"
+  )
 
   override def headNodes: Seq[Node] = Seq(logic.inNode)
   override def tailNodes: Seq[Node] = Seq.empty
@@ -47,139 +61,257 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
   }
 
   val logic = during build new Area {
-    val inNode = new Node()
+    val inNode, postNode = Node()
     val divCtrl = CtrlLink()
     val wbNode = pre.wbNode
 
-    inNode >> divCtrl >-> wbNode
+    inNode >-> divCtrl >-> postNode >> wbNode
 
-    def divStep(
+    private val multWidth = 32 + dp.radixBits
+    private val oddIndices = (3 until dp.radix by 2).toSeq
+    private val maxIters = cp.xlen / dp.bitsPerCycle
+    private val iterWidth = log2Up(maxIters + 1)
+
+    val absDivisor = Payload(UInt(32 bits))
+    val oddMults =
+      if (oddIndices.nonEmpty)
+        Some(Payload(Vec.fill(oddIndices.size)(UInt(multWidth bits))))
+      else None
+    val initDividend = Payload(UInt(32 bits))
+    val initRemainder = Payload(UInt(32 bits))
+    val divByZero = Payload(Bool())
+    val overflow = Payload(Bool())
+    val quotientNeg = Payload(Bool())
+    val remainderNeg = Payload(Bool())
+    val initIters = Payload(UInt(iterWidth bits))
+
+    val finalQuotient = Payload(UInt(32 bits))
+    val finalRemainder = Payload(UInt(32 bits))
+
+    def reconstructMults(
+        d1: UInt,
+        odds: Option[Vec[UInt]]
+    ): Map[Int, UInt] = {
+      val oddMap = scala.collection.mutable.Map[Int, UInt](
+        1 -> d1.resize(multWidth)
+      )
+      odds.foreach { vec =>
+        for ((m, idx) <- oddIndices.zipWithIndex) {
+          oddMap(m) = vec(idx)
+        }
+      }
+      (1 until dp.radix).map { k =>
+        val shift = Integer.numberOfTrailingZeros(k)
+        val odd = k >> shift
+        k -> (oddMap(odd) << shift).resize(multWidth)
+      }.toMap
+    }
+
+    def radixStep(
         dividendIn: UInt,
-        divisorIn: UInt,
+        mults: Map[Int, UInt],
         quotientIn: UInt,
         remainderIn: UInt
     ): (UInt, UInt, UInt) = {
-      val shiftedRemainder =
-        (remainderIn(31 downto 0).asBits ## dividendIn(31)).asUInt
-      val divisorExt = divisorIn.resize(33)
-      val canSubtract = shiftedRemainder >= divisorExt
-      val dividendOut = (dividendIn(30 downto 0).asBits ## False).asUInt
-      val quotientOut = (quotientIn(30 downto 0).asBits ## canSubtract).asUInt
-      val remainderOut =
-        Mux(canSubtract, shiftedRemainder - divisorExt, shiftedRemainder)
-      (dividendOut, quotientOut, remainderOut)
+      val shiftedRem =
+        (remainderIn.asBits ## dividendIn(31 downto (32 - dp.radixBits))).asUInt
+      val diffWidth = multWidth + 1
+      val diffs = (1 until dp.radix).map { k =>
+        shiftedRem.resize(diffWidth) - mults(k).resize(diffWidth)
+      }
+
+      // `!diffs.msb` is monotonic in k, so each right subtree's leftmost validity
+      // directly selects between the left and right halves without waiting on qDigit.
+      val entries =
+        (True, U(0, dp.radixBits bits), shiftedRem(31 downto 0)) +:
+          diffs.zipWithIndex.map { case (d, idx) =>
+            (!d.msb, U(idx + 1, dp.radixBits bits), d(31 downto 0))
+          }
+      val (_, qDigit, remOut) = entries.reduceBalancedTree { (lo, hi) =>
+        (lo._1, Mux(hi._1, hi._2, lo._2), Mux(hi._1, hi._3, lo._3))
+      }
+
+      val dividendOut =
+        (dividendIn(31 - dp.radixBits downto 0).asBits ## B(0, dp.radixBits bits)).asUInt
+      val quotientOut =
+        (quotientIn(31 - dp.radixBits downto 0).asBits ## qDigit.asBits).asUInt
+
+      (dividendOut, quotientOut, remOut)
     }
 
-    val execute = new divCtrl.Area {
-      val dividendReg = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)))
-      val divisorReg = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)))
-      val quotientReg = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)))
-      val remainderReg = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(33 bits)))
-      val iterCnt = Counter(dp.iterCount)
-
+    val preStage = new inNode.Area {
       val op = this(pre.op)
       val signedOp = op === OPType.DIV || op === OPType.REM
 
-      this(RD.strb).setAll()
+      val laneAbsDiv = Vec.fill(cp.threadNumPerWarp)(UInt(32 bits))
+      val laneDivZero = Vec.fill(cp.threadNumPerWarp)(Bool())
+
       for (i <- 0 until cp.threadNumPerWarp) {
         val rs1 = this(RS1.value, i)
         val rs2 = this(RS2.value, i)
+        val rs1U = rs1.asUInt
+        val rs2U = rs2.asUInt
         val rs1Neg = rs1.msb
         val rs2Neg = rs2.msb
-        val divByZero = rs2 === 0
-        val overflow =
-          signedOp && rs1 === B"32'h80000000" && rs2 === B"32'hFFFFFFFF"
-        val quotientNeg = signedOp && (rs1Neg ^ rs2Neg)
-        val remainderNeg = signedOp && rs1Neg
 
-        switch(op) {
-          is(OPType.DIV) {
-            val signedQuotient = Mux(
-              quotientNeg,
-              (U(0, 32 bits) - quotientReg(i)).asBits,
-              quotientReg(i).asBits
-            )
-            this(RD.value, i) := Mux(
-              divByZero,
-              B"32'hFFFFFFFF",
-              Mux(overflow, B"32'h80000000", signedQuotient)
-            )
+        val dz = rs2 === 0
+        val ovf = signedOp && rs1 === B"32'h80000000" && rs2 === B"32'hFFFFFFFF"
+        val absD1 = Mux(signedOp && rs1Neg, U(0, 32 bits) - rs1U, rs1U)
+        val absD2 = Mux(signedOp && rs2Neg, U(0, 32 bits) - rs2U, rs2U)
+
+        laneAbsDiv(i) := absD1
+        laneDivZero(i) := dz
+
+        this(absDivisor, i) := absD2
+        // Preserve raw rs1 in initRemainder for divByZero lanes so REM/REMU
+        // can return rs1 without carrying 128-bit RS1 across pipeline stages.
+        this(initRemainder, i) := Mux(dz, rs1U, U(0, 32 bits))
+        this(divByZero, i) := dz
+        this(overflow, i) := ovf
+        this(quotientNeg, i) := signedOp && (rs1Neg ^ rs2Neg)
+        this(remainderNeg, i) := signedOp && rs1Neg
+
+        oddMults.foreach { oddPayload =>
+          val multMap = scala.collection.mutable.Map[Int, UInt](
+            1 -> absD2.resize(multWidth)
+          )
+          for (k <- 2 until dp.radix) {
+            multMap(k) =
+              if (k % 2 == 0) (multMap(k / 2) << 1).resize(multWidth)
+              else multMap(k - 1) + multMap(1)
           }
-          is(OPType.DIVU) {
-            this(RD.value, i) := Mux(
-              divByZero,
-              B"32'hFFFFFFFF",
-              quotientReg(i).asBits
-            )
-          }
-          is(OPType.REM) {
-            val signedRemainder = Mux(
-              remainderNeg,
-              (U(0, 32 bits) - remainderReg(i)(31 downto 0)).asBits,
-              remainderReg(i)(31 downto 0).asBits
-            )
-            this(RD.value, i) := Mux(
-              divByZero,
-              rs1,
-              Mux(overflow, B"32'h0", signedRemainder)
-            )
-          }
-          is(OPType.REMU) {
-            this(RD.value, i) := Mux(
-              divByZero,
-              rs1,
-              remainderReg(i)(31 downto 0).asBits
-            )
+          for ((m, idx) <- oddIndices.zipWithIndex) {
+            this(oddPayload, i)(idx) := multMap(m)
           }
         }
       }
 
-      val fsm = new StateMachine {
-        val idle = new State with EntryPoint
-        val compute = new State
-        val finish = new State
-
-        idle.whenIsActive {
-          when(isValid) {
-            haltIt()
-            for (i <- 0 until cp.threadNumPerWarp) {
-              val rs1U = divCtrl(RS1.value, i).asUInt
-              val rs2U = divCtrl(RS2.value, i).asUInt
-              dividendReg(i) := Mux(signedOp && rs1U.msb, U(0, 32 bits) - rs1U, rs1U)
-              divisorReg(i) := Mux(signedOp && rs2U.msb, U(0, 32 bits) - rs2U, rs2U)
-              quotientReg(i) := 0
-              remainderReg(i) := 0
+      if (dp.skipChunkBits == 0) {
+        for (i <- 0 until cp.threadNumPerWarp) {
+          this(initDividend, i) := laneAbsDiv(i)
+        }
+        this(initIters) := U(maxIters, iterWidth bits)
+      } else {
+        val numChunks = 32 / dp.skipChunkBits
+        val itersPerChunk = dp.skipChunkBits / dp.bitsPerCycle
+        val chunkNonZero = Vec.tabulate(numChunks) { c =>
+          (0 until cp.threadNumPerWarp)
+            .map { i =>
+              this(cp.threadMask)(i) && !laneDivZero(i) &&
+                laneAbsDiv(i)(c * dp.skipChunkBits, dp.skipChunkBits bits).orR
             }
-            iterCnt.clear()
-            goto(compute)
-          }
+            .reduce(_ || _)
+        }
+        val topChunkOh = OHMasking.last(chunkNonZero)
+
+        this(initIters) := MuxOH.or(
+          topChunkOh,
+          (0 until numChunks).map(c => U((c + 1) * itersPerChunk, iterWidth bits)),
+          bypassIfSingle = false
+        )
+        for (i <- 0 until cp.threadNumPerWarp) {
+          this(initDividend, i) := MuxOH.or(
+            topChunkOh,
+            (0 until numChunks).map { c =>
+              val skipBits = (numChunks - 1 - c) * dp.skipChunkBits
+              (laneAbsDiv(i) << skipBits).resize(32)
+            },
+            bypassIfSingle = false
+          )
+        }
+      }
+    }
+
+    val computeStage = new divCtrl.Area {
+      val running = RegInit(False)
+      val remIters = Reg(UInt(iterWidth bits)) init 0
+      val workDividend = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)))
+      val workQuotient = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)))
+      val workRemainder = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)))
+
+      val curIters = Mux(running, remIters, this(initIters))
+      val zeroIter = curIters === 0
+      val lastIter = curIters <= 1
+
+      for (i <- 0 until cp.threadNumPerWarp) {
+        val curDiv = Mux(running, workDividend(i), this(initDividend, i))
+        val curQuot = Mux(running, workQuotient(i), U(0, 32 bits))
+        val curRem = Mux(running, workRemainder(i), U(0, 32 bits))
+        val mults = reconstructMults(
+          this(absDivisor, i),
+          oddMults.map(p => this(p, i))
+        )
+
+        var d = curDiv
+        var q = curQuot
+        var r = curRem
+        for (_ <- 0 until dp.stagesPerCycle) {
+          val (dNext, qNext, rNext) = radixStep(d, mults, q, r)
+          d = dNext
+          q = qNext
+          r = rNext
         }
 
-        compute.whenIsActive {
+        val dz = this(divByZero, i)
+        // `zeroIter` only occurs when `!running`, where `initRemainder` already
+        // holds `0` for normal lanes and raw `rs1` for `divByZero` lanes.
+        this(finalQuotient, i) := Mux(zeroIter, U(0, 32 bits), q)
+        this(finalRemainder, i) := Mux(zeroIter || dz, this(initRemainder, i), r)
+
+        when(isValid && !lastIter) {
+          workDividend(i) := d
+          workQuotient(i) := q
+          workRemainder(i) := r
+        }
+      }
+
+      when(isValid) {
+        when(!lastIter) {
           haltIt()
-          for (i <- 0 until cp.threadNumPerWarp) {
-            var d = dividendReg(i)
-            var q = quotientReg(i)
-            var r = remainderReg(i)
-            for (_ <- 0 until dp.bitsPerCycle) {
-              val (dNext, qNext, rNext) = divStep(d, divisorReg(i), q, r)
-              d = dNext
-              q = qNext
-              r = rNext
-            }
-            dividendReg(i) := d
-            quotientReg(i) := q
-            remainderReg(i) := r
-          }
-          iterCnt.increment()
-          when(iterCnt.willOverflow) {
-            goto(finish)
+          running := True
+          remIters := curIters - 1
+        } otherwise {
+          when(down.isFiring) {
+            running := False
           }
         }
+      }
+    }
 
-        finish.whenIsActive {
-          when(divCtrl.down.isFiring) {
-            goto(idle)
+    val postStage = new postNode.Area {
+      val op = this(pre.op)
+      this(RD.strb).setAll()
+
+      for (i <- 0 until cp.threadNumPerWarp) {
+        val dz = this(divByZero, i)
+        val ovf = this(overflow, i)
+        val qNeg = this(quotientNeg, i)
+        val rNeg = this(remainderNeg, i)
+        val qAbs = this(finalQuotient, i)
+        val rAbs = this(finalRemainder, i)
+
+        switch(op) {
+          is(OPType.DIV) {
+            val signedQ = Mux(qNeg, (U(0, 32 bits) - qAbs).asBits, qAbs.asBits)
+            this(RD.value, i) := Mux(
+              dz,
+              B"32'hFFFFFFFF",
+              Mux(ovf, B"32'h80000000", signedQ)
+            )
+          }
+          is(OPType.DIVU) {
+            this(RD.value, i) := Mux(dz, B"32'hFFFFFFFF", qAbs.asBits)
+          }
+          is(OPType.REM) {
+            val signedR = Mux(rNeg, (U(0, 32 bits) - rAbs).asBits, rAbs.asBits)
+            this(RD.value, i) := Mux(
+              dz,
+              rAbs.asBits,
+              Mux(ovf, B"32'h0", signedR)
+            )
+          }
+          is(OPType.REMU) {
+            this(RD.value, i) := rAbs.asBits
           }
         }
       }

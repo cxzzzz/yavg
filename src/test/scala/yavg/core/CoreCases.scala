@@ -7,6 +7,7 @@ import yavg.YavgCoreParam
 import yavg.emu.CoreEmulator
 import yavg.isa.YavgCoreContext
 import yavg.rtl.core.YavgCore
+import yavg.rtl.core.execute.{IntDivParam, IntDivPlugin}
 import yavg.rtl.core.execute.loadstore.{CoalescedLoadStorePlugin, LoadStoreService}
 import yavg.rtl.core.issue.scoreboard.EntryBasedWarpScoreboardPlugin
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
@@ -71,6 +72,20 @@ class CoreCases extends AnyFlatSpec with Matchers {
 
     val runner = SimRunner(hw, emu, CoreTarget, checkers = coreCheckers, workspaceName = Some("YavgCore_coalescedLsu64"))
     val cases = InstrRandomCases.all(cp, runner.supportedInstrs)
+    runner.run(cases)
+  }
+
+  "intdiv radix-2 baseline" should "sim pass" taggedAs(
+    new Tag("intDivBaseline")
+  ) in {
+    val cp = YavgCoreParam()
+    def hw = YavgCore.default(cp).replacePlugin[IntDivPlugin](
+      new IntDivPlugin(cp, IntDivParam(radixBits = 1, stagesPerCycle = 2, skipChunkBits = 0))
+    )
+    def emu = new CoreEmulator(new YavgCoreContext(cp))
+
+    val runner = SimRunner(hw, emu, CoreTarget, checkers = coreCheckers, workspaceName = Some("YavgCore_intDivRadix2"))
+    val cases = InstrDirectedCases.all(cp).filter(tc => tc.name.startsWith("DIV") || tc.name.startsWith("REM"))
     runner.run(cases)
   }
 
