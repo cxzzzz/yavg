@@ -118,14 +118,14 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
     }
 
     val readyWarps = activeWarps & ~stalledWarps & hasCreditMask
-    val maskedReadyWarps = OHMasking.first(readyWarps)
-    val selWid = OHToUInt(maskedReadyWarps)
     val selWidValid = readyWarps =/= 0
 
     val uuidCtr = Reg(UInt(cp.uuidWidth bits)) init 0
 
     val selStream = new Stream(NoData())
     selStream.valid := selWidValid
+    val maskedReadyWarps = OHMasking.roundRobinNext(readyWarps, selStream.fire)
+    val selWid = OHToUInt(maskedReadyWarps)
     when(selStream.fire) {
       uuidCtr := (uuidCtr + 1).resized
     }
