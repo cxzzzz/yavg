@@ -5,6 +5,7 @@ import spinal.core.IntBuilder
 import spinal.lib.bus.misc.SizeMapping
 import spinal.lib.misc.pipeline.Payload
 import yavg.rtl.core.YavgCore
+import yavg.rtl.lib.cache.CacheParam
 
 case class YavgCoreParam(
                         pcWidth:Int = 32,
@@ -33,6 +34,7 @@ case class YavgSocketParam(
                             coreParam: YavgCoreParam = YavgCoreParam(),
                             coreNum: Int = 1,
                             sharedMemMap: SizeMapping = SizeMapping(0x80000000L ,1024 KiB),
+                            iCacheParam: CacheParam = CacheParam(),
                           )
 
 case class YavgTopParam(
