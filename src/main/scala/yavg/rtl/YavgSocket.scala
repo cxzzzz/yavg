@@ -53,9 +53,8 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore) extend
 
   private val extMemCap = Handle(
     BmbAccessCapabilities(
-      addressWidth = dataBusParam.access.addressWidth max iCaches.head.memParam.access.addressWidth,
-      dataWidth = dataBusParam.access.dataWidth,
-      lengthWidthMax = log2Up(dataBusParam.access.byteCount)
+      addressWidth = cp.addrWidth,
+      dataWidth = dataBusParam.access.dataWidth
     )
   )
   private val extMemReq = Handle[BmbAccessParameter]

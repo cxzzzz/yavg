@@ -21,6 +21,7 @@ class ReadOnlyCache(
   require(cpuDataWidth >= 8 && isPow2(cpuDataWidth), s"cpuDataWidth ($cpuDataWidth) must be a power of 2 >= 8")
   require(memDataWidth >= cpuDataWidth && isPow2(memDataWidth), s"memDataWidth ($memDataWidth) must be a power of 2 >= cpuDataWidth ($cpuDataWidth)")
   require((param.lineBytes * 8) >= memDataWidth && (param.lineBytes * 8) % memDataWidth == 0, s"lineBytes (${param.lineBytes}) must be a multiple of memBeatBytes ($memBeatBytes)")
+  require(param.lineBytes <= Bmb.boundarySize, s"lineBytes (${param.lineBytes}) must not exceed BMB burst boundary (${Bmb.boundarySize})")
   require(param.lineBytes >= cpuWordBytes * 2, s"lineBytes (${param.lineBytes}) must hold at least 2 CPU words ($cpuWordBytes B each)")
   require(addrWidth > param.lineOffsetWidth + param.indexWidth, s"addrWidth ($addrWidth) must exceed lineOffsetWidth + indexWidth")
 
@@ -31,14 +32,14 @@ class ReadOnlyCache(
   private val dataAddrWidth = param.indexWidth + beatIdxWidth
   private val tagWidth = addrWidth - param.indexWidth - param.lineOffsetWidth
   private val wordAlignShift = log2Up(cpuWordBytes)
-  private val beatAlignShift = log2Up(memBeatBytes)
 
   val memParam = BmbAccessParameter(addrWidth, memDataWidth)
     .addSources(
-      burstLen,
+      1,
       BmbSourceParameter(
         contextWidth = 0,
-        lengthWidth = beatAlignShift,
+        lengthWidth = param.lineOffsetWidth,
+        alignment = BmbParameter.BurstAlignement.LENGTH,
         canWrite = false,
         canMask = false,
         maximumPendingTransaction = 1
@@ -158,25 +159,13 @@ class ReadOnlyCache(
     // and breaks the combinational ready path back into frontend.tagCheckCtrl.
     private val (reqCmd, rspCmd) = StreamFork2(refill.cmd.halfPipe(), synchronous = false)
 
-    private val reqEmitter = new Area {
-      private val beatCnt = Counter(burstLen)
-      io.mem.cmd.setIdle()
-      reqCmd.setBlocked()
-
-      when(reqCmd.valid) {
-        val reqAddr = decodeAddr(reqCmd.address)
-        io.mem.cmd.valid := True
-        io.mem.cmd.setRead()
-        io.mem.cmd.address := reqAddr.tag @@ reqAddr.setIdx @@ beatCnt.value @@ U(0, beatAlignShift bits)
-        io.mem.cmd.length := memBeatBytes - 1
-        io.mem.cmd.source := beatCnt.value
-        io.mem.cmd.last := True
-        reqCmd.ready := io.mem.cmd.ready && beatCnt.willOverflowIfInc
-
-        when(io.mem.cmd.fire) {
-          beatCnt.increment()
-        }
-      }
+    io.mem.cmd.translateFrom(reqCmd) { (cmd, req) =>
+      val reqAddr = decodeAddr(req.address)
+      cmd.setRead()
+      cmd.address := reqAddr.tag @@ reqAddr.setIdx @@ U(0, param.lineOffsetWidth bits)
+      cmd.length := param.lineBytes - 1
+      cmd.source := 0
+      cmd.last := True
     }
 
     private val rspCollector = new Area {
@@ -197,7 +186,7 @@ class ReadOnlyCache(
         }
 
         val rspAddr = decodeAddr(rspCmd.address)
-        val rspBeat = io.mem.rsp.source
+        val rspBeat = beatCnt.value
         val targetBeatHit = rspBeat === rspAddr.beatIdx
         val targetWord = io.mem.rsp.data.subdivideIn(cpuDataWidth bits)(rspAddr.subWord)
         val isLast = beatCnt.willOverflowIfInc
@@ -211,6 +200,8 @@ class ReadOnlyCache(
         }
 
         when(io.mem.rsp.fire) {
+          assert(io.mem.rsp.isSuccess, "ReadOnlyCache received BMB error response")
+          assert(io.mem.rsp.last === isLast, "ReadOnlyCache refill burst length mismatch")
           dataWrite.valid := True
           dataWrite.way := rspCmd.victimWay
           dataWrite.addr := rspAddr.setIdx @@ rspBeat
