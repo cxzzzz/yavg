@@ -1,10 +1,8 @@
 package yavg.rtl.core.execute.loadstore
 
 import spinal.core._
-import yavg.rtl.lib.bus.CoreMemBus
+import spinal.lib.bus.bmb.Bmb
 
 trait LoadStoreService {
-  val memIf: Vec[CoreMemBus[DataMemFlags, Bits]]
+  val memIf: Vec[Bmb]
 }
-
-case class DataMemFlags() extends Bundle

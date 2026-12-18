@@ -1,89 +1,93 @@
 package yavg.rtl.lib.bus
 
 import spinal.core._
-import spinal.lib.{StreamArbiterFactory, StreamDemux, slave}
+import spinal.lib._
+import spinal.lib.bus.bmb.{Bmb, BmbAccessCapabilities, BmbArbiter, BmbOnChipRam, BmbParameter, BmbSourceParameter}
 
-class MultiBankMem[FT<:Data, TT<:Data](memSize:BigInt, bankNum:Int, portNum:Int,
-                                       busConfig: CoreMemBusConfig[FT, TT]) extends Component {
+import scala.collection.mutable
 
-    assert(log2Up(memSize) == busConfig.addrWidth)
-    import busConfig._
-    val io = new Bundle {
-        val bus = Vec.fill(portNum){slave(CoreMemBus(busConfig))}
-    }
+object MultiBankMem {
+  def busCapabilities(memSize: BigInt, dataWidth: Int): BmbAccessCapabilities =
+    BmbOnChipRam.busCapabilities(size = memSize, dataWidth = dataWidth)
+}
 
-    case class demuxBusTag() extends Bundle {
-        val portIdx = UInt(log2Up(portNum) bits)
-        val tag = cloneOf(tagGen)
-    }
+/** Word-interleaved multi-bank shared memory backed by standard BmbOnChipRam banks. */
+class MultiBankMem(
+    val memSize: BigInt,
+    val bankNum: Int,
+    val portNum: Int,
+    val busParam: BmbParameter
+) extends Component {
+  private val wordAlignShift = busParam.access.wordRangeLength
+  private val bankIdxWidth = log2Up(bankNum)
+  private val bankSize = memSize / bankNum
+  private val bankAddrWidth = log2Up(bankSize)
 
-    val demuxedBusConfig = busConfig.copy(
-        tagGen = demuxBusTag(),
-        addrWidth = log2Up(memSize/bankNum)
+  require(isPow2(memSize) && log2Up(memSize) == busParam.access.addressWidth)
+  require(isPow2(bankNum) && bankNum >= 1 && bankSize >= busParam.access.byteCount)
+  require(portNum >= 1)
+  require(busParam.access.canRead && busParam.access.canWrite && busParam.access.canMask)
+  require(!busParam.access.allowBurst, "MultiBankMem only supports single-beat accesses")
+  // Round-robin bank response arbitration preserves BMB same-source ordering only when either
+  // single-banked or each source has at most one transaction in flight.
+  require(
+    bankNum == 1 || busParam.access.sources.values.forall(_.maximumPendingTransaction == 1),
+    "Multi-bank MultiBankMem requires maximumPendingTransaction == 1 per source"
+  )
+
+  val io = new Bundle {
+    val bus = Vec.fill(portNum)(slave(Bmb(busParam)))
+  }
+
+  private val bankInputParam = busParam.copy(
+    access = busParam.access.copy(addressWidth = bankAddrWidth)
+  )
+
+  private val portIdxWidth = log2Up(portNum)
+  private val bankOutputSources = mutable.LinkedHashMap[Int, BmbSourceParameter]()
+  for (pIdx <- 0 until portNum; (srcId, srcParam) <- bankInputParam.access.sources) {
+    bankOutputSources((srcId << portIdxWidth) | pIdx) = srcParam
+  }
+  private val bankOutputParam = bankInputParam.copy(
+    access = bankInputParam.access.copy(sources = bankOutputSources)
+  )
+
+  val banks = Seq.fill(bankNum) {
+    new BmbOnChipRam(p = bankOutputParam, size = bankSize)
+  }
+
+  private val bankArbiters = Seq.tabulate(bankNum) { b =>
+    val arb = new BmbArbiter(
+      inputsParameter = Seq.fill(portNum)(bankInputParam),
+      outputParameter = bankOutputParam,
+      lowerFirstPriority = false
     )
+    arb.io.output >> banks(b).io.bus
+    arb
+  }
 
-    val banks = Seq.fill(bankNum){
-        new SinglePortMem(memSize = memSize/bankNum, config = demuxedBusConfig)
+  val portLogics = for (p <- 0 until portNum) yield new Area {
+    val cmd = io.bus(p).cmd
+    val rowIdx = UInt(bankAddrWidth - wordAlignShift bits)
+    val bankIdx = UInt(bankIdxWidth bits)
+    val byteOff = UInt(wordAlignShift bits)
+    (rowIdx, bankIdx, byteOff) := cmd.address
+
+    when(cmd.valid) {
+      assert(byteOff === 0, "MultiBankMem requires word-aligned accesses")
+      assert(cmd.last, "MultiBankMem only supports single-beat accesses")
     }
 
-    val demuxedReqs = Vec.fill(bankNum){
-        Vec.fill(portNum){CoreMemBusReq(demuxedBusConfig)}
-    }
-    val demuxedRsps = Vec.fill(portNum){
-        Vec.fill(bankNum){CoreMemBusRsp(demuxedBusConfig)}
-    }
-
-
-    for (i <- 0 until portNum) new Area{
-        val reqDemux = new StreamDemux(CoreMemBusReqPayload(demuxedBusConfig), bankNum)
-
-        val addrInBank = UInt(log2Up(memSize/bankNum) bits)
-        val bankIdx = UInt(log2Up(bankNum) bits)
-        (addrInBank(log2Up(dataWidth/8) until addrInBank.getWidth) , bankIdx,addrInBank(0 until log2Up(dataWidth/8)) ) := io.bus(i).req.address
-        when(io.bus(i).req.valid){
-            assert(addrInBank(0 until log2Up(dataWidth/8)) === 0)
-        }
-        reqDemux.io.input.translateFrom(io.bus(i).req){
-            (dst, src) => {
-                dst.data := src.data
-                dst.mask := src.mask
-                dst.write := src.write
-                dst.flags := src.flags
-                dst.address := addrInBank
-                dst.tag.tag := src.tag
-                dst.tag.portIdx := i
-                //dst.assignSomeByName(src)
-                //dst.tag.portIdx := i
-                //dst.tag.tag := src.tag
-            }
-        }
-        reqDemux.io.select := bankIdx
-        for(j <- 0 until bankNum) {
-           reqDemux.io.outputs(j) <> demuxedReqs(j)(i)
-        }
+    val demuxedCmds = StreamDemux(cmd, bankIdx, bankNum)
+    for (b <- 0 until bankNum) {
+      bankArbiters(b).io.inputs(p).cmd.translateFrom(demuxedCmds(b)) { (dst, src) =>
+        dst.fragment.weakAssignFrom(src.fragment)
+        dst.last := src.last
+        dst.fragment.address.removeAssignments() := rowIdx @@ byteOff
+      }
     }
 
-    for (i <- 0 until bankNum){
-        val arbiter = StreamArbiterFactory().roundRobin.buildOn(demuxedReqs(i))
-        banks(i).io.bus.req  << arbiter.io.output
-
-        val rspDemux = new StreamDemux(CoreMemBusRspPayload(demuxedBusConfig), portNum)
-        rspDemux.io.input << banks(i).io.bus.rsp
-        rspDemux.io.select := banks(i).io.bus.rsp.tag.portIdx
-
-        for(j <- 0 until portNum) {
-            rspDemux.io.outputs(j) >> demuxedRsps(j)(i)
-        }
-    }
-
-    for(i <- 0 until portNum) {
-        val arbiter = StreamArbiterFactory().roundRobin.buildOn(demuxedRsps(i))
-        val arbiteredRsp = CoreMemBusRsp(demuxedBusConfig)
-        arbiteredRsp.translateFrom(arbiter.io.output){
-            case (dst, src) => dst := src
-        }
-        io.bus(i).rsp.connectFrom(arbiteredRsp,
-            tagAssignment = (dst:TT, src:demuxBusTag) => dst := src.tag
-        )
-    }
+    val bankRsps = bankArbiters.map(_.io.inputs(p).rsp)
+    io.bus(p).rsp << StreamArbiterFactory().roundRobin.on(bankRsps)
+  }
 }

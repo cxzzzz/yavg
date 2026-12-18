@@ -3,6 +3,7 @@ package yavg.rtl
 import spinal.core._
 import spinal.lib._
 import spinal.lib.bus.amba4.axi.{Axi4Config, Axi4Shared, Axi4SharedArbiter, Axi4SharedDecoder, Axi4SharedOnChipRam}
+import spinal.lib.bus.bmb.BmbToAxi4SharedBridgeAssumeInOrder
 import spinal.lib.com.uart.{Uart, UartCtrlMemoryMappedConfig}
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.schedule.BaseDcrs
@@ -30,15 +31,31 @@ class YavgSoc(val tp: YavgTopParam,
 
   val socket = new YavgSocket(tp.socketParam, coreGen)
   socket.io.baseDcrs << io.baseDcrs
-  val socketMemBus = socket.io.mem.toAxi4Shared().pipelined(
+
+  // Safe while downstream Axi4SharedDecoder + on-chip/UART slaves execute R/W strictly in-order;
+  // switch to an out-of-order-safe bridge if external/DDR AXI slaves are attached before Step 2.
+  val socketBridge = BmbToAxi4SharedBridgeAssumeInOrder(socket.io.mem.p, pendingMax = 16)
+  socketBridge.io.input << socket.io.mem
+  val socketMemBus = socketBridge.io.output.pipelined(
     arw = StreamPipe.FULL,
     w = StreamPipe.FULL,
     b = StreamPipe.FULL,
-    r = StreamPipe.FULL,
+    r = StreamPipe.FULL
   )
 
+  private val loaderIdWidth = if (loaderAxiConfig.useId) loaderAxiConfig.idWidth else 0
+  private val socketIdWidth = if (socketMemBus.config.useId) socketMemBus.config.idWidth else 0
+  val axiArbiterConfig = loaderAxiConfig.copy(
+    useId = true,
+    idWidth = loaderIdWidth.max(socketIdWidth) + log2Up(2),
+    useLen = true,
+    useResp = true,
+    useLast = true,
+    useSize = true,
+    useStrb = true
+  )
   val axiArbiter = new Axi4SharedArbiter(
-    socketMemBus.config.copy(idWidth = socketMemBus.config.idWidth + log2Up(2)),
+    axiArbiterConfig,
     readInputsCount = 0, writeInputsCount = 0, sharedInputsCount = 2,
     routeBufferSize = 4
   )

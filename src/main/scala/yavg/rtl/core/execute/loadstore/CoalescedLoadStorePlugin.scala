@@ -1,6 +1,7 @@
 package yavg.rtl.core.execute.loadstore
 
 import spinal.core._
+import spinal.lib.bus.bmb.{Bmb, BmbAccessParameter, BmbSourceParameter}
 import spinal.lib.{Flow, OHMasking, OHToUInt, Stream, master}
 import spinal.lib.misc.pipeline.{Node, Payload}
 import yavg.YavgCoreParam
@@ -9,7 +10,6 @@ import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.rtl.lib.bus.{CoreMemBus, CoreMemBusConfig}
 import yavg.rtl.lib.pipeline.CtrlLink
 
 case class CoalescedLoadStoreMemTag(
@@ -17,6 +17,7 @@ case class CoalescedLoadStoreMemTag(
     threadNumPerWarp: Int,
     dCacheDataWidth: Int
 ) extends Bundle {
+  val isStore = Bool()
   val bufIdx = UInt(log2Up(bufDepth) bits)
   val threadMap = Vec.fill(threadNumPerWarp) {
     Flow(UInt(log2Up(dCacheDataWidth / 8) bits))
@@ -71,18 +72,15 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     cp.threadNumPerWarp,
     cp.dCacheDataWidth
   )
+  private val cacheBytes = cp.dCacheDataWidth / 8
+  private val cacheAlignShift = log2Up(cacheBytes)
+  private val lsuBmbParam = BmbAccessParameter(cp.addrWidth, cp.dCacheDataWidth)
+    .addSources(1, BmbSourceParameter(contextWidth = memTagGen.getBitsWidth, lengthWidth = cacheAlignShift))
+    .toBmbParameter()
+
   lazy val memIf = host.rework {
     Vec.fill(1) {
-      master(
-        CoreMemBus(
-          CoreMemBusConfig(
-            dataWidth = cp.dCacheDataWidth,
-            addrWidth = cp.addrWidth,
-            flagsGen = DataMemFlags(),
-            tagGen = Bits(memTagGen.getBitsWidth bit)
-          )
-        )
-      )
+      master(Bmb(lsuBmbParam))
     }
   }
 
@@ -99,14 +97,12 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     ) >> reorderOutCtrl >-> pre.wbNode
 
     val immExt = Payload(SInt(cp.xlen bits))
-    val addrOffsetInCache = Payload(UInt(log2Up(cp.dCacheDataWidth / 8) bits))
-    // val addrInCache = Payload(UInt(log2Up(cp.dCacheAddrWidth) bits))
-    val addr = Payload(UInt(cp.xlen bits))
-    val reqAddr = Payload(UInt(cp.addrWidth bits))
-    val reqStrb = Payload(Bits(cp.dCacheDataWidth / 8 bits))
+    val lineIdx = Payload(UInt(cp.addrWidth - cacheAlignShift bits))
+    val addrOffsetInCache = Payload(UInt(cacheAlignShift bits))
+    val reqStrb = Payload(Bits(cacheBytes bits))
     val reqData = Payload(Bits(cp.dCacheDataWidth bits))
     val reqThreadMap = Payload(Vec.fill(cp.threadNumPerWarp) {
-      Flow(UInt(log2Up(cp.dCacheDataWidth / 8) bits))
+      Flow(UInt(cacheAlignShift bits))
     })
 
     val isFirstReq, isLastReq = Payload(Bool())
@@ -115,18 +111,10 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
       immExt := this(IMM_I.value).asSInt.resize(cp.xlen)
 
       val strbPre =
-        ((U(1) << pre.dataSize) - 1).asBits.resize(cp.dCacheDataWidth / 8)
+        ((U(1) << pre.dataSize) - 1).asBits.resize(cacheBytes)
       for (i <- 0 until cp.threadNumPerWarp) {
-        this(addr, i) := (this(
-          RS1.value,
-          i
-        ).asUInt.intoSInt + immExt).asUInt.resized
-        this(addrOffsetInCache, i) := this(addr, i)(
-          0 until log2Up(cp.dCacheDataWidth / 8)
-        )
-        this(reqAddr, i) := this(addr, i)(
-          log2Up(cp.dCacheDataWidth / 8) until cp.addrWidth
-        ) << log2Up(cp.dCacheDataWidth / 8)
+        val fullAddr = (this(RS1.value, i).asUInt.intoSInt + immExt).asUInt.resize(cp.addrWidth)
+        (this(lineIdx, i), this(addrOffsetInCache, i)) := fullAddr
         this(reqStrb, i) := (strbPre |<< this(addrOffsetInCache, i))
         this(reqData, i) := (this(RS2.value, i) << (8 * this(
           addrOffsetInCache,
@@ -143,11 +131,11 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
       val firstReqIndex =
         OHToUInt(OHMasking.first(cp.threadMask & (~coalescedMask)))
 
-      reqAddr := Vec((0 until cp.threadNumPerWarp).map(this(reqAddr, _)))(
+      lineIdx := Vec((0 until cp.threadNumPerWarp).map(this(lineIdx, _)))(
         firstReqIndex
       )
       val hitMask = Vec(
-        (0 until cp.threadNumPerWarp).map(this(reqAddr, _) === reqAddr)
+        (0 until cp.threadNumPerWarp).map(this(lineIdx, _) === lineIdx)
       ).asBits & cp.threadMask
 
       reqStrb := (0 until cp.threadNumPerWarp)
@@ -244,6 +232,7 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     reorderInAddr := rspDataBuf.push.payload.bufIdx
     val req = new reqNode.Area {
       val reqTag = memTagGen
+      reqTag.isStore := pre.op === OPType.ST
       reqTag.bufIdx := Mux(
         isFirstReq,
         reorderInAddr,
@@ -251,12 +240,19 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
       )
       reqTag.threadMap := reqThreadMap
 
-      this.driveTo(memIf(0).req) { (dst, _) =>
+      this.driveTo(memIf(0).cmd) { (dst, _) =>
+        dst.source := 0
         dst.mask := reqStrb
         dst.data := reqData
-        dst.write := pre.op === OPType.ST
-        dst.address := reqAddr
-        dst.tag := reqTag.asBits
+        when(pre.op === OPType.ST) {
+          dst.setWrite()
+        } otherwise {
+          dst.setRead()
+        }
+        dst.address := lineIdx @@ U(0, cacheAlignShift bits)
+        dst.length := cacheBytes - 1
+        dst.context := reqTag.asBits
+        dst.last := True
       }
     }
 
@@ -271,9 +267,10 @@ class CoalescedLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
       }
     }
 
-    rspDataBuf.update.translateFrom(memIf(0).rsp.toFlow) { (dst, src) =>
+    val loadRsp = memIf(0).rsp.throwWhen(memIf(0).rsp.context.as(memTagGen).isStore)
+    rspDataBuf.update.translateFrom(loadRsp.toFlow) { (dst, src) =>
       {
-        val rspTag = src.tag.as(memTagGen)
+        val rspTag = src.context.as(memTagGen)
         dst.bufIdx := rspTag.bufIdx
         for (i <- 0 until cp.threadNumPerWarp) {
           dst.threadMask(i) := rspTag.threadMap(i).valid

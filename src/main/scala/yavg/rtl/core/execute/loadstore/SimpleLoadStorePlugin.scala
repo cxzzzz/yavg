@@ -1,6 +1,7 @@
 package yavg.rtl.core.execute.loadstore
 
 import spinal.core._
+import spinal.lib.bus.bmb.{Bmb, BmbAccessParameter, BmbSourceParameter}
 import spinal.lib.misc.pipeline.{Node, Payload}
 import spinal.lib.{OHMasking, OHToUInt, Stream, master}
 import yavg.YavgCoreParam
@@ -10,12 +11,7 @@ import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.lib.{SlotPool, UpDownCounter}
-import yavg.rtl.lib.bus.{CoreMemBus, CoreMemBusConfig}
 import yavg.rtl.lib.pipeline.CtrlLink
-
-case class SimpleLoadStoreMemTag(rspBufSize: Int) extends Bundle {
-  val slotId = UInt(log2Up(rspBufSize) bits)
-}
 
 class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     extends ExecutePlugin
@@ -64,21 +60,18 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     setup()
   }
 
-  private def memTagGen = SimpleLoadStoreMemTag(rspBufSize)
+  private val wordBytes = cp.xlen / 8
+  private val wordAlignShift = log2Up(wordBytes)
+  private val lsuBmbParam = BmbAccessParameter(cp.addrWidth, cp.xlen)
+    .addSources(
+      rspBufSize,
+      BmbSourceParameter(contextWidth = 0, lengthWidth = wordAlignShift, maximumPendingTransaction = 1)
+    )
+    .toBmbParameter()
 
   lazy val memIf = host.rework {
     Vec.fill(cp.threadNumPerWarp) {
-      master(
-        CoreMemBus(
-          CoreMemBusConfig(
-            dataWidth = cp.xlen,
-            addrWidth = cp.addrWidth,
-            flagsGen = DataMemFlags(),
-            tagGen = Bits(memTagGen.getBitsWidth bits),
-            withWriteRsp = true
-          )
-        )
-      )
+      master(Bmb(lsuBmbParam))
     }
   }
 
@@ -152,17 +145,14 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     }
 
     val immExt = Payload(SInt(cp.xlen bits))
-    val addrOffset = Payload(UInt(log2Up(cp.xlen / 8) bits))
-    val addr = Payload(UInt(cp.xlen bits))
+    val wordIdx = Payload(UInt(cp.addrWidth - wordAlignShift bits))
+    val addrOffset = Payload(UInt(wordAlignShift bits))
     val in_ = new inNode.Area {
       immExt := this(IMM_I.value).asSInt.resize(cp.xlen)
 
       for (i <- 0 until cp.threadNumPerWarp) {
-        this(addr, i) := (this(
-          RS1.value,
-          i
-        ).asUInt.intoSInt + immExt).asUInt.resized
-        this(addrOffset, i) := this(addr, i)(0 until log2Up(cp.xlen / 8))
+        val fullAddr = (this(RS1.value, i).asUInt.intoSInt + immExt).asUInt.resize(cp.addrWidth)
+        (this(wordIdx, i), this(addrOffset, i)) := fullAddr
         when(this.isFiring && cp.threadMask(i) && pre.op =/= OPType.FENCE) {
           assert(this(addrOffset, i) % pre.dataSize === 0)
         }
@@ -180,27 +170,28 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
     for (i <- 0 until cp.threadNumPerWarp) {
       val reqForkNode = reqForkNodes(i)
-      val memReq = memIf(i).req
+      val memCmd = memIf(i).cmd
       val reqFork = new reqForkNode.Area {
 
         this.ready := False
-        memReq.setIdle()
+        memCmd.setIdle()
 
-        val memByte = memReq.data.getBitsWidth / 8
-        val strbPre = ((U(1, memByte bits) |<< pre.dataSize) - 1).asBits
+        val strbPre = ((U(1, wordBytes bits) |<< pre.dataSize) - 1).asBits
 
         when(cp.threadMask(i)) {
-          val reqTag = memTagGen
-          this.driveTo(memReq)((req, node) => {
-            reqTag.slotId := this(slotId)
-            req.tag := reqTag.asBits
-            req.address := ((this(addr, i) >> log2Up(memByte)) << log2Up(
-              memByte
-            )).resized
-            req.data := this(RS2.value, i) |<< (this(addrOffset, i) * 8)
-            req.mask := strbPre |<< this(addrOffset, i)
-            req.write := pre.op === OPType.ST
-          })
+          this.driveTo(memCmd) { (cmd, _) =>
+            cmd.source := this(slotId)
+            when(pre.op === OPType.ST) {
+              cmd.setWrite()
+            } otherwise {
+              cmd.setRead()
+            }
+            cmd.address := this(wordIdx, i) @@ U(0, wordAlignShift bits)
+            cmd.length := wordBytes - 1
+            cmd.data := this(RS2.value, i) |<< (this(addrOffset, i) * 8)
+            cmd.mask := strbPre |<< this(addrOffset, i)
+            cmd.last := True
+          }
         } otherwise {
           this.ready := True
           when(this.isFiring) {
@@ -212,12 +203,9 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
     for (i <- 0 until cp.threadNumPerWarp) {
       val memRsp = memIf(i).rsp
-      val memTag = memTagGen
-      memTag.assignFromBits(memRsp.tag)
-
-      memRsp.ready := !rspBuf.laneValid(memTag.slotId)(i)
+      memRsp.ready := !rspBuf.laneValid(memRsp.source)(i)
       when(memRsp.fire) {
-        rspBuf.writeLane(memTag.slotId, i, memRsp.data)
+        rspBuf.writeLane(memRsp.source, i, memRsp.data)
       }
     }
 

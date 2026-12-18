@@ -2,19 +2,13 @@ package yavg.rtl.core.fetch
 
 import spinal.core._
 import spinal.lib._
+import spinal.lib.bus.bmb.{Bmb, BmbAccessParameter, BmbSourceParameter}
 import spinal.lib.misc.pipeline._
 import yavg.YavgCoreParam
 import yavg.rtl.lib.plugin.FiberPlugin
-import yavg.rtl.lib.bus.{CoreMemBus, CoreMemBusConfig}
 import yavg.rtl.lib.pipeline.PipelineService
 
 import scala.collection.immutable.Seq
-
-case class InstrMemFlags() extends Bundle {}
-
-case class InstrMemTag(warpNum: Int) extends Bundle {
-  val wid = UInt(log2Up(warpNum) bits)
-}
 
 class FetchPlugin(cp: YavgCoreParam)
     extends FiberPlugin
@@ -24,17 +18,15 @@ class FetchPlugin(cp: YavgCoreParam)
   override def headNodes: Seq[Node] = Seq(logic.inNode)
   override def tailNodes: Seq[Node] = Seq(logic.outNode)
 
-  lazy val memIf = host.rework {
-    master(
-      CoreMemBus(
-        CoreMemBusConfig(
-          dataWidth = cp.instrWidth,
-          addrWidth = cp.iCacheAddWidth,
-          flagsGen = InstrMemFlags(),
-          tagGen = InstrMemTag(cp.warpNum)
-        )
-      )
+  private val fetchBmbParam = BmbAccessParameter(cp.iCacheAddWidth, cp.instrWidth)
+    .addSources(
+      cp.warpNum,
+      BmbSourceParameter(contextWidth = 0, lengthWidth = log2Up(cp.instrByte), canWrite = false, canMask = false)
     )
+    .toBmbParameter()
+
+  lazy val memIf = host.rework {
+    master(Bmb(fetchBmbParam))
   }
 
   val logic = during build new Area {
@@ -53,24 +45,24 @@ class FetchPlugin(cp: YavgCoreParam)
     Seq(reorderOutNode, rspNode) >> JoinL() >> joinNode >-> outNode
 
     val req = new reqNode.Area {
-      this.driveTo(memIf.req) { (r, _) =>
-        r.write := False
-        r.mask.setAll()
-        r.data := 0
-        r.address := pc
-        r.tag.wid := warpId
+      this.driveTo(memIf.cmd) { (cmd, _) =>
+        cmd.setRead()
+        cmd.address := pc
+        cmd.length := cp.instrByte - 1
+        cmd.source := warpId
+        cmd.last := True
       }
-      when(memIf.req.fire) {
+      when(memIf.cmd.fire) {
         assert(
-          pc % (instrWidth / 8) === 0,
-          s"PC must be aligned to ${instrWidth / 8} bytes"
+          pc % cp.instrByte === 0,
+          s"PC must be aligned to ${cp.instrByte} bytes"
         )
       }
     }
 
     reorderInAddr := reorderInNode(warpId)
 
-    reorderOutAddr := memIf.rsp.tag.wid
+    reorderOutAddr := memIf.rsp.source
     rspNode.driveFrom(memIf.rsp) { (node, rsp) =>
       node(instr) := rsp.data
     }
