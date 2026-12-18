@@ -1,101 +1,106 @@
 package yavg.rtl
 
 import spinal.core._
+import spinal.core.fiber.Handle
 import spinal.lib._
-import spinal.lib.bus.amba4.axi.{Axi4Config, Axi4Shared, Axi4SharedArbiter, Axi4SharedDecoder, Axi4SharedOnChipRam}
-import spinal.lib.bus.bmb.BmbToAxi4SharedBridgeAssumeInOrder
-import spinal.lib.com.uart.{Uart, UartCtrlMemoryMappedConfig}
+import spinal.lib.bus.bmb._
+import spinal.lib.com.uart.{BmbUartCtrl, Uart, UartCtrlMemoryMappedConfig}
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.schedule.BaseDcrs
 import yavg.{YavgCoreParam, YavgTopParam}
 
-import scala.collection.mutable
-import scala.language.postfixOps
-
-class YavgSoc(val tp: YavgTopParam,
-              coreGen: YavgCoreParam => YavgCore,
-              loaderAxiConfig: Axi4Config,
-              uartCtrlMemoryMappedConfig: UartCtrlMemoryMappedConfig) extends Component {
+class YavgSoc(
+    val tp: YavgTopParam,
+    coreGen: YavgCoreParam => YavgCore,
+    loaderBmbParam: BmbParameter,
+    uartCtrlMemoryMappedConfig: UartCtrlMemoryMappedConfig
+) extends Component {
   val sp = tp.socketParam
   val cp = sp.coreParam
   val memDataWidth = cp.xlen
 
+  assert(
+    (tp.uartMap.base & ((1L << BmbUartCtrl.addressWidth) - 1)) == 0,
+    s"uartMap base (0x${tp.uartMap.base.toString(16)}) must be aligned to ${1 << BmbUartCtrl.addressWidth} bytes"
+  )
+
   val io = new Bundle {
-    val loaderAxi = slave(Axi4Shared(loaderAxiConfig))
+    val loaderBmb = slave(Bmb(loaderBmbParam))
     val baseDcrs = slave(Stream(new BaseDcrs(cp.xlen)))
-    val uart = master(Uart(
-      ctsGen = uartCtrlMemoryMappedConfig.uartCtrlConfig.ctsGen,
-      rtsGen = uartCtrlMemoryMappedConfig.uartCtrlConfig.rtsGen
-    ))
+    val uart = master(
+      Uart(
+        ctsGen = uartCtrlMemoryMappedConfig.uartCtrlConfig.ctsGen,
+        rtsGen = uartCtrlMemoryMappedConfig.uartCtrlConfig.rtsGen
+      )
+    )
   }
 
   val socket = new YavgSocket(tp.socketParam, coreGen)
   socket.io.baseDcrs << io.baseDcrs
 
-  // Safe while downstream Axi4SharedDecoder + on-chip/UART slaves execute R/W strictly in-order;
-  // switch to an out-of-order-safe bridge if external/DDR AXI slaves are attached before Step 2.
-  val socketBridge = BmbToAxi4SharedBridgeAssumeInOrder(socket.io.mem.p, pendingMax = 16)
-  socketBridge.io.input << socket.io.mem
-  val socketMemBus = socketBridge.io.output.pipelined(
-    arw = StreamPipe.FULL,
-    w = StreamPipe.FULL,
-    b = StreamPipe.FULL,
-    r = StreamPipe.FULL
+  private val ic = BmbInterconnectGenerator()
+  ic.lock.retain()
+
+  private val loaderBus = Handle(io.loaderBmb)
+  private val socketBus = Handle(socket.io.mem)
+  ic.addMaster(accessRequirements = Handle(loaderBmbParam.access), bus = loaderBus)
+  ic.addMaster(accessRequirements = Handle(socket.io.mem.p.access), bus = socketBus)
+
+  private val romReq, globalMemReq, localMemReq, uartReq = Handle[BmbAccessParameter]
+  private val romBus, globalMemBus, localMemBus, uartBus = Handle[Bmb]
+
+  private val uartCap = BmbUartCtrl.getBmbCapabilities(
+    BmbAccessCapabilities(addressWidth = BmbUartCtrl.addressWidth, dataWidth = 32)
   )
 
-  private val loaderIdWidth = if (loaderAxiConfig.useId) loaderAxiConfig.idWidth else 0
-  private val socketIdWidth = if (socketMemBus.config.useId) socketMemBus.config.idWidth else 0
-  val axiArbiterConfig = loaderAxiConfig.copy(
-    useId = true,
-    idWidth = loaderIdWidth.max(socketIdWidth) + log2Up(2),
-    useLen = true,
-    useResp = true,
-    useLast = true,
-    useSize = true,
-    useStrb = true
+  ic.addSlave(
+    accessCapabilities = Handle(BmbOnChipRam.busCapabilities(tp.romMemMap.size, memDataWidth)),
+    accessRequirements = romReq,
+    bus = romBus,
+    mapping = Handle(tp.romMemMap)
   )
-  val axiArbiter = new Axi4SharedArbiter(
-    axiArbiterConfig,
-    readInputsCount = 0, writeInputsCount = 0, sharedInputsCount = 2,
-    routeBufferSize = 4
+  ic.addSlave(
+    accessCapabilities = Handle(BmbOnChipRam.busCapabilities(tp.globalMemMap.size, memDataWidth)),
+    accessRequirements = globalMemReq,
+    bus = globalMemBus,
+    mapping = Handle(tp.globalMemMap)
   )
-  axiArbiter.io.sharedInputs(0) << io.loaderAxi
-  axiArbiter.io.sharedInputs(1) << socketMemBus
-
-  val rom = new Axi4SharedOnChipRam(dataWidth = memDataWidth,
-    byteCount = tp.romMemMap.size, idWidth = axiArbiter.outputConfig.idWidth
+  ic.addSlave(
+    accessCapabilities = Handle(BmbOnChipRam.busCapabilities(tp.localMemMap.size, memDataWidth)),
+    accessRequirements = localMemReq,
+    bus = localMemBus,
+    mapping = Handle(tp.localMemMap)
   )
-  val globalMem = new Axi4SharedOnChipRam(dataWidth = memDataWidth,
-    byteCount = tp.globalMemMap.size, idWidth = axiArbiter.outputConfig.idWidth
-  )
-  val localMem = new Axi4SharedOnChipRam(dataWidth = memDataWidth,
-    byteCount = tp.localMemMap.size, idWidth = axiArbiter.outputConfig.idWidth
+  ic.addSlave(
+    accessCapabilities = Handle(uartCap),
+    accessRequirements = uartReq,
+    bus = uartBus,
+    mapping = Handle(tp.uartMap)
   )
 
-  val uart = new Axi4SharedUartCtrl(config = uartCtrlMemoryMappedConfig,
-    axiConfig = axiArbiter.outputConfig, sizeMapping = tp.uartMap
-  )
+  private val allSlaves = Seq(romBus, globalMemBus, localMemBus, uartBus)
+  ic.addConnection(loaderBus, allSlaves)
+  ic.addConnection(socketBus, allSlaves)
+
+  // Isolate socket at full throughput and loader via halfPipe; slaves already register rsp internally.
+  ic.setPipelining(loaderBus)(cmdHalfRate = true, rspHalfRate = true)
+  ic.setPipelining(socketBus)(cmdValid = true, cmdReady = true, rspValid = true, rspReady = true)
+
+  ic.lock.release()
+
+  // Keep slave instantiation after ic.lock.release() so *.get resolves finalized interconnect requirements.
+  val rom = BmbOnChipRam(p = romReq.get.toBmbParameter(), size = tp.romMemMap.size)
+  val globalMem = BmbOnChipRam(p = globalMemReq.get.toBmbParameter(), size = tp.globalMemMap.size)
+  val localMem = BmbOnChipRam(p = localMemReq.get.toBmbParameter(), size = tp.localMemMap.size)
+  val uart = BmbUartCtrl(config = uartCtrlMemoryMappedConfig, bmbParameter = uartReq.get.toBmbParameter())
+
+  romBus.load(rom.io.bus)
+  globalMemBus.load(globalMem.io.bus)
+  localMemBus.load(localMem.io.bus)
+  uartBus.load(uart.io.bus)
   uart.io.uart <> io.uart
 
-  val memMaps = mutable.LinkedHashMap(
-    tp.romMemMap -> rom.io.axi,
-    tp.globalMemMap -> globalMem.io.axi,
-    tp.localMemMap -> localMem.io.axi,
-    tp.uartMap -> uart.io.axi,
-  )
-
-  val axiDecoder = new Axi4SharedDecoder(axiArbiter.outputConfig,
-    readDecodings = Seq(), writeDecodings = Seq(), sharedDecodings = memMaps.keys.toSeq
-  )
-  axiDecoder.rework {
-    assert(axiDecoder.pendingError === False, "axi decoder error")
+  when(socket.io.mem.rsp.fire) {
+    assert(socket.io.mem.rsp.isSuccess, "YavgSoc BMB decode/access error")
   }
-
-  axiArbiter.io.output.pipelined(
-    arw = StreamPipe.FULL,
-    w = StreamPipe.FULL,
-    b = StreamPipe.FULL,
-    r = StreamPipe.FULL,
-  ) >> axiDecoder.io.input
-  for((memBus, i) <- memMaps.values.zipWithIndex) axiDecoder.io.sharedOutputs(i) >> memBus
 }

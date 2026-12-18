@@ -1,10 +1,8 @@
 package yavg.rtl.board.tangconsole
 
 import spinal.core._
-import spinal.lib.bus.amba4.axi.Axi4Config
 import spinal.lib.bus.misc.SizeMapping
 import spinal.lib.com.uart.{UartCtrlGenerics, UartCtrlInitConfig, UartCtrlMemoryMappedConfig, UartParityType, UartStopType}
-import spinal.lib._
 import yavg.rtl.core.YavgCore
 import yavg.rtl.lib.plugin.PluginHierarchy._
 import yavg.rtl.YavgSoc
@@ -34,39 +32,25 @@ class TangConsoleYavgTop(val tp: YavgTopParam, coreGen: YavgCoreParam => YavgCor
     rxFifoDepth = 32
   )
 
-  val loaderAxiConfig = Axi4Config(
-    addressWidth = cp.addrWidth,
-    dataWidth = cp.xlen,
-    idWidth = 1,
-    useId = true,
-    useRegion = false,
-    useBurst = false,
-    useLock = false,
-    useCache = false,
-    useSize = true,
-    useQos = false,
-    useLen = false,
-    useLast = true,
-    useResp = true,
-    useProt = true,
-    useStrb = true
-  )
+  val loaderBmbParam = UartLoader.bmbParam(cp)
 
   val io = new Bundle {
-    val rxp = in Bool()
-    val txp = out Bool()
-    val done_led = out Bool()
-    val ready_led = out Bool()
-    val sys_act = out Bool()
+    val rxp = in Bool ()
+    val txp = out Bool ()
+    val done_led = out Bool ()
+    val ready_led = out Bool ()
+    val sys_act = out Bool ()
   }
 
-  val soc = new YavgSoc(tp, coreGen,
-    loaderAxiConfig = loaderAxiConfig,
+  val soc = new YavgSoc(
+    tp,
+    coreGen,
+    loaderBmbParam = loaderBmbParam,
     uartCtrlMemoryMappedConfig = uartCtrlMemoryMappedConfig
   )
-  val loader = new UartLoader(cp, loaderAxiConfig, uartInitConfig)
+  val loader = new UartLoader(cp, loaderBmbParam, uartInitConfig)
 
-  soc.io.loaderAxi << loader.io.axi
+  soc.io.loaderBmb << loader.io.bus
   soc.io.baseDcrs << loader.io.baseDcrs
 
   loader.io.uart.rxd := io.rxp
