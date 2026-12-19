@@ -79,14 +79,14 @@ class JtagBmbDebugger(c: SystemDebuggerConfig) extends Component {
   io.bus.cmd.context := cmdCtx.asBits
   io.bus.cmd.last := True
 
-  private val rspCtx = io.bus.rsp.context.as(JtagBmbDebugger.Context())
+  private val busRsp = io.bus.rsp.freeRun()
+  private val rspCtx = busRsp.context.as(JtagBmbDebugger.Context())
   // SystemDebuggerDriver does not consume remote.rsp on writes, so swallow BMB write acks.
-  mem.rsp.valid := io.bus.rsp.valid && !rspCtx.isWrite
-  mem.rsp.payload := io.bus.rsp.data >> (rspCtx.byteOff @@ U(0, 3 bits))
-  io.bus.rsp.ready := True
+  mem.rsp.valid := busRsp.valid && !rspCtx.isWrite
+  mem.rsp.payload := busRsp.data >> (rspCtx.byteOff @@ U(0, 3 bits))
 
-  when(io.bus.rsp.fire) {
-    assert(io.bus.rsp.isSuccess, "JtagBmbDebugger BMB decode/access error")
+  when(busRsp.fire) {
+    assert(busRsp.isSuccess, "JtagBmbDebugger BMB decode/access error")
   }
 }
 

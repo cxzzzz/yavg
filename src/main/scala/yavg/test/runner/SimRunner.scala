@@ -10,7 +10,7 @@ import spinal.sim.{SimManagerContext, SimThread}
 import yavg.emu.CoreEmulator
 import yavg.emu.ctx.mem.MemPlugin
 import yavg.isa.Instruction
-import yavg.rtl.core.YavgCore
+import yavg.rtl.core.{BusyService, YavgCore}
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
@@ -83,11 +83,13 @@ case class SimRunner[T <: Component](
       tailCycles: Int
   ): SimThread = fork {
     val schs = cores.map(_.host[ScheduleService])
+    val busys = cores.flatMap(_.host.get[BusyService])
     cd.waitSamplingWhere(
       schs.exists(_.getWarpStatusIf.activeWarps.toBooleans.exists(identity))
     )
     cd.waitSamplingWhere(
-      !schs.exists(_.getWarpStatusIf.activeWarps.toBooleans.exists(identity))
+      !schs.exists(_.getWarpStatusIf.activeWarps.toBooleans.exists(identity)) &&
+        !busys.exists(_.getBusy.toBoolean)
     )
     cd.waitSampling(tailCycles)
     this.logger.info("sim end")
@@ -99,7 +101,8 @@ case class SimRunner[T <: Component](
       .map { case (core, idx) =>
         val ws = core.host[ScheduleService].getWarpStatusIf
         val pcs = ws.warpPCs.map(p => f"0x${p.toBigInt}%x").mkString(",")
-        s"core$idx(activeWarps=0x${ws.activeWarps.toBigInt.toString(16)}, pcs=[$pcs])"
+        val busyStr = core.host.get[BusyService].map(b => s", busy=${b.getBusy.toBoolean}").getOrElse("")
+        s"core$idx(activeWarps=0x${ws.activeWarps.toBigInt.toString(16)}$busyStr, pcs=[$pcs])"
       }
       .mkString("; ")
 
@@ -236,8 +239,11 @@ object SimRunner {
         }
         target.patchDut(hw)
       }
-      if (useProfileOnly) {
-        Fiber.check {
+      Fiber.check {
+        target.coresOf(hw).foreach { core =>
+          core.host.get[BusyService].foreach(_.getBusy.simPublic())
+        }
+        if (useProfileOnly) {
           profileTap = Some(
             ProfileTap.attach(hw, target.coresOf(hw), target.clockDomainOf(hw))
           )

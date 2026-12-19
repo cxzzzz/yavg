@@ -3,28 +3,38 @@ package yavg.rtl.core.execute.loadstore
 import spinal.core._
 import spinal.lib.bus.bmb.{Bmb, BmbAccessParameter, BmbSourceParameter}
 import spinal.lib.misc.pipeline.{Node, Payload}
-import spinal.lib.{OHMasking, OHToUInt, Stream, master}
+import spinal.lib.{CountOne, Flow, OHMasking, OHToUInt, Stream, master}
 import yavg.YavgCoreParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{IMM_I, RD, RS1, RS2}
+import yavg.rtl.core.BusyContributor
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.rtl.lib.{SlotPool, UpDownCounter}
 import yavg.rtl.lib.pipeline.CtrlLink
 
-class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
-    extends ExecutePlugin
-    with LoadStoreService {
-  def this(cp: YavgCoreParam) = this(cp, cp.warpNum max 2)
+class SimpleLoadStorePlugin(
+    cp: YavgCoreParam,
+    rspBufSize: Option[Int] = None,
+    maxPendingPerWarp: Int = 32
+) extends ExecutePlugin
+    with LoadStoreService
+    with BusyContributor {
+  private val loadSlotCount = rspBufSize.getOrElse(cp.warpNum max 2)
 
   require(
-    rspBufSize >= 2,
-    s"SimpleLoadStorePlugin rspBufSize must be at least 2, got $rspBufSize"
+    loadSlotCount >= 2,
+    s"SimpleLoadStorePlugin rspBufSize must be at least 2, got $loadSlotCount"
+  )
+  require(
+    maxPendingPerWarp >= cp.threadNumPerWarp,
+    s"SimpleLoadStorePlugin maxPendingPerWarp ($maxPendingPerWarp) must be >= threadNumPerWarp (${cp.threadNumPerWarp})"
   )
 
   override def headNodes = Seq(logic.inNode)
   override def tailNodes = Seq[Node]()
+  override def isBusy: Bool = logic.isBusy
 
   object OPType extends SpinalEnum {
     val LD, ST, FENCE = newElement()
@@ -62,14 +72,22 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
   private val wordBytes = cp.xlen / 8
   private val wordAlignShift = log2Up(wordBytes)
-  private val lsuBmbParam = BmbAccessParameter(cp.addrWidth, cp.xlen)
-    .addSources(
-      rspBufSize,
-      BmbSourceParameter(contextWidth = 0, lengthWidth = wordAlignShift, maximumPendingTransaction = 1)
-    )
-    .toBmbParameter()
+  private val slotIdWidth = log2Up(loadSlotCount)
+  private val lsuContextType = HardType(Flow(UInt(slotIdWidth bits)))
 
   lazy val memIf = host.rework {
+    // BMB context encodes Option[slotId] via Flow: valid=True for LD (slotId), valid=False for decoupled ST.
+    val lsuBmbParam = BmbAccessParameter(cp.addrWidth, cp.xlen)
+      .addSources(
+        cp.warpNum,
+        BmbSourceParameter(
+          contextWidth = lsuContextType().getBitsWidth,
+          lengthWidth = wordAlignShift,
+          maximumPendingTransaction = maxPendingPerWarp
+        )
+      )
+      .toBmbParameter()
+
     Vec.fill(cp.threadNumPerWarp) {
       master(Bmb(lsuBmbParam))
     }
@@ -77,39 +95,39 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
 
   val logic = during build new Area {
 
-    val inNode, reqNode, reorderInNode = Node()
-    val fenceCtrl, allocCtrl, reorderOutCtrl = CtrlLink()
-    val reorderInAddr, reorderOutAddr = UInt(log2Up(rspBufSize) bits)
+    val inNode, reqNode = Node()
+    val fenceCtrl, issueCtrl, loadReorderInCtrl, loadReorderOutCtrl = CtrlLink()
+    val loadReorderInAddr, loadReorderOutAddr = UInt(slotIdWidth bits)
     val reqForkNodes = Seq.fill(cp.threadNumPerWarp) { Node() }
 
-    // Split FENCE from LD/ST at entry:
-    // - FENCE waits for lsuInflightCnt(warpId) == 0 (all prior loads and write-acked stores drained),
-    //   then resumes the warp directly without issuing a bus request or consuming an rspBuf slot.
-    // - LD/ST allocates an rspBuf slot and waits for all active-lane read/write responses.
-    // TODO: Decouple ST from rspBuf slots via a dedicated per-warp write-inflight counter (plus BusyPlugin
-    //       integration) so sustained global stores cannot exhaust rspBufSize.
+    // LD and ST share a single in-order issueCtrl so same-warp memory ops cannot overtake each other
+    // before entering BMB (where source=warpId preserves same-address ordering). ST bypasses ReorderL/wbNode
+    // via loadReorderInCtrl (terminateWhen + ignoreReadyWhen).
     inNode >> DemuxL((inNode(pre.op) === OPType.FENCE).asUInt) >> Seq(
-      allocCtrl,
+      issueCtrl,
       fenceCtrl
     )
     fenceCtrl >> pre.fenceRwNode
 
-    allocCtrl >> ForkL(true) >> Seq(reorderInNode, reqNode)
+    issueCtrl >> ForkL(true) >> Seq(loadReorderInCtrl, reqNode)
     reqNode >> ForkL(true) >> reqForkNodes
-    reorderInNode >> ReorderL(rspBufSize)(
-      reorderInAddr,
-      reorderOutAddr
-    ) >> reorderOutCtrl >-> pre.wbNode
+    loadReorderInCtrl >> ReorderL(loadSlotCount)(
+      loadReorderInAddr,
+      loadReorderOutAddr
+    ) >> loadReorderOutCtrl >-> pre.wbNode
 
-    val slotId = Payload(UInt(log2Up(rspBufSize) bits))
-    val slotPool = SlotPool(rspBufSize)
-    val lsuInflightCnt = Seq.fill(cp.warpNum)(UpDownCounter(rspBufSize))
+    val slotId = Payload(UInt(slotIdWidth bits))
+    val slotPool = SlotPool(loadSlotCount)
+    val memInflightCnt = Seq.fill(cp.warpNum)(
+      UpDownCounter(maxValue = maxPendingPerWarp, maxStep = cp.threadNumPerWarp)
+    )
+    val isBusy = Vec(memInflightCnt.map(!_.isEmpty)).asBits.orR
 
     val rspBuf = new Area {
-      val data = Vec.fill(rspBufSize) {
+      val data = Vec.fill(loadSlotCount) {
         Vec.fill(cp.threadNumPerWarp) { Reg(Bits(cp.xlen bits)) }
       }
-      val laneValid = Vec.fill(rspBufSize) {
+      val laneValid = Vec.fill(loadSlotCount) {
         Vec.fill(cp.threadNumPerWarp) { Reg(Bool()) init False }
       }
       val slotReady = Vec(laneValid.map(_.reduce(_ && _)))
@@ -129,7 +147,7 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
       }
 
       case class PopPayload() extends Bundle {
-        val slotId = UInt(log2Up(rspBufSize) bits)
+        val slotId = UInt(slotIdWidth bits)
         val data = Vec.fill(cp.threadNumPerWarp) { Bits(cp.xlen bits) }
       }
 
@@ -151,7 +169,8 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
       immExt := this(IMM_I.value).asSInt.resize(cp.xlen)
 
       for (i <- 0 until cp.threadNumPerWarp) {
-        val fullAddr = (this(RS1.value, i).asUInt.intoSInt + immExt).asUInt.resize(cp.addrWidth)
+        val fullAddr = (this(RS1.value, i).asUInt.intoSInt + immExt).asUInt
+          .resize(cp.addrWidth)
         (this(wordIdx, i), this(addrOffset, i)) := fullAddr
         when(this.isFiring && cp.threadMask(i) && pre.op =/= OPType.FENCE) {
           assert(this(addrOffset, i) % pre.dataSize === 0)
@@ -160,28 +179,47 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
     }
 
     val fence = new fenceCtrl.Area {
-      haltWhen(!Vec(lsuInflightCnt.map(_.isEmpty))(this(cp.warpId)))
+      haltWhen(!Vec(memInflightCnt.map(_.isEmpty))(this(cp.warpId)))
       pre.fenceRwNode.updatePC.setIdle()
     }
 
-    val alloc = new allocCtrl.Area {
-      this(slotId) := joinStream(slotPool.alloc)
+    val issue = new issueCtrl.Area {
+      this(slotId) := joinStream(
+        slotPool.alloc,
+        cond = this(pre.op) === OPType.LD,
+        synchronous = true
+      )
+      // Conservative maxStep headroom check avoids putting CountOne(threadMask)+adder in series with BMB cmd.valid.
+      haltWhen(!Vec(memInflightCnt.map(_.canIncrementMax))(this(cp.warpId)))
+    }
+
+    val loadReorderIn = new loadReorderInCtrl.Area {
+      terminateWhen(this(pre.op) === OPType.ST)
+      // ST does not allocate a load slot, so ignore ReorderL backpressure when rspBuf is full.
+      ignoreReadyWhen(this(pre.op) === OPType.ST)
     }
 
     for (i <- 0 until cp.threadNumPerWarp) {
       val reqForkNode = reqForkNodes(i)
       val memCmd = memIf(i).cmd
       val reqFork = new reqForkNode.Area {
-
         this.ready := False
         memCmd.setIdle()
 
         val strbPre = ((U(1, wordBytes bits) |<< pre.dataSize) - 1).asBits
+        val cmdSlot = lsuContextType()
+        cmdSlot.valid := this(pre.op) === OPType.LD
+        cmdSlot.payload := Mux(
+          this(pre.op) === OPType.LD,
+          this(slotId),
+          U(0, slotIdWidth bits)
+        )
 
         when(cp.threadMask(i)) {
           this.driveTo(memCmd) { (cmd, _) =>
-            cmd.source := this(slotId)
-            when(pre.op === OPType.ST) {
+            cmd.source := this(cp.warpId)
+            cmd.context := cmdSlot.asBits
+            when(this(pre.op) === OPType.ST) {
               cmd.setWrite()
             } otherwise {
               cmd.setRead()
@@ -194,33 +232,53 @@ class SimpleLoadStorePlugin(cp: YavgCoreParam, rspBufSize: Int)
           }
         } otherwise {
           this.ready := True
-          when(this.isFiring) {
+          when(this.isFiring && this(pre.op) === OPType.LD) {
             rspBuf.markLaneDone(this(slotId), i)
           }
         }
       }
     }
 
-    for (i <- 0 until cp.threadNumPerWarp) {
-      val memRsp = memIf(i).rsp
-      memRsp.ready := !rspBuf.laneValid(memRsp.source)(i)
+    val rspLogics = for (i <- 0 until cp.threadNumPerWarp) yield new Area {
+      // SlotPool guarantees an empty rspBuf entry for every in-flight LD, and ST only decrements memInflightCnt.
+      val memRsp = memIf(i).rsp.freeRun()
+      val rspSlot = memRsp.context.as(lsuContextType)
+
       when(memRsp.fire) {
-        rspBuf.writeLane(memRsp.source, i, memRsp.data)
+        assert(
+          memRsp.isSuccess,
+          "SimpleLoadStorePlugin received BMB error response"
+        )
+        assert(
+          memRsp.last,
+          "SimpleLoadStorePlugin expects single-beat BMB responses"
+        )
+        when(rspSlot.valid) {
+          rspBuf.writeLane(rspSlot.payload, i, memRsp.data)
+        }
       }
     }
 
+    // Compute activeLaneCount in parallel with BMB cmd.ready so CountOne stays off the cmd.fire -> counter critical path.
+    val issueActiveLaneCount = CountOne(issueCtrl.down(cp.threadMask))
     for (w <- 0 until cp.warpNum) {
-      when(allocCtrl.down.isFiring && (allocCtrl.down(cp.warpId) === w)) {
-        lsuInflightCnt(w).increment()
-      }
-      when(reorderOutCtrl.down.isFiring && (reorderOutCtrl.down(cp.warpId) === w)) {
-        lsuInflightCnt(w).decrement()
-      }
+      val cmdCount = Mux(
+        issueCtrl.down.isFiring && (issueCtrl.down(cp.warpId) === w),
+        issueActiveLaneCount,
+        U(0)
+      )
+      val rspCount = CountOne(
+        Vec.tabulate(cp.threadNumPerWarp)(i =>
+          memIf(i).rsp.fire && (memIf(i).rsp.source === w)
+        )
+      )
+      memInflightCnt(w).increment(cmdCount)
+      memInflightCnt(w).decrement(rspCount)
     }
 
-    reorderInAddr := reorderInNode(slotId)
-    reorderOutAddr := rspBuf.pop.payload.slotId
-    val reorderOut = new reorderOutCtrl.Area {
+    loadReorderInAddr := loadReorderInCtrl.down(slotId)
+    loadReorderOutAddr := rspBuf.pop.payload.slotId
+    val loadReorderOut = new loadReorderOutCtrl.Area {
       val pop = joinStream(rspBuf.pop)
       this(RD.strb).setAll()
       for (i <- 0 until cp.threadNumPerWarp) {

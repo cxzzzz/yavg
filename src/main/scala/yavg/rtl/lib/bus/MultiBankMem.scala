@@ -11,7 +11,12 @@ object MultiBankMem {
     BmbOnChipRam.busCapabilities(size = memSize, dataWidth = dataWidth)
 }
 
-/** Word-interleaved multi-bank shared memory backed by standard BmbOnChipRam banks. */
+/** Word-interleaved multi-bank shared memory backed by standard BmbOnChipRam banks.
+  *
+  * Ordering contract: accesses targeting the same bank (same word address) are strictly FIFO-ordered,
+  * while responses from distinct banks (distinct word addresses) may return out of order via round-robin.
+  * Upstream must therefore not rely on per-source FIFO response ordering across banks (e.g. avoid BmbDecoderOutOfOrder).
+  */
 class MultiBankMem(
     val memSize: BigInt,
     val bankNum: Int,
@@ -28,12 +33,6 @@ class MultiBankMem(
   require(portNum >= 1)
   require(busParam.access.canRead && busParam.access.canWrite && busParam.access.canMask)
   require(!busParam.access.allowBurst, "MultiBankMem only supports single-beat accesses")
-  // Round-robin bank response arbitration preserves BMB same-source ordering only when either
-  // single-banked or each source has at most one transaction in flight.
-  require(
-    bankNum == 1 || busParam.access.sources.values.forall(_.maximumPendingTransaction == 1),
-    "Multi-bank MultiBankMem requires maximumPendingTransaction == 1 per source"
-  )
 
   val io = new Bundle {
     val bus = Vec.fill(portNum)(slave(Bmb(busParam)))
