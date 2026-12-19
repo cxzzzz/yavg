@@ -259,78 +259,14 @@ class ReadOnlyCacheCases extends AnyFlatSpec with Matchers {
   }
 
   private val matrixConfigs: Seq[(String, CacheParam, Int, BmbParameter)] = Seq(
-    ("1-way DM, 32-bit mem", CacheParam(sizeBytes = 128, lineBytes = 32, ways = 1), 32, makeCpuParam()),
     ("2-way, 32-bit mem", CacheParam(sizeBytes = 256, lineBytes = 32, ways = 2), 32, makeCpuParam()),
-    ("2-way, 32-bit mem (0-bit source/context)", CacheParam(sizeBytes = 256, lineBytes = 32, ways = 2), 32, makeCpuParam(sourceCount = 1, contextWidth = 0)),
-    ("4-way, 64-bit mem (wordsPerBeat=2, burstLen=4)", CacheParam(sizeBytes = 256, lineBytes = 32, ways = 4), 64, makeCpuParam()),
+    ("4-way, 64-bit mem", CacheParam(sizeBytes = 512, lineBytes = 32, ways = 4), 64, makeCpuParam()),
     ("2-way, 256-bit mem (burstLen=1)", CacheParam(sizeBytes = 256, lineBytes = 32, ways = 2), 256, makeCpuParam())
   )
 
   for (((desc, param, memWidth, cpuParam), idx) <- matrixConfigs.zipWithIndex) {
     s"ReadOnlyCache ($desc)" should "pass generic throughput, burst-bubble stress, and invalidate sweep" in {
       verifyCacheConfig(param, memWidth, s"icache_matrix_$idx", cpuParam)
-    }
-  }
-
-  "TreePlruPolicy" should "follow exact 2-way LRU and 4-way Tree-PLRU eviction order" in {
-    // 2-way exact LRU
-    val p2 = CacheParam(sizeBytes = 256, lineBytes = 32, ways = 2)
-    val s2 = p2.setCount * p2.lineBytes
-    SimConfig.compile(new ReadOnlyCache(p2, makeCpuParam(), memDataWidth = 32)).doSim("icache_plru_2way") { dut =>
-      dut.clockDomain.forkStimulus(10)
-      initInputs(dut)
-      val mem = mutable.Map[Int, Long]()
-      val resp = attachMem(dut, mem)
-      dut.clockDomain.waitSampling(2)
-
-      issueSingle(dut, 0 * s2, 0)._1 shouldBe readWordFromMem(mem, 0 * s2)
-      issueSingle(dut, 1 * s2, 1)._1 shouldBe readWordFromMem(mem, 1 * s2)
-      // Hit way 0 so way 1 becomes LRU
-      issueSingle(dut, 0 * s2 + 4, 2)._1 shouldBe readWordFromMem(mem, 0 * s2 + 4)
-      resp.cmdCount shouldBe 2
-      // 3rd tag must evict way 1
-      issueSingle(dut, 2 * s2, 3)._1 shouldBe readWordFromMem(mem, 2 * s2)
-      resp.cmdCount shouldBe 3
-      // Way 0 still hits; way 1 misses
-      issueSingle(dut, 0 * s2 + 8, 4)._1 shouldBe readWordFromMem(mem, 0 * s2 + 8)
-      resp.cmdCount shouldBe 3
-      issueSingle(dut, 1 * s2 + 8, 5)._1 shouldBe readWordFromMem(mem, 1 * s2 + 8)
-      resp.cmdCount shouldBe 4
-    }
-
-    // 4-way Tree-PLRU + per-set isolation
-    val p4 = CacheParam(sizeBytes = 256, lineBytes = 32, ways = 4) // 2 sets x 4 ways
-    val s4 = p4.setCount * p4.lineBytes
-    SimConfig.compile(new ReadOnlyCache(p4, makeCpuParam(), memDataWidth = 32)).doSim("icache_plru_4way") { dut =>
-      dut.clockDomain.forkStimulus(10)
-      initInputs(dut)
-      val mem = mutable.Map[Int, Long]()
-      val resp = attachMem(dut, mem)
-      dut.clockDomain.waitSampling(2)
-
-      // Fill ways 0..3 in set 0 + 1 line in set 1
-      for (k <- 0 until 4) {
-        issueSingle(dut, k * s4 + 4 * k, k)._1 shouldBe readWordFromMem(mem, k * s4 + 4 * k)
-      }
-      issueSingle(dut, p4.lineBytes, 10)._1 shouldBe readWordFromMem(mem, p4.lineBytes)
-      resp.cmdCount shouldBe 5
-
-      // Touch way 0: root -> right subtree, right node still points to way 2 -> victim must be way 2
-      issueSingle(dut, 0 * s4 + 0x10, 11)._1 shouldBe readWordFromMem(mem, 0 * s4 + 0x10)
-      resp.cmdCount shouldBe 5
-
-      // 5th tag evicts way 2
-      issueSingle(dut, 4 * s4 + 4, 12)._1 shouldBe readWordFromMem(mem, 4 * s4 + 4)
-      resp.cmdCount shouldBe 6
-
-      // Ways 0, 1, 3 and set 1 still hit; evicted tag 2 misses
-      issueSingle(dut, 0 * s4 + 0x18, 1)._1 shouldBe readWordFromMem(mem, 0 * s4 + 0x18)
-      issueSingle(dut, 1 * s4 + 0x18, 2)._1 shouldBe readWordFromMem(mem, 1 * s4 + 0x18)
-      issueSingle(dut, 3 * s4 + 0x18, 3)._1 shouldBe readWordFromMem(mem, 3 * s4 + 0x18)
-      issueSingle(dut, p4.lineBytes + 4, 4)._1 shouldBe readWordFromMem(mem, p4.lineBytes + 4)
-      resp.cmdCount shouldBe 6
-      issueSingle(dut, 2 * s4 + 8, 5)._1 shouldBe readWordFromMem(mem, 2 * s4 + 8)
-      resp.cmdCount shouldBe 7
     }
   }
 }

@@ -37,11 +37,6 @@ class MemPlugin extends StatefulContextPlugin {
       if(strb < 0 || ((strb >> i) & 1) != 0){
         val value = (data >> (i * 8)).toInt & 0xff
         mem(addr + i) = value
-
-        // io
-        if(addr+i==0xfe000000L){
-          print(value.toChar)
-        }
       }
     }
   }

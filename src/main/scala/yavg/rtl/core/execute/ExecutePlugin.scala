@@ -37,8 +37,6 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
   val fields = new DefaultLinkedHashMap[MicroOp, mutable.ArrayBuffer[(Payload[_ <: BaseType], MultiRange)]](default = ArrayBuffer())
   val fieldDefaults = new mutable.LinkedHashMap[Payload[_ <: BaseType], MultiRange]()
 
-  def getSupportedInstructions: Seq[Instruction] = instrs.toSeq
-
   def decodeDefault(_decodings: (Payload[_ <: BaseType], Any)*): this.type = {
     _decodings.foreach { case (key, value) =>
       assert(!decodingDefaults.contains(key), s"Duplicate plugin-local decodeDefault for $key")
@@ -61,7 +59,6 @@ abstract class ExecutePlugin extends FiberPlugin with PipelineService {
     instrs += instr
     uops += instr.uop
 
-    //for ((operand, bitRange)<- instr.operandToBitRange) {
     for(operand <- instr.operands) {
       operand.operand match {
         case s: RegSrcOperand => regSrcOperands(uop) += Tuple2(s, operand.bitRange)

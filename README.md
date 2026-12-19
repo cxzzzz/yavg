@@ -29,8 +29,8 @@ The default YAVG implementation is composed from the implementations below. Some
 | Pipeline organization | `Schedule → Fetch → Decode → Issue → Execute` | Additional or replacement execution plugins | The default core connects pipeline stages through pipeline nodes and services |
 | Integer and control execution | Integer ALU, RV32M, control flow, warp control, divergence, barrier, and CSR plugins | Additional `ExecutePlugin` implementations | Each kind of execution logic is connected to the issue stage as an independent plugin |
 | Register dependency tracking | `BitmapWarpScoreboardPlugin` | `EntryBasedWarpScoreboardPlugin` | The default implementation tracks pending writeback with a register bitmap; the entry-based implementation uses a fixed number of entries to record destination registers and thread masks |
-| Register file | `WarpRegfilePlugin` | — | Each warp has an independent register file with per-thread register values |
-| Memory access | `SimpleLoadStorePlugin` | `CoalescedLoadStorePlugin` | The default implementation provides a basic load/store path; the experimental implementation attempts to coalesce memory accesses within a warp |
+| Register file | `RegfilePlugin` | — | Each warp has an independent register file with per-thread register values |
+| Memory access | `SimpleLoadStorePlugin` | — | Basic load/store execution path with decoupled store writes |
 | SIMT control flow | `WarpDivergencePlugin` | — | `SPLIT`, `JOIN`, `PRED`, and a per-warp reconvergence stack handle branch and loop divergence |
 
 ## Quick start
@@ -53,7 +53,7 @@ Run simulations with Verilator through SpinalHDL:
 
 ```bash
 sbt "testOnly yavg.test.CoreCases"
-sbt "testOnly yavg.socket.SocketCases"
+sbt "testOnly yavg.test.socket.SocketCases"
 sbt "testOnly yavg.top.TopCases"
 ```
 

@@ -57,6 +57,5 @@ case class TestCase(
   name: String,
   description: String,
   program: Program,
-  tags: Set[String] = Set.empty,
   maxCycles: Long = 2_000_000L
 )

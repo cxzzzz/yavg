@@ -13,14 +13,6 @@ import yavg.emu.ctx.mem.{MemPlugin, MemWithPeripheralPlugin, Uart}
 
 import scala.collection.mutable.ArrayBuffer
 
-//trait VortexSimContext extends BasicSimContext {
-//
-//
-//  val cp: YavgCoreParam
-//  val regfile: RegFileEmu
-//  val ipdomStack: SimtStackEmu[IPDOMItem]
-//}
-
 case class IPDOMItem(nextPC:Long, nextThreadMask:Seq[Boolean], isLast: Boolean)
 
 class YavgCoreContext(val cp:YavgCoreParam) extends Context {
@@ -50,11 +42,7 @@ object Yavg extends AreaRoot{
 
   protected abstract class VortexInstr extends Instruction {
     override val width: Int = 32
-
   }
-
-  trait WarpCtrlInstr
-
 
   abstract class RType extends VortexInstr with ThreadIndependentInstructionModel {
     val RS1 = registerOperand(Yavg.RS1, MultiRange(15 to 19))
@@ -288,14 +276,6 @@ object Yavg extends AreaRoot{
     }
   }
 
-  //case class CSRRW() extends IType with ThreadIndependentInstructionModel[VortexSimContext] {
-  //  val uop = SingleDecoding(M"-----------------001-----1110011")
-  //  override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
-  //  override def threadSim(warpId:Int, threadId: Int)(implicit ctx: VortexSimContext): Unit = {
-  //    throw new NotImplementedError("CSRRW is not implemented")
-  //  }
-  //}
-
   /** Named CSR addresses for YAVG. */
   object CSR {
     val TID   = 0xCC0 // thread ID within warp
@@ -407,7 +387,6 @@ object Yavg extends AreaRoot{
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
-      assert(addr % 4 == 0)
       val rdValue = mem.read(addr.toLong, 4)
       reg.write(warpId)(threadId)(RD.addr, rdValue)
     }
@@ -452,7 +431,6 @@ object Yavg extends AreaRoot{
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
-      assert(addr % 2 == 0)
       val value = mem.read(addr.toLong, 2)
       val rdValue = unsigned(signed(value, width=16) , width=32)
       reg.write(warpId)(threadId)(RD.addr, rdValue)
@@ -468,7 +446,6 @@ object Yavg extends AreaRoot{
       val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
-      assert(addr % 2 == 0)
       val rdValue = mem.read(addr.toLong, 2)
       reg.write(warpId)(threadId)(RD.addr, rdValue)
     }
@@ -490,7 +467,6 @@ object Yavg extends AreaRoot{
       val rs2Value = reg.read(warpId)(threadId)(RS2.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
-      assert(addr % 4 == 0)
       mem.write(addr.toLong, 4, rs2Value)
     }
   }
@@ -505,7 +481,6 @@ object Yavg extends AreaRoot{
       val rs2Value = reg.read(warpId)(threadId)(RS2.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
-      assert(addr % 2 == 0)
       mem.write(addr.toLong, 2, rs2Value)
     }
   }
@@ -560,7 +535,7 @@ object Yavg extends AreaRoot{
 
   def getLastActiveThreadIndex(threadMasks: Seq[Boolean]): Int = threadMasks.lastIndexWhere(x=>x) max 0
 
-  case class TMC() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
+  case class TMC() extends VortexInstr with WarpIndependentInstructionModel {
     val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
     val uop = SingleDecoding(M"0000000----------100-----0001011") //TODO: TMC uop
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
@@ -579,7 +554,7 @@ object Yavg extends AreaRoot{
     }
   }
 
-  case class WSPAWN() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
+  case class WSPAWN() extends VortexInstr with WarpIndependentInstructionModel {
     val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
     val RS2 = registerOperand(Yavg.RS2,  MultiRange(20 to 24))
     val uop = SingleDecoding(M"0001000----------100-----0001011")
@@ -620,7 +595,7 @@ object Yavg extends AreaRoot{
     }
   }
 
-  case class SPLIT() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
+  case class SPLIT() extends VortexInstr with WarpIndependentInstructionModel {
     val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
     val RS2 = registerOperand(Yavg.RS2,  MultiRange(20 to 24))
     val RD = registerOperand(Yavg.RD,  MultiRange(7 to 11))
@@ -663,7 +638,7 @@ object Yavg extends AreaRoot{
     }
   }
 
-  case class JOIN() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
+  case class JOIN() extends VortexInstr with WarpIndependentInstructionModel {
     val uop = SingleDecoding(M"0000000----------001-----0001011")
     val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
     override def warpSim(warpId: Int)(implicit ctx: Context): Unit = {
@@ -672,7 +647,6 @@ object Yavg extends AreaRoot{
       val reg = ctx.host[RegFileService]
       val cp = ctx.host[YavgCoreParam]
       val ipdomStack = ctx.host[SimtStackPlugin[IPDOMItem]]
-      val ipdomLength = ipdomStack.length(warpId)
 
       val oldThreadMasks = sch.activeThreads(warpId).map(_.get)
       val lastActiveThreadIndex = getLastActiveThreadIndex(oldThreadMasks)
@@ -694,7 +668,7 @@ object Yavg extends AreaRoot{
     }
   }
 
-  case class BAR() extends  VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
+  case class BAR() extends  VortexInstr with WarpIndependentInstructionModel {
     val RS1 = registerOperand(Yavg.RS1,  MultiRange(15 to 19))
     val RS2 = registerOperand(Yavg.RS2,  MultiRange(20 to 24))
     val uop = SingleDecoding(M"0000000----------011000000001011")
@@ -732,7 +706,7 @@ object Yavg extends AreaRoot{
     }
   }
   val PRED_NEG = ImmOperand(1)
-  case class PRED() extends VortexInstr with WarpIndependentInstructionModel with WarpCtrlInstr {
+  case class PRED() extends VortexInstr with WarpIndependentInstructionModel {
     val RS1 = registerOperand(Yavg.RS1, MultiRange(15 to 19))
     val RS2 = registerOperand(Yavg.RS2, MultiRange(20 to 24))
     val NEG = registerOperand(PRED_NEG, MultiRange(25 to 25))

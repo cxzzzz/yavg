@@ -21,8 +21,6 @@ private[cache] object SingleWayPolicy extends ReplacementPolicy {
 
 case object TreePlruPolicy extends ReplacementPolicyFactory {
   override def build(setCount: Int, ways: Int): ReplacementPolicy = {
-    require(setCount > 0, s"TreePlruPolicy setCount ($setCount) must be positive")
-    require(ways > 0 && isPow2(ways), s"TreePlruPolicy ways ($ways) must be a positive power of 2")
     if (ways == 1) SingleWayPolicy
     else
       new Area with ReplacementPolicy {

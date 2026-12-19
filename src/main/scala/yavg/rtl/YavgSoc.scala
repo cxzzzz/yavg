@@ -19,11 +19,6 @@ class YavgSoc(
   val cp = sp.coreParam
   val memDataWidth = cp.xlen
 
-  assert(
-    (tp.uartMap.base & ((1L << BmbUartCtrl.addressWidth) - 1)) == 0,
-    s"uartMap base (0x${tp.uartMap.base.toString(16)}) must be aligned to ${1 << BmbUartCtrl.addressWidth} bytes"
-  )
-
   val io = new Bundle {
     val loaderBmb = slave(Bmb(loaderBmbParam))
     val baseDcrs = slave(Stream(new BaseDcrs(cp.xlen)))

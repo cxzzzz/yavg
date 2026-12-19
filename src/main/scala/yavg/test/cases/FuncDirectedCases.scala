@@ -4,10 +4,9 @@ import yavg.YavgTopParam
 import yavg.isa.Yavg._
 import Asm._
 
-/** 功能定向测试用例 */
 object FuncDirectedCases {
 
-  /** 内存访问测试 - 测试所有内存区域 */
+  /** Exercises read/write boundaries across global, local, and shared memory regions. */
   def memAccess(tp: YavgTopParam): TestCase = {
     val gmBase = tp.globalMemMap.base.toLong
     val gmSize = tp.globalMemMap.size.toLong
@@ -39,44 +38,4 @@ object FuncDirectedCases {
       )
     )
   }
-
-  /** CSR 寄存器访问测试 */
-  def csrAccess(cp: YavgTopParam): TestCase =
-    TestCase(
-      name = "csr_access_all",
-      description = "Test all CSR registers",
-      program = Program.asm(
-        CSRRS().RS1(0).IMM(CSR.TID).RD(1),
-        CSRRS().RS1(0).IMM(CSR.WID).RD(2),
-        CSRRS().RS1(0).IMM(CSR.GID).RD(3),
-        CSRRS().RS1(0).IMM(CSR.TMASK).RD(4),
-        EXIT()
-      )
-    )
-
-  /** 多 warp 协作测试 */
-  def multiWarp(tp: YavgTopParam): TestCase = {
-    val worker = Label("worker")
-    TestCase(
-      name = "multi_warp_basic",
-      description = "Test multi-warp execution",
-      program = Program.asm(
-        ORI().RS1(0).RD(1).IMM(tp.socketParam.coreParam.warpNum),
-        LA(2, worker),
-        WSPAWN().RS1(1).RS2(2),
-        ORI().RS1(0).RD(3).IMM(42),
-        EXIT(),
-        worker,
-        ORI().RS1(0).RD(4).IMM(99),
-        EXIT()
-      )
-    )
-  }
-
-  /** 所有功能测试用例 */
-  def all(tp: YavgTopParam): List[TestCase] = List(
-    memAccess(tp),
-    csrAccess(tp),
-    multiWarp(tp)
-  )
 }

@@ -30,11 +30,6 @@ class UartLoader(
     uartConfig: UartCtrlInitConfig,
     loaderConfig: UartLoaderConfig = UartLoaderConfig()
 ) extends Component {
-  require(bmbParam.access.dataWidth == 32, "UartLoader only supports 32-bit BMB data")
-  require(bmbParam.access.canRead && bmbParam.access.canWrite && bmbParam.access.canMask)
-  require(bmbParam.access.lengthWidth >= 2 && bmbParam.access.sources.contains(0) && bmbParam.access.contextWidth == 0)
-  require(loaderConfig.syncCount > 0)
-
   val io = new Bundle {
     val uart = master(Uart())
     val bus = master(Bmb(bmbParam))

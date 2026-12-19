@@ -32,8 +32,8 @@ YAVG 的默认实现由下表中的实现组合而成。部分模块可以通过
 | 流水线组织 | `Schedule → Fetch → Decode → Issue → Execute` | 可增加或替换执行 plugin | 默认 core 通过 pipeline node 和 service 连接各阶段 |
 | 整数与控制执行 | 整数 ALU、RV32M、控制流、warp-control、divergence、barrier、CSR plugin | 可增加新的 `ExecutePlugin` | 每类执行逻辑作为独立 plugin 接入发射阶段 |
 | 寄存器依赖跟踪 | `BitmapWarpScoreboardPlugin` | `EntryBasedWarpScoreboardPlugin` | 默认实现用寄存器位图跟踪未完成写回；条目式实现用固定数量的 entry 记录目标寄存器和 thread mask |
-| 寄存器文件 | `WarpRegfilePlugin` | — | 每个 warp 使用独立寄存器文件，并按线程保存寄存器值 |
-| 内存访问 | `SimpleLoadStorePlugin` | `CoalescedLoadStorePlugin` | 默认实现提供基本 load/store 路径；实验实现尝试合并同一 warp 内的内存访问 |
+| 寄存器文件 | `RegfilePlugin` | — | 每个 warp 使用独立寄存器文件，并按线程保存寄存器值 |
+| 内存访问 | `SimpleLoadStorePlugin` | — | 提供支持 store 写解耦的基本 load/store 执行路径 |
 | SIMT 控制流 | `WarpDivergencePlugin` | — | 使用 `SPLIT`、`JOIN`、`PRED` 和每 warp 的 reconvergence stack 处理分支与循环分歧 |
 
 ## 快速开始
@@ -56,7 +56,7 @@ sbt "runMain yavg.rtl.YavgTopMain"
 
 ```bash
 sbt "testOnly yavg.test.CoreCases"
-sbt "testOnly yavg.socket.SocketCases"
+sbt "testOnly yavg.test.socket.SocketCases"
 sbt "testOnly yavg.top.TopCases"
 ```
 

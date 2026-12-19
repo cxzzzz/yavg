@@ -51,7 +51,6 @@ class CoreEmulator(val ctx: Context) {
   val warps = for (warpId <- 0 until cp.warpNum) yield {
     new WarpEmulator(warpId, ctx, tickCounter)
   }
-  println(warps)
 
   def reset(): Unit = {
     tickCounter.set(0)

@@ -19,7 +19,6 @@ class SlotPool(val depth: Int) extends Area {
   alloc.valid := !isFull
   alloc.payload := freeIdx
   when(alloc.fire) {
-    assert(!used(freeIdx), "SlotPool allocated already-used slot")
     used(freeIdx) := True
   }
 

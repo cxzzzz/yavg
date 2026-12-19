@@ -137,7 +137,6 @@ object Asm {
         curSegBase = newAddr
         pc = newAddr
       case r: RawInstr =>
-        require(r.instr.width == 32, s"Unsupported instruction width: ${r.instr.width}")
         curSegItems += (pc -> r)
         pc += 4
       case f: FixupItem =>

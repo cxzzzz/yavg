@@ -88,7 +88,6 @@ object SocBackdoorLoader {
     program.code.foreach { case (addr, instrs) =>
       var curAddr = addr
       instrs.foreach { instr =>
-        assert(instr.width == 32)
         assert((curAddr & 3L) == 0, s"Unaligned instruction address: 0x${curAddr.toHexString}")
         writeWord(curAddr, 0xf, (instr.encode() & 0xffffffffL).toInt)
         curAddr += 4
@@ -103,7 +102,6 @@ private[runner] object RawMemLoader {
     program.code.foreach { case (addr, instrs) =>
       var curAddr = addr
       instrs.foreach { instr =>
-        assert(instr.width == 32)
         mem.write(curAddr, byte = 4, data = instr.encode())
         curAddr += 4
       }

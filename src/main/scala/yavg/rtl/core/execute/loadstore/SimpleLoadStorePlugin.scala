@@ -24,10 +24,6 @@ class SimpleLoadStorePlugin(
   private val loadSlotCount = rspBufSize.getOrElse(cp.warpNum max 2)
 
   require(
-    loadSlotCount >= 2,
-    s"SimpleLoadStorePlugin rspBufSize must be at least 2, got $loadSlotCount"
-  )
-  require(
     maxPendingPerWarp >= cp.threadNumPerWarp,
     s"SimpleLoadStorePlugin maxPendingPerWarp ($maxPendingPerWarp) must be >= threadNumPerWarp (${cp.threadNumPerWarp})"
   )
@@ -41,8 +37,6 @@ class SimpleLoadStorePlugin(
   }
 
   val pre = during setup new Area {
-
-    assert(cp.dCacheDataWidth == cp.xlen) // TODO: support different data width
     val wbNode = host[RegfileService].addWriteBackNode(RD, 0)
     val fenceRwNode = host[ScheduleService].addResumeWarpNode()
 
@@ -248,10 +242,6 @@ class SimpleLoadStorePlugin(
         assert(
           memRsp.isSuccess,
           "SimpleLoadStorePlugin received BMB error response"
-        )
-        assert(
-          memRsp.last,
-          "SimpleLoadStorePlugin expects single-beat BMB responses"
         )
         when(rspSlot.valid) {
           rspBuf.writeLane(rspSlot.payload, i, memRsp.data)

@@ -94,7 +94,6 @@ object TangConsoleTarget extends AnyLogging with SimTarget[TangConsoleYavgTop] {
       logger.info("load instructions using UART loader")
       val codeChecks = program.code.flatMap { case (addr, instrs) =>
         instrs.zipWithIndex.map { case (instr, i) =>
-          assert(instr.width == 32)
           val curAddr = BigInt(addr + i * 4)
           val word = instr.encode() & 0xffffffffL
           write32(curAddr, word)

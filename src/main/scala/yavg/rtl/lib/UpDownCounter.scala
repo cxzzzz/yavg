@@ -9,15 +9,8 @@ class UpDownCounter(
     val checkOverflow: Boolean = true,
     val checkUnderflow: Boolean = true
 ) extends ImplicitArea[UInt] {
-  require(maxValue >= 1, s"UpDownCounter maxValue must be >= 1, got $maxValue")
-  require(
-    maxStep >= 1 && maxStep <= maxValue,
-    s"UpDownCounter maxStep ($maxStep) must be in [1, $maxValue]"
-  )
-  require(
-    initValue >= 0 && initValue <= maxValue,
-    s"UpDownCounter initValue ($initValue) must be in [0, $maxValue]"
-  )
+  require(maxValue >= 1 && maxStep >= 1 && maxStep <= maxValue)
+  require(initValue >= 0 && initValue <= maxValue)
 
   val width: Int = log2Up(maxValue + 1)
   val stepWidth: Int = log2Up(maxStep + 1)
@@ -27,18 +20,12 @@ class UpDownCounter(
   val decAmount: UInt = U(0, stepWidth bits).allowOverride
 
   def increment(delta: UInt = U(1)): Unit = {
-    require(
-      delta.getWidth <= stepWidth,
-      s"UpDownCounter inc delta width (${delta.getWidth}) exceeds stepWidth ($stepWidth)"
-    )
+    require(delta.getWidth <= stepWidth, s"UpDownCounter increment delta width (${delta.getWidth}) exceeds stepWidth ($stepWidth)")
     incAmount := delta.resized
   }
 
   def decrement(delta: UInt = U(1)): Unit = {
-    require(
-      delta.getWidth <= stepWidth,
-      s"UpDownCounter dec delta width (${delta.getWidth}) exceeds stepWidth ($stepWidth)"
-    )
+    require(delta.getWidth <= stepWidth, s"UpDownCounter decrement delta width (${delta.getWidth}) exceeds stepWidth ($stepWidth)")
     decAmount := delta.resized
   }
 
@@ -46,10 +33,7 @@ class UpDownCounter(
   val isFull: Bool = value === maxValue
   val canIncrementMax: Bool = value <= (maxValue - maxStep)
 
-  def canIncrement(delta: Int): Bool = {
-    require(delta >= 0 && delta <= maxValue, s"UpDownCounter canIncrement delta ($delta) must be in [0, $maxValue]")
-    value <= (maxValue - delta)
-  }
+  def canIncrement(delta: Int): Bool = value <= (maxValue - delta)
 
   def canIncrement(delta: UInt): Bool =
     (value +^ delta.resize(width)) <= maxValue

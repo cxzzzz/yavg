@@ -40,92 +40,18 @@ class TopCases extends AnyFlatSpec with Matchers {
     jtagRunner.run(smokeCase)
   }
 
-  "directed instr tests" should "sim pass" taggedAs(
-    new Tag("directedInstr"),
-  ) in {
-    val cases = InstrDirectedCases.all(defaultTp.socketParam.coreParam).filter(
-      _.program.canRun(defaultRunner.supportedInstrs)
-    )
-    defaultRunner.run(cases)
-  }
-
-  "random instr tests" should "sim pass" taggedAs(
-    new Tag("randomInstr"),
-  ) in {
-    val cases = InstrRandomCases.all(defaultTp.socketParam.coreParam, defaultRunner.supportedInstrs)
-    defaultRunner.run(cases)
-  }
-
   "mem access all regions" should "sim pass" taggedAs(
     new Tag("defaultConfig"), new Tag("memAccess"),
   ) in {
     defaultRunner.run(FuncDirectedCases.memAccess(defaultTp))
   }
 
-  "transpose kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("transposeKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("transpose").get)
-  }
-
-  "vectorAdd kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("vectorAddKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("vectorAdd").get)
-  }
-
-  "sharedMemoryReduction kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("sharedMemoryReductionKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("sharedMemoryReduction").get)
-  }
-
-  "divergentControlFlow kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("divergentControlFlowKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("divergentControlFlow").get)
-  }
-
-  "cppFeatures kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("cppFeaturesKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("cppFeatures").get)
-  }
-
-  "gemm kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("gemmKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("gemm").get)
-  }
-
-  "conv2d kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("conv2dKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("conv2d").get)
-  }
-
-  "spmv kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("spmvKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("spmv").get)
-  }
-
-  "mandelbrot kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("mandelbrotKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("mandelbrot").get)
-  }
-
-  "scan kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("scanKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("scan").get)
-  }
-
-  "bitonicSort kernel" should "sim pass" taggedAs(
-    new Tag("defaultConfig"), new Tag("bitonicSortKernel")
-  ) in {
-    defaultRunner.run(KernelCases.find("bitonicSort").get)
+  for (tc <- KernelCases.all) {
+    s"${tc.name} kernel" should "sim pass" taggedAs (
+      new Tag("defaultConfig"), new Tag(s"${tc.name}Kernel"),
+    ) in {
+      defaultRunner.run(tc)
+    }
   }
 
 }

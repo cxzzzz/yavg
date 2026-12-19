@@ -15,15 +15,11 @@ case class IntDivParam(
     stagesPerCycle: Int = 2,
     skipChunkBits: Int = 4
 ) {
-  require(radixBits > 0 && radixBits < 31, "IntDiv radixBits must be in 1..30")
-  require(
-    stagesPerCycle > 0 && stagesPerCycle <= 32,
-    "IntDiv stagesPerCycle must be in 1..32"
-  )
   def bitsPerCycle: Int = radixBits * stagesPerCycle
   require(
-    skipChunkBits == 0 || (skipChunkBits > 0 && skipChunkBits % bitsPerCycle == 0),
-    s"IntDiv skipChunkBits ($skipChunkBits) must be 0 or a positive multiple of bitsPerCycle ($bitsPerCycle)"
+    radixBits > 0 && stagesPerCycle > 0 &&
+      (skipChunkBits == 0 || (skipChunkBits > 0 && skipChunkBits % bitsPerCycle == 0)),
+    s"Invalid IntDivParam(radixBits=$radixBits, stagesPerCycle=$stagesPerCycle, skipChunkBits=$skipChunkBits)"
   )
   def radix: Int = 1 << radixBits
 }

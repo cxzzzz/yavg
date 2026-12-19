@@ -32,9 +32,6 @@ object JtagTopTarget {
       parity: Parity = Parity.None,
       stopBits: Int = 1,
     ) = fork {
-      require(dataBits > 0 && dataBits <= 8, s"Unsupported UART dataBits: $dataBits")
-      require(stopBits > 0, s"Unsupported UART stopBits: $stopBits")
-
       sleep(1) // Wait boot signals propagation
       waitUntil(uartPin.toBoolean == true)
 
@@ -165,7 +162,6 @@ case class JtagTopTarget(
       program.code.foreach { case (addr, instrs) =>
         var a = 0
         instrs.foreach { instr =>
-          assert(instr.width == 32)
           val word = instr.encode() & 0xffffffffL
           dbgDriver.writeMem(addr + a, word, 4)
           if (firstWordCheck.isEmpty) firstWordCheck = Some((addr + a, word))

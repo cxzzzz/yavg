@@ -85,8 +85,7 @@ object InstrRandomCases extends AnyLogging {
         randomRegInit(cp, rng),
         InstrRandomizer.sample[Instruction](instr, rng),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
 
   private def shiftI(instr: ShiftIType, cp: YavgCoreParam, rng: Random): TestCase = {
@@ -99,8 +98,7 @@ object InstrRandomCases extends AnyLogging {
         randomRegInit(cp, rng),
         InstrRandomizer.sample(instr, rng).IMM(shamt),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -123,8 +121,7 @@ object InstrRandomCases extends AnyLogging {
         ORI().RS1(0).RD(3).IMM(2),
         done,
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -142,8 +139,7 @@ object InstrRandomCases extends AnyLogging {
         target,
         ORI().RS1(0).RD(2).IMM(42),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -161,8 +157,7 @@ object InstrRandomCases extends AnyLogging {
         target,
         ORI().RS1(0).RD(3).IMM(99),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -180,8 +175,7 @@ object InstrRandomCases extends AnyLogging {
         LI(1, baseAddr),
         InstrRandomizer.sample(instr, rng).RS1(1).IMM(offset),
         EXIT()
-      ).dataAt(baseAddr + offset, bigIntToBytes(BigInt(data))),
-      tags = Set("random")
+      ).dataAt(baseAddr + offset, bigIntToBytes(BigInt(data)))
     )
   }
 
@@ -199,8 +193,7 @@ object InstrRandomCases extends AnyLogging {
         InstrRandomizer.sample(instr, rng).RS1(1).RS2(2).IMM(offset),
         LW().RS1(1).RD(3).IMM(offset),
         EXIT()
-      ).dataAt(baseAddr + offset, Array(0x55, 0xaa.toByte, 0x33, 0xcc.toByte)),
-      tags = Set("random")
+      ).dataAt(baseAddr + offset, Array(0x55, 0xaa.toByte, 0x33, 0xcc.toByte))
     )
   }
 
@@ -223,8 +216,7 @@ object InstrRandomCases extends AnyLogging {
         joinLabel,
         JOIN().RS1(5),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -253,8 +245,7 @@ object InstrRandomCases extends AnyLogging {
         PRED().RS1(11).RS2(2).NEG(neg),
         ORI().RS1(0).RD(7).IMM(200),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -267,8 +258,7 @@ object InstrRandomCases extends AnyLogging {
         ORI().RS1(0).RD(1).IMM(mask),
         TMC().RS1(1),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -288,8 +278,7 @@ object InstrRandomCases extends AnyLogging {
         AT(targetPC),
         worker,
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -311,8 +300,7 @@ object InstrRandomCases extends AnyLogging {
         BAR().RS1(5).RS2(6),
         ORI().RS1(0).RD(3).IMM(42),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -326,8 +314,7 @@ object InstrRandomCases extends AnyLogging {
       program = Program.asm(
         CSRRS().RS1(0).IMM(csrAddr).RD(1),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -339,8 +326,7 @@ object InstrRandomCases extends AnyLogging {
       program = Program.asm(
         CSRRC().RS1(0).IMM(csrAddr).RD(1),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -354,8 +340,7 @@ object InstrRandomCases extends AnyLogging {
       program = Program.asm(
         LUI().RD(1).IMM(imm),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -367,8 +352,7 @@ object InstrRandomCases extends AnyLogging {
       program = Program.asm(
         AUIPC().RD(1).IMM(imm),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
   }
 
@@ -379,8 +363,7 @@ object InstrRandomCases extends AnyLogging {
       program = Program.asm(
         FENCE(),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
 
   private def generic(instr: Instruction, cp: YavgCoreParam, rng: Random): TestCase =
@@ -392,7 +375,6 @@ object InstrRandomCases extends AnyLogging {
         randomRegInit(cp, rng),
         InstrRandomizer.sample[Instruction](instr, rng),
         EXIT()
-      ),
-      tags = Set("random")
+      )
     )
 }

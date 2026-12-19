@@ -103,10 +103,6 @@ class SchedulePlugin(cp: YavgCoreParam) extends FiberPlugin with ScheduleService
     pre.warpStatusIf.activeThreads := activeThreads
 
     val ibufCreditOpt = host.get[InstrBufferService].filter(_.depth > 0).map { ibufSvc =>
-      assert(
-        ibufSvc.popFireMask.getWidth == cp.warpNum,
-        s"InstrBufferService popFireMask width (${ibufSvc.popFireMask.getWidth}) != warpNum (${cp.warpNum})"
-      )
       val credits = Seq.fill(cp.warpNum) {
         UpDownCounter(maxValue = ibufSvc.depth, initValue = ibufSvc.depth)
       }

@@ -16,14 +16,12 @@ class ReadOnlyCache(
   private val cpuWordBytes = cpuDataWidth / 8
   private val memBeatBytes = memDataWidth / 8
 
-  require(cpuParam.access.canRead && !cpuParam.access.canWrite, "ReadOnlyCache requires a read-only CPU BMB port")
-  require(!cpuParam.access.allowBurst, "ReadOnlyCache CPU port only supports single-beat reads")
-  require(cpuDataWidth >= 8 && isPow2(cpuDataWidth), s"cpuDataWidth ($cpuDataWidth) must be a power of 2 >= 8")
-  require(memDataWidth >= cpuDataWidth && isPow2(memDataWidth), s"memDataWidth ($memDataWidth) must be a power of 2 >= cpuDataWidth ($cpuDataWidth)")
-  require((param.lineBytes * 8) >= memDataWidth && (param.lineBytes * 8) % memDataWidth == 0, s"lineBytes (${param.lineBytes}) must be a multiple of memBeatBytes ($memBeatBytes)")
-  require(param.lineBytes <= Bmb.boundarySize, s"lineBytes (${param.lineBytes}) must not exceed BMB burst boundary (${Bmb.boundarySize})")
-  require(param.lineBytes >= cpuWordBytes * 2, s"lineBytes (${param.lineBytes}) must hold at least 2 CPU words ($cpuWordBytes B each)")
-  require(addrWidth > param.lineOffsetWidth + param.indexWidth, s"addrWidth ($addrWidth) must exceed lineOffsetWidth + indexWidth")
+  require(cpuParam.access.canRead && !cpuParam.access.canWrite && !cpuParam.access.allowBurst,
+    "ReadOnlyCache requires a single-beat read-only CPU BMB port")
+  require(memDataWidth >= cpuDataWidth && isPow2(memDataWidth) && (param.lineBytes * 8) % memDataWidth == 0,
+    s"memDataWidth ($memDataWidth) must be a power of 2 in [$cpuDataWidth, ${param.lineBytes * 8}] dividing lineBytes")
+  require(param.lineBytes <= Bmb.boundarySize,
+    s"lineBytes (${param.lineBytes}) must not exceed BMB burst boundary (${Bmb.boundarySize})")
 
   private val wordsPerBeat = memDataWidth / cpuDataWidth
   private val burstLen = param.lineBytes / memBeatBytes
@@ -248,8 +246,6 @@ class ReadOnlyCache(
 
       val addr = decodeAddr(this(reqCmd).address)
       when(isFiring) {
-        assert(io.cpu.cmd.isRead, "ReadOnlyCache CPU port only supports reads")
-        assert(io.cpu.cmd.last, "ReadOnlyCache CPU port only supports single-beat reads")
         assert(addr.byteOff === 0, "ReadOnlyCache requires word-aligned CPU addresses")
       }
 

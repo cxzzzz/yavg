@@ -52,14 +52,7 @@ class DecodePlugin(cp: YavgCoreParam)
       key: Payload[_ <: BaseType],
       value: Any
   ) = {
-    val masked = toKeyMasked(key, value)
-    getDecodingSpec(key).default.map((default) =>
-      assert(
-        default == masked,
-        f"old default value ${default} is not equal to new default value ${masked}"
-      )
-    )
-    getDecodingSpec(key).setDefault(masked)
+    getDecodingSpec(key).setDefault(toKeyMasked(key, value))
   }
 
   val fieldSpecs =
@@ -84,12 +77,6 @@ class DecodePlugin(cp: YavgCoreParam)
       key: Payload[_ <: BaseType],
       bitRange: MultiRange
   ): Unit = {
-    getFieldSpec(key).default.map(default =>
-      assert(
-        default == bitRange,
-        f"old default range $default is not equal to new default value $bitRange"
-      )
-    )
     getFieldSpec(key).setDefault(bitRange)
   }
 

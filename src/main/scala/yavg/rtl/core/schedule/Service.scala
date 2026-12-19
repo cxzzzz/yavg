@@ -41,8 +41,6 @@ case class WarpStatusIf(cp: YavgCoreParam) extends Bundle{
 }
 
 trait ScheduleService {
-  //def warpCtrlIf: WarpCtrlIf
-  //def newWarpUnlockIf(prefix: String): WarpUnlockIf
   def addUpdateWarpStatusNode(): TypedNode[UpdateWarpStatusPayload]
   def addResumeWarpNode(): TypedNode[ResumeWarpPayload]
   def getWarpStatusIf: WarpStatusIf

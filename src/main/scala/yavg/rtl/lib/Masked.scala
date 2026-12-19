@@ -12,7 +12,7 @@ case class MaskedVec[T <: Data](valueGen: T, valueNum: Int) extends Bundle{
     this
   }
 
-  def setOne(idx: Int)(assignment: T => Unit): this.type= {S
+  def setOne(idx: Int)(assignment: T => Unit): this.type = {
     mask(idx) := True
     assignment(value(idx))
     this

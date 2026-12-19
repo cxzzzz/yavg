@@ -15,7 +15,6 @@ class StreamStack[T <: Data](dataGen: =>T, depth:Int) extends Component {
   val stack = Reg(Vec.fill(depth)(dataGen))
 
   val pushPtr,popPtr =UInt(log2Up(depth+1) bits)
-  //val ptr = Reg(SInt(log2Up(depth) + 1 bits)) init(-1)
 
   popPtr.setAsReg() init popPtr.getAllTrue
   popPtr := popPtr - io.pop.fire.asUInt + io.push.fire.asUInt

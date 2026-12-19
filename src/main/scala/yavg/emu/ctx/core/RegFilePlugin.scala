@@ -1,10 +1,6 @@
 package yavg.emu.ctx.core
 import yavg.emu.ctx.StatefulContextPlugin
 
-import spinal.core.sim._
-import spinal.core.{Bits, Vec, assert}
-
-import yavg.rtl.core.issue.regfile.RegfileService
 import scribe._
 import yavg.test.trace.{RegFileEvent, Trace}
 
@@ -33,9 +29,7 @@ class RegFilePlugin(warpNum:Int, threadNumPerWarp:Int, registerNum:Int, dataWidt
 
   def read(warpId:Int)(threadId:Int)(addr:Int):BigInt = {
     scribe.debug(s"read regfile, warpId=${warpId}, threadId=${threadId}, addr=${addr}, value=${mem(warpId)(threadId)(addr)}")
-    val value = mem(warpId)(threadId)(addr)
-    assert(value >= 0 && value < (BigInt(1) << dataWidth))
-    value
+    mem(warpId)(threadId)(addr)
   }
 
   def write(warpId:Int)(threadId:Int)(addr:Int, value:BigInt, strb: BigInt = -1): Unit = {
@@ -45,13 +39,12 @@ class RegFilePlugin(warpNum:Int, threadNumPerWarp:Int, registerNum:Int, dataWidt
     assert(value < (BigInt(1) << dataWidth), s"value=${value} is out of range")
     assert(value >= 0, s"value=${value} is out of range")
     if(addr > 0) {
-      mem(warpId)(threadId)(addr) = if (value < 0) value + (BigInt(1) << dataWidth) else value
+      mem(warpId)(threadId)(addr) = value
     }
   }
 }
 
 class RegFileTracePlugin(warpNum:Int, threadNumPerWarp:Int, registerNum:Int, dataWidth:Int) extends RegFileService with Trace[RegFileEvent]{
-  assert(dataWidth % 8 == 0)
   val dataByte = dataWidth / 8
 
   lazy val regfile = host.list[RegFileService].filter(_.priority < this.priority).sortBy(_.priority).last

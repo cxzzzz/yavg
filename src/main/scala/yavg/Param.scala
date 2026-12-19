@@ -1,10 +1,8 @@
 package yavg
 
 import spinal.core._
-import spinal.core.IntBuilder
 import spinal.lib.bus.misc.SizeMapping
 import spinal.lib.misc.pipeline.Payload
-import yavg.rtl.core.YavgCore
 import yavg.rtl.lib.cache.CacheParam
 
 case class YavgCoreParam(
@@ -15,11 +13,9 @@ case class YavgCoreParam(
     instrWidth: Int = 32,
     xlen: Int = 32,
     gpRegisterNum: Int = 32,
-    dCacheDataWidth: Int = 32,
     addrWidth: Int = 32
 ) extends AreaRoot {
   val iCacheAddWidth = pcWidth
-  val barrierNum: Int = warpNum / 2
   val instrByte = instrWidth / 8
 
   val pc = Payload(UInt(pcWidth bits))

@@ -15,14 +15,6 @@ class SimtStackPlugin[T](cp:YavgCoreParam) extends StatefulContextPlugin{
     stacks.foreach(_.clear())
   }
 
-  def length(warpId:Int) = stacks(warpId).size
-
-  def head(warpId:Int): T = stacks(warpId).head
-
-  //def getPushPtr(warpId:Int):Int = stacks(warpId).size
-
-  //def getPopPtr(warpId:Int):Int = stacks(warpId).size - 1
-
   def pop(warpId:Int): T = {
     stacks(warpId).pop()
   }

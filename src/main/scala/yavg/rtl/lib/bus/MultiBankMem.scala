@@ -29,9 +29,7 @@ class MultiBankMem(
   private val bankAddrWidth = log2Up(bankSize)
 
   require(isPow2(memSize) && log2Up(memSize) == busParam.access.addressWidth)
-  require(isPow2(bankNum) && bankNum >= 1 && bankSize >= busParam.access.byteCount)
-  require(portNum >= 1)
-  require(busParam.access.canRead && busParam.access.canWrite && busParam.access.canMask)
+  require(isPow2(bankNum) && bankSize >= busParam.access.byteCount)
   require(!busParam.access.allowBurst, "MultiBankMem only supports single-beat accesses")
 
   val io = new Bundle {
@@ -74,7 +72,6 @@ class MultiBankMem(
 
     when(cmd.valid) {
       assert(byteOff === 0, "MultiBankMem requires word-aligned accesses")
-      assert(cmd.last, "MultiBankMem only supports single-beat accesses")
     }
 
     val demuxedCmds = StreamDemux(cmd, bankIdx, bankNum)

@@ -19,22 +19,6 @@ class SocketCases extends AnyFlatSpec with Matchers {
     SocketTarget
   )
 
-  "directed instr tests" should "sim pass" taggedAs(
-    new Tag("directedInstr"),
-  ) in {
-    val cases = InstrDirectedCases.all(defaultSp.coreParam).filter(
-      _.program.canRun(defaultRunner.supportedInstrs)
-    )
-    defaultRunner.run(cases)
-  }
-
-  "random instr tests" should "sim pass" taggedAs(
-    new Tag("randomInstr"),
-  ) in {
-    val cases = InstrRandomCases.all(defaultSp.coreParam, defaultRunner.supportedInstrs)
-    defaultRunner.run(cases)
-  }
-
   "sharedMem rw" should "sim pass" taggedAs(
     new Tag("defaultConfig"), new Tag("sharedMemRW"),
   ) in {

@@ -65,7 +65,7 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
       val stackPushFlow = Flow(IPDOMItem(cp.pcWidth, cp.threadNumPerWarp))
       stackPushFlow.toStream >> stackPush
       when(stackPushFlow.fire){
-        assert(stackPush.fire)
+        assert(stackPush.fire, "stack push failed")
       }
       stackPushFlow.setIdle()
 
@@ -105,9 +105,6 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
             stackPushFlow.nextPC := cp.pc + cp.instrByte
             stackPushFlow.isLast := False
             stackPushFlow.nextThreadMask := elseTMask
-            when(down.isFiring) {
-              assert(stackPush.fire, "stack push failed")
-            }
           }
           pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := cp.pc + cp.instrByte)
           pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := Mux[Bits](hasThen, thenTMask, elseTMask))
