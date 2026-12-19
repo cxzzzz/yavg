@@ -9,7 +9,9 @@ void (*_yavg_launch_fn)(void*);
 void* _yavg_launch_args;
 unsigned int _yavg_launch_total;
 unsigned int _yavg_launch_warps;
+unsigned int _yavg_launch_local_stride_log2;
 unsigned int _yavg_main_sp;
+unsigned int _yavg_main_tp;
 
 void yavg_init() {
     unsigned int tid = (unsigned int)yavg_thread_id();

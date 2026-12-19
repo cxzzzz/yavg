@@ -23,12 +23,13 @@ PROF_CMD := uv run --frozen --project tools/profiler yavg-prof
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build-pass build-kernels dis-kernels test sim profile clean
+.PHONY: help gen-platform build-pass build-kernels dis-kernels test sim profile clean
 
 help:
 	@echo "Build (LLVM pass & C/C++ kernels):"
+	@echo "  make gen-platform                Regenerate C/linker platform configs from Scala params"
 	@echo "  make build-pass                  Build LLVM SIMT pass plugin"
-	@echo "  make build-kernels               Build all C/C++ kernels"
+	@echo "  make build-kernels               Build all C/C++ kernels (PLATFORM=sim|tang_console)"
 	@echo "  make build-kernel-<name>         Build one C/C++ kernel (e.g. vector_add)"
 	@echo "  make dis-kernels                 Disassemble all compiled kernels (.dis)"
 	@echo ""
@@ -42,7 +43,10 @@ help:
 	@echo "Maintenance:"
 	@echo "  make clean                       Clean LLVM pass and kernel build artifacts"
 
-# --- Build (LLVM pass & C/C++ kernels) ---
+# --- Build (platform config, LLVM pass & C/C++ kernels) ---
+
+gen-platform:
+	sbt "runMain yavg.GenPlatformConfig"
 
 build-pass:
 	@if [ ! -f $(PASS_BUILD)/CMakeCache.txt ]; then \

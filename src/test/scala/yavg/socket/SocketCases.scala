@@ -42,10 +42,7 @@ class SocketCases extends AnyFlatSpec with Matchers {
       name = "socket_sharedMem_rw",
       description = "Socket shared memory read/write test",
       program = FuncDirectedCases.memAccess(
-        new yavg.YavgTopParam().copy(
-          socketParam = defaultSp,
-          globalMemMap = defaultSp.sharedMemMap
-        )
+        new yavg.YavgTopParam(socketParam = defaultSp)
       ).program
     )
 

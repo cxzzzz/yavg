@@ -3,7 +3,7 @@ package yavg.board.tangconsole
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import spinal.core._
-import spinal.lib.bus.misc.SizeMapping
+import yavg.YavgTopParam
 import yavg.emu.TopEmulator
 import yavg.isa.Yavg.ADDI
 import yavg.isa.YavgTopContext
@@ -11,22 +11,10 @@ import yavg.rtl.board.tangconsole.TangConsoleYavgTop
 import yavg.rtl.core.YavgCore
 import yavg.test.cases.{Asm, Program, TestCase}
 import yavg.test.runner.{SimRunner, TangConsoleTarget}
-import yavg.{YavgCoreParam, YavgSocketParam, YavgTopParam}
 
 class TangConsoleYavgTopCases extends AnyFlatSpec with Matchers {
-  private def tangConsoleParam: YavgTopParam = {
-    val cp = YavgCoreParam(threadNumPerWarp = 4, warpNum = 8)
-    YavgTopParam(
-      socketParam = YavgSocketParam(
-        coreParam = cp,
-        sharedMemMap = SizeMapping(0x8000_0000L, 16 KiB)
-      ),
-      globalMemMap = SizeMapping(0x9000_0000L, 64 KiB),
-      localMemMap = SizeMapping(0x8800_0000L, 64 KiB),
-      romMemMap = SizeMapping(0x0000_0000L, 32 KiB),
-      defaultFreq = 6 MHz
-    )
-  }
+  private def tangConsoleParam: YavgTopParam =
+    TangConsoleYavgTop.defaultParam.copy(defaultFreq = 6 MHz)
 
   "TangConsoleYavgTop UART loader" should "load and run tiny exit smoke" in {
     val tp = tangConsoleParam

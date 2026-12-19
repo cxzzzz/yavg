@@ -1,32 +1,19 @@
-/* 内存布局（需根据硬件手册调整） */
-MEMORY {
-    ROM (rx) : ORIGIN = 0x00000000, LENGTH = 32K   /* Flash 起始地址 */
-    SHARED_MEM (rwx) : ORIGIN = 0x80000000, LENGTH = 1024K /* 共享内存区域 */
-    LOCAL_MEM (rwx) : ORIGIN = 0x88000000, LENGTH = 1024K   /* 本地内存区域 */
-    RAM (rwx) : ORIGIN = 0x90000000, LENGTH = 1024K /* RAM 起始地址 */
-}
+/* Unified linker script. Platform MEMORY layout is generated into `platform_mem.ld` by `make gen-platform`. */
+INCLUDE platform_mem.ld
 
-__thread_num = 32;
-__per_thread_local_size = 1K;
-__per_thread_local_size_log2 = 10;
-__per_thread_stack_size = 16K;
-__per_thread_stack_size_log2 = 14;
-
-ENTRY(_start)  /* 入口点为 _start */
+ENTRY(_start)
 
 SECTIONS {
-    /* 代码段放在 ROM */
     .text : {
-        *(.text.init)      /* 启动代码优先 */
-        *(.text .text.*)   /* 其他代码 */
+        *(.text.init)
+        *(.text .text.*)
     } > ROM
 
-    /* 只读数据段 */
     .rodata : {
         *(.rodata .rodata.*)
     } > ROM
 
-    /* C++ 全局构造函数表 */
+    /* C++ global constructor table */
     .init_array : {
         . = ALIGN(4);
         __init_array_start = .;
@@ -35,48 +22,42 @@ SECTIONS {
         __init_array_end = .;
     } > ROM
 
-    /* 添加GOT表段定义 */
     .got : {
         _got_start = .;
         *(.got .got.*)
         _got_end = .;
     } > RAM AT> ROM
-
-    /* 定义.got段在ROM中的加载地址 */
     _got_load = LOADADDR(.got);
 
-    /* .local.data 段 - 每线程本地数据的初始化模板，LMA 在 ROM */
+    /* Per-thread local/TLS initialization template (LMA in ROM, VMA at LOCAL_MEM base) */
     _local_template_start = ORIGIN(LOCAL_MEM);
     .local.data _local_template_start : {
         _local_data_start = .;
         *(.local.data .local.data.*)
-        . = ALIGN(4);
+        . = ALIGN(16);
         _local_data_end = .;
     } > LOCAL_MEM AT> ROM
-
     _local_data_load = LOADADDR(.local.data);
 
-    /* .local 段 - 每线程本地/TLS scratch，NOLOAD 表示没有 ROM 初值 */
     .local (NOLOAD) : {
         _local_start = .;
         *(.local .local.*)
         *(.local.bss .local.bss.*)
-        . = ALIGN(4);
+        . = ALIGN(16);
         _local_end = .;
     } > LOCAL_MEM
     _local_template_end = _local_end;
+    _local_template_size = SIZEOF(.local.data) + SIZEOF(.local);
 
-    /* 初始化数据段（需从 ROM 拷贝到 RAM） */
     .data : {
         _data_start = .;
         *(.data .data.*)
+        . = ALIGN(4);
         _data_end = .;
-    } > RAM AT> ROM  /* AT> 表示加载地址在 ROM */
-
-    /* 定义 .data 段在 ROM 中的加载地址 */
+    } > RAM AT> ROM
     _data_load = LOADADDR(.data);
 
-    /* .shared.data 段 - shared memory 的初始化模板，LMA 在 ROM */
+    /* Per-block shared memory initialization template (LMA in ROM) */
     _shared_template_start = ORIGIN(SHARED_MEM);
     .shared.data _shared_template_start : {
         _shared_data_start = .;
@@ -84,10 +65,8 @@ SECTIONS {
         . = ALIGN(4);
         _shared_data_end = .;
     } > SHARED_MEM AT> ROM
-
     _shared_data_load = LOADADDR(.shared.data);
 
-    /* .shared 段 - block 内共享 scratch，NOLOAD 表示没有 ROM 初值 */
     .shared (NOLOAD) : {
         _shared_start = .;
         *(.shared .shared.*)
@@ -97,8 +76,6 @@ SECTIONS {
     } > SHARED_MEM
     _shared_template_end = _shared_end;
 
-
-    /* .bss 段（需在启动代码中清零） */
     .bss : {
         _bss_start = .;
         *(.bss .bss.*)
@@ -106,15 +83,24 @@ SECTIONS {
         _bss_end = .;
     } > RAM
 
-    __stack_pool_end = ORIGIN(RAM) + LENGTH(RAM);
+    /* Dedicated host main() TLS copy in RAM, isolated from device LOCAL_MEM */
+    .main_tls (NOLOAD) : {
+        . = ALIGN(16);
+        _main_tls_start = .;
+        . = . + SIZEOF(.local.data) + SIZEOF(.local);
+        . = ALIGN(16);
+        _main_tls_end = .;
+    } > RAM
+
+    /* Single host main() stack at top of RAM; all kernel thread stacks live in LOCAL_MEM */
+    __main_stack_top = ORIGIN(RAM) + LENGTH(RAM);
 
     ASSERT((_shared_template_end - _shared_template_start) <= LENGTH(SHARED_MEM),
            "shared storage exceeds SHARED_MEM")
-    ASSERT((_local_template_end - _local_template_start) <= __per_thread_local_size,
-           "local static storage exceeds per-thread local size")
-    ASSERT((__per_thread_local_size * __thread_num) <= LENGTH(LOCAL_MEM),
-           "LOCAL_MEM too small for per-thread local storage")
-    ASSERT(((_bss_end - ORIGIN(RAM)) + (__per_thread_stack_size * __thread_num)) <= LENGTH(RAM),
-           "RAM sections and per-thread stacks overlap")
-
+    ASSERT(_local_template_size < __min_per_thread_local_size,
+           "local static storage leaves no room for per-thread stack in LOCAL_MEM")
+    ASSERT((__min_per_thread_local_size * __thread_num) <= LENGTH(LOCAL_MEM),
+           "LOCAL_MEM too small for hardware thread count")
+    ASSERT(((_main_tls_end - ORIGIN(RAM)) + __main_stack_size) <= LENGTH(RAM),
+           "RAM sections and main stack overlap")
 }

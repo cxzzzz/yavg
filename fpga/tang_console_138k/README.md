@@ -112,22 +112,23 @@ make program-sram LOCATION=4162
 
 ## Build A Kernel Image
 
-Use the static small-memory linker for this target:
+Use the `tang_console` platform config (auto-generated from `TangConsoleYavgTop.defaultParam` via `make gen-platform`):
 
 ```bash
 make build-kernel-vector_add \
   TOOLCHAIN_PATH=/path/to/llvm/bin \
-  LD_SCRIPT=$PWD/src/main/c/kernel/linker_tang_console.ld
+  PLATFORM=tang_console
 ```
 
 Memory map:
 
 ```text
-ROM        0x00000000  32 KiB
-SHARED_MEM 0x80000000  16 KiB
-LOCAL_MEM  0x88000000  64 KiB
-RAM        0x90000000  64 KiB
-UART       0xffff0000  32 B
+ROM         0x00000000  32 KiB
+SHARED_MEM  0x80000000  16 KiB
+LOCAL_MEM   0x88000000  64 KiB
+RAM         0x90000000  64 KiB
+UART        0xffff0000  32 B
+SOCKET_CTRL 0xffff0100  32 B
 ```
 
 ## UART Loader

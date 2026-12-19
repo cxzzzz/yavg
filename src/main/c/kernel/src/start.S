@@ -5,10 +5,10 @@
 .global yavg_launch_raw
 
 _start:
-    /* 1. 初始化全局指针寄存器 GP */
+    /* 1. Initialize global pointer */
     la gp, _got_start
 
-    /* 2. 从 ROM 拷贝 .got 段到 RAM */
+    /* 2. Copy .got from ROM to RAM */
     la a0, _got_start
     la a1, _got_end
     la a2, _got_load
@@ -21,7 +21,7 @@ _copy_got_loop:
     bltu a0, a1, _copy_got_loop
 _copy_got_done:
 
-    /* 3. 从 ROM 拷贝 .data 段到 RAM */
+    /* 3. Copy .data from ROM to RAM */
     la a0, _data_start
     la a1, _data_end
     la a2, _data_load
@@ -34,7 +34,7 @@ _copy_data_loop:
     bltu a0, a1, _copy_data_loop
 _copy_data_done:
 
-    /* 4. 从 ROM 拷贝 .shared.data 段到共享内存 */
+    /* 4. Copy .shared.data from ROM to SHARED_MEM */
     la a0, _shared_data_start
     la a1, _shared_data_end
     la a2, _shared_data_load
@@ -47,7 +47,7 @@ _copy_shared_loop:
     bltu a0, a1, _copy_shared_loop
 _copy_shared_done:
 
-    /* 5. 清零 .bss 段 */
+    /* 5. Zero .bss in RAM */
     la a0, _bss_start
     la a1, _bss_end
     bgeu a0, a1, _init_bss_done
@@ -57,23 +57,35 @@ _init_bss_loop:
     bltu a0, a1, _init_bss_loop
 _init_bss_done:
 
-    /* 6. 初始化 thread 0 栈指针与本地内存指针 */
-    la sp, __stack_pool_end
-    la tp, _local_template_start
+    /* 6. Initialize host main() stack and TLS in RAM (isolated from device LOCAL_MEM) */
+    la sp, __main_stack_top
+    la tp, _main_tls_start
 
-    la a0, _local_data_start
+    la a0, _main_tls_start
     la a1, _local_data_end
+    la a2, _local_data_start
+    sub a1, a1, a2
+    add a1, a0, a1
     la a2, _local_data_load
-    bgeu a0, a1, _init_t0_local_done
-_init_t0_local_loop:
+    bgeu a0, a1, _init_main_local_data_done
+_init_main_local_data_loop:
     lw t0, 0(a2)
     sw t0, 0(a0)
     addi a0, a0, 4
     addi a2, a2, 4
-    bltu a0, a1, _init_t0_local_loop
-_init_t0_local_done:
+    bltu a0, a1, _init_main_local_data_loop
+_init_main_local_data_done:
 
-    /* 7. 单线程执行 C++ 全局构造函数表 (.init_array) */
+    /* Zero host main() NOLOAD .local / .local.bss region */
+    la a1, _main_tls_end
+    bgeu a0, a1, _init_main_local_bss_done
+_init_main_local_bss_loop:
+    sw zero, 0(a0)
+    addi a0, a0, 4
+    bltu a0, a1, _init_main_local_bss_loop
+_init_main_local_bss_done:
+
+    /* 7. Run C++ global constructors (.init_array) on thread 0 */
     la s0, __init_array_start
     la s1, __init_array_end
     bgeu s0, s1, _init_array_done
@@ -84,12 +96,12 @@ _init_array_loop:
     bltu s0, s1, _init_array_loop
 _init_array_done:
 
-    /* 8. 跳转到主程序 main(0, NULL) */
+    /* 8. Invoke main(0, NULL) */
     mv a0, zero
     mv a1, zero
     call main
 
-    /* 9. 退出主线程 */
+    /* 9. Halt main thread */
     tmc x0
     j .
 
@@ -98,15 +110,16 @@ _init_array_done:
  * void yavg_launch_raw(unsigned bx, unsigned by, unsigned bz,
  *                      void (*fn)(void*), void* args)
  *
- * 由 warp 0 thread 0 调用：保存主线程上下文、拉起 block 内全部 warp/thread、
- * 执行 fn(args)、barrier 汇聚后非 0 warp 退出，warp 0 切回单线程并返回 main。
+ * Called on warp 0 thread 0: saves host main() context, configures per-socket
+ * LOCAL_MEM_STRIDE_LOG2 for the active warp count, spawns all block warps/lanes,
+ * runs fn(args), synchronizes at barrier, and returns to main() on warp 0 thread 0.
  */
 yavg_launch_raw:
     mul t0, a0, a1
     mul t0, t0, a2
     beqz t0, _launch_empty
 
-    /* 保存主线程 callee-saved 寄存器到当前栈帧 */
+    /* Save host callee-saved registers on main() RAM stack */
     addi sp, sp, -64
     sw ra,   0(sp)
     sw s0,   4(sp)
@@ -122,7 +135,7 @@ yavg_launch_raw:
     sw s10, 44(sp)
     sw s11, 48(sp)
 
-    /* 写入全局 launch 上下文 */
+    /* Publish launch metadata */
     la t1, blockDim
     sw a0, 0(t1)
     sw a1, 4(t1)
@@ -145,10 +158,32 @@ yavg_launch_raw:
     la t2, _yavg_main_sp
     sw sp, 0(t2)
 
-    /* 确保 launch 上下文对新拉起的 warp 可见 */
+    la t2, _yavg_main_tp
+    sw tp, 0(t2)
+
+    /* Compute max per-thread LOCAL_MEM stride K = LOCAL_MEM_SIZE_LOG2 - LOG2_T - ceil_log2(active_warps) */
+    li t2, 0
+    li t3, 1
+_launch_ceil_log2_loop:
+    bgeu t3, t1, _launch_ceil_log2_done
+    slli t3, t3, 1
+    addi t2, t2, 1
+    j _launch_ceil_log2_loop
+_launch_ceil_log2_done:
+    li t3, (LOCAL_MEM_SIZE_LOG2 - LOG2_THREAD_NUM_PER_WARP)
+    sub t2, t3, t2
+
+    la t3, _yavg_launch_local_stride_log2
+    sw t2, 0(t3)
+
+    /* Configure per-socket LOCAL_MEM_STRIDE_LOG2 MMIO before spawning workers */
+    li t3, (SOCKET_CTRL_BASE_ADDR + SOCKET_CTRL_LOCAL_MEM_STRIDE_LOG2_OFFSET)
+    sw t2, 0(t3)
+
+    /* Drain launch globals and wait for LOCAL_MEM_STRIDE_LOG2 cfgAck -> BMB rsp */
     fence iorw, iorw
 
-    /* 拉起 worker warps（warp 0 落入 _yavg_worker_entry） */
+    /* Spawn worker warps (warp 0 falls through into _yavg_worker_entry) */
     la t2, _yavg_worker_entry
     wspawn t1, t2
 
@@ -158,7 +193,7 @@ _yavg_worker_entry:
     la t0, _yavg_launch_total
     lw s3, 0(t0)
 
-    /* 计算当前 warp 应激活的线程掩码 */
+    /* Compute active thread mask for this warp */
     srl t0, s3, LOG2_THREAD_NUM_PER_WARP
     bltu s0, t0, _launch_aligned_warp
 _launch_unaligned_warp:
@@ -173,60 +208,58 @@ _launch_aligned_warp:
 _launch_set_tmask:
     tmc t0
 
-    /* 激活 lane 1..3 后，每条 lane 各自初始化 gp / sp / tp */
+    /* Lanes 1..3 are newly enabled after tmc, so initialize per-lane gp and LOCAL_MEM tp/sp */
     la gp, _got_start
     csrr s2, CSR_THREADID
 
-    /*
-     * 无分支计算每条 lane 的 sp（避免 warp 0 内 lane 0 与 lane 1..3 发散）：
-     *   tid == 0 -> _yavg_main_sp（保留 main 栈帧和参数包）
-     *   tid != 0 -> __stack_pool_end - (tid << __per_thread_stack_size_log2)
-     */
-    la t1, __per_thread_stack_size_log2
-    sll t0, s2, t1
-    la t1, __stack_pool_end
-    sub t0, t1, t0
-
-    la t2, _yavg_main_sp
-    lw t1, 0(t2)
-
-    sltiu t2, s2, 1
-    sub t2, zero, t2
-    xor t1, t1, t0
-    and t1, t1, t2
-    xor sp, t0, t1
-
-    /* 初始化 tp 并拷贝 .local.data 模板 */
-    la t0, _local_template_start
-    la t1, __per_thread_local_size_log2
+    la t0, _yavg_launch_local_stride_log2
+    lw t1, 0(t0)
+    li t2, 1
+    sll t2, t2, t1
     sll t1, s2, t1
-    add tp, t0, t1
 
+    la t0, _local_template_start
+    add tp, t0, t1
+    add sp, tp, t2
+
+    /* Copy .local.data template into each thread's LOCAL_MEM slot */
     la a0, _local_data_start
     la a1, _local_data_end
     la a2, _local_data_load
     add a0, a0, t1
     add a1, a1, t1
-    bgeu a0, a1, _launch_local_done
-_launch_local_loop:
+    bgeu a0, a1, _launch_local_data_done
+_launch_local_data_loop:
     lw t0, 0(a2)
     sw t0, 0(a0)
     addi a0, a0, 4
     addi a2, a2, 4
-    bltu a0, a1, _launch_local_loop
-_launch_local_done:
+    bltu a0, a1, _launch_local_data_loop
+_launch_local_data_done:
 
-    /* 计算每条线程的 threadIdx */
+    /* Zero NOLOAD .local / .local.bss in each thread's LOCAL_MEM slot */
+    la a0, _local_start
+    la a1, _local_end
+    add a0, a0, t1
+    add a1, a1, t1
+    bgeu a0, a1, _launch_local_bss_done
+_launch_local_bss_loop:
+    sw zero, 0(a0)
+    addi a0, a0, 4
+    bltu a0, a1, _launch_local_bss_loop
+_launch_local_bss_done:
+
+    /* Initialize per-thread threadIdx */
     call yavg_init
 
-    /* 调用 kernel trampoline: fn(args) */
+    /* Invoke kernel trampoline: fn(args) */
     la t0, _yavg_launch_fn
     lw t1, 0(t0)
     la t0, _yavg_launch_args
     lw a0, 0(t0)
     jalr ra, t1, 0
 
-    /* 全 block 同步后再退出/返回 */
+    /* Synchronize all block warps before exit/return */
     fence iorw, iorw
     la t0, _yavg_launch_warps
     lw t1, 0(t0)
@@ -235,11 +268,13 @@ _launch_local_done:
     csrr t0, CSR_WARPID
     bnez t0, _launch_worker_exit
 
-    /* Warp 0 切回单线程，恢复主线程栈和寄存器并返回 main */
+    /* Restore host main() single-thread state, stack, TLS, and registers */
     li t0, 1
     tmc t0
     la t0, _yavg_main_sp
     lw sp, 0(t0)
+    la t0, _yavg_main_tp
+    lw tp, 0(t0)
 
     lw ra,   0(sp)
     lw s0,   4(sp)

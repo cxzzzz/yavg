@@ -1,22 +1,11 @@
 #pragma once
 
-#ifndef THREAD_NUM_PER_WARP
-#define THREAD_NUM_PER_WARP 4
-#endif
-#ifndef WARP_NUM
-#define WARP_NUM 8
-#endif
-#define THREAD_NUM (WARP_NUM * THREAD_NUM_PER_WARP)
+#include "yavg_platform.h"
 
-#ifndef LOG2_THREAD_NUM_PER_WARP
-#define LOG2_THREAD_NUM_PER_WARP 2
-#endif
 #define CSR_THREADID_IN_WARP 0xCC0
 #define CSR_WARPID 0xCC1
 #define CSR_TMASK 0xCC4
 #define CSR_THREADID 0xF14
-
-#define UART_BASE_ADDR 0xffff0000
 
 #define OPC_CUSTOM0 0x0b
 #define F3_BAR 3

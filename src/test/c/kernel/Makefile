@@ -2,7 +2,9 @@ ROOT_DIR     := $(abspath ../../../..)
 RUNTIME_DIR  := $(ROOT_DIR)/src/main/c/kernel
 RUNTIME_INC  := $(RUNTIME_DIR)/include
 RUNTIME_SRC  := $(RUNTIME_DIR)/src
-BUILD_DIR    := build
+PLATFORM     ?= sim
+PLATFORM_DIR := $(RUNTIME_DIR)/platforms/$(PLATFORM)
+BUILD_DIR    := build/$(PLATFORM)
 
 TOOLCHAIN_PATH ?= $(if $(wildcard /usr/lib/llvm-20/bin/clang++),/usr/lib/llvm-20/bin,)
 TOOL_PREFIX    := $(if $(TOOLCHAIN_PATH),$(TOOLCHAIN_PATH)/,)
@@ -18,6 +20,8 @@ LLVM_OBJDUMP := $(TOOL_PREFIX)llvm-objdump
 PASS_PLUGIN   ?= $(ROOT_DIR)/compiler/yavg-pass/build/LLVMYAVG.so
 LLC_OPT_LEVEL ?= 2
 LD_SCRIPT     ?= $(RUNTIME_DIR)/linker.ld
+PLATFORM_LD   := $(PLATFORM_DIR)/platform_mem.ld
+PLATFORM_HDR  := $(PLATFORM_DIR)/yavg_platform.h
 
 TRIPLE        := riscv32-none-elf
 MARCH         := rv32ima
@@ -27,10 +31,10 @@ PASS_PIPELINE := always-inline,function(mem2reg,mergereturn,loop-simplify,struct
 
 CXX_FLAGS := -target $(TRIPLE) -march=$(MARCH) -mabi=$(MABI) -O0 -Xclang -disable-O0-optnone \
              -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit \
-             -nostdlib -ffreestanding -fno-discard-value-names -I$(RUNTIME_INC)
+             -nostdlib -ffreestanding -fno-discard-value-names -I$(RUNTIME_INC) -I$(PLATFORM_DIR)
 LLC_FLAGS := -mtriple=$(TRIPLE) -march=riscv32 -O$(LLC_OPT_LEVEL)
-ASM_FLAGS := -target $(TRIPLE) -march=$(MARCH) -mabi=$(MABI) -I$(RUNTIME_INC)
-LD_FLAGS  := -T $(LD_SCRIPT) -m $(EMULATION) -nostdlib -static
+ASM_FLAGS := -target $(TRIPLE) -march=$(MARCH) -mabi=$(MABI) -I$(RUNTIME_INC) -I$(PLATFORM_DIR)
+LD_FLAGS  := -L$(PLATFORM_DIR) -T $(LD_SCRIPT) -m $(EMULATION) -nostdlib -static
 OBJCOPY_SECTIONS := --only-section=.text --only-section=.rodata --only-section=.init_array \
                     --only-section=.got --only-section=.local.data \
                     --only-section=.data --only-section=.shared.data
@@ -95,7 +99,7 @@ $(BUILD_DIR)/$(1)/%.o: $(1)/%.S
 	@mkdir -p $$(dir $$@)
 	$$(CLANG) $$(ASM_FLAGS) -MMD -MP -MF $$(@:.o=.d) -MT $$@ -c $$< -o $$@
 
-$(BUILD_DIR)/$(1)/$(1).elf: $$($(1)_OBJS) $$(RUNTIME_OBJS) $$(LD_SCRIPT)
+$(BUILD_DIR)/$(1)/$(1).elf: $$($(1)_OBJS) $$(RUNTIME_OBJS) $$(LD_SCRIPT) $$(PLATFORM_LD)
 	@mkdir -p $$(dir $$@)
 	$$(LLD) $$(LD_FLAGS) $$($(1)_OBJS) $$(RUNTIME_OBJS) -o $$@
 
@@ -110,6 +114,6 @@ endef
 $(foreach k,$(KERNELS),$(eval $(call KERNEL_TEMPLATE,$(k))))
 
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf build
 
 -include $(ALL_DEPS)

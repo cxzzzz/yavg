@@ -62,18 +62,24 @@ class TangConsoleYavgTop(val tp: YavgTopParam, coreGen: YavgCoreParam => YavgCor
   io.sys_act := RegNext(!loader.io.active) init False
 }
 
+object TangConsoleYavgTop {
+  val defaultParam: YavgTopParam = {
+    val cp = YavgCoreParam(threadNumPerWarp = 4, warpNum = 8)
+    YavgTopParam(
+      socketParam = YavgSocketParam(
+        coreParam = cp,
+        sharedMemMap = SizeMapping(0x8000_0000L, 16 KiB),
+        localMemMap = SizeMapping(0x8800_0000L, 64 KiB)
+      ),
+      globalMemMap = SizeMapping(0x9000_0000L, 64 KiB),
+      romMemMap = SizeMapping(0x0000_0000L, 32 KiB),
+      defaultFreq = 10 MHz
+    )
+  }
+}
+
 object TangConsoleYavgTopMain extends App {
-  val cp = YavgCoreParam(threadNumPerWarp = 4, warpNum = 8)
-  val tp = YavgTopParam(
-    socketParam = YavgSocketParam(
-      coreParam = cp,
-      sharedMemMap = SizeMapping(0x8000_0000L, 16 KiB)
-    ),
-    globalMemMap = SizeMapping(0x9000_0000L, 64 KiB),
-    localMemMap = SizeMapping(0x8800_0000L, 64 KiB),
-    romMemMap = SizeMapping(0x0000_0000L, 32 KiB),
-    defaultFreq = 10 MHz
-  )
+  val tp = TangConsoleYavgTop.defaultParam
 
   SpinalConfig(
     defaultClockDomainFrequency = FixedFrequency(tp.defaultFreq),
