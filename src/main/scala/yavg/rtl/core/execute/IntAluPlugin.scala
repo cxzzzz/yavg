@@ -11,8 +11,8 @@ import yavg.rtl.core.schedule.ScheduleService
 
 class IntAluPlugin(cp:YavgCoreParam) extends ExecutePlugin {
 
-  def headNodes() = Seq(logic.inNode)
-  def tailNodes() = Seq[Node]()
+  override def headNodes = Seq(logic.inNode)
+  override def tailNodes = Seq[Node]()
 
   object OPType extends SpinalEnum{
     val ADD, SUB, SLT, XOR, OR, AND, SLL, SRL, SRA, SLTU, LUI = newElement()

@@ -3,8 +3,8 @@ package yavg.rtl.lib.cache
 import spinal.core._
 import spinal.lib._
 import spinal.lib.bus.bmb.{Bmb, BmbAccessParameter, BmbCmd, BmbParameter, BmbSourceParameter}
-import spinal.lib.misc.pipeline.{Builder, Node, Payload, StageLink}
-import yavg.rtl.lib.pipeline.CtrlLink
+import spinal.lib.misc.pipeline.{Node, Payload}
+import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea}
 
 class ReadOnlyCache(
     val param: CacheParam,
@@ -225,7 +225,7 @@ class ReadOnlyCache(
     }
   }
 
-  private val frontend = new Area {
+  private val frontend = new PipelineArea {
     val refill = new RefillPort
     val replHit = Flow(arrays.ReplHit())
     replHit.setIdle()
@@ -235,13 +235,13 @@ class ReadOnlyCache(
 
     val lookupNode = Node()
     val tagCheckCtrl = CtrlLink()
-    val lookupLink = StageLink(lookupNode, tagCheckCtrl.up)
+    lookupNode >-> tagCheckCtrl
 
     val lookupStage = new lookupNode.Area {
       lookupNode.driveFrom(io.cpu.cmd) { (node, cmd) =>
         node(reqCmd) := cmd.fragment
         // Snapshot validBits alongside readSync so tagCheckCtrl stays invariant while halted during refill.
-        node(lookupValids) := Mux(io.invalidate, B(0, param.ways bits), arrays.readValids(decodeAddr(cmd.address).setIdx))
+        node(lookupValids) := arrays.readValids(decodeAddr(cmd.address).setIdx).andMask(!io.invalidate)
       }
 
       val addr = decodeAddr(this(reqCmd).address)
@@ -300,5 +300,5 @@ class ReadOnlyCache(
   arrays.dataWrite << refillEngine.dataWrite
   arrays.tagWrite << refillEngine.tagWrite
   arrays.replHit << frontend.replHit
-  Builder(frontend.lookupLink, frontend.tagCheckCtrl)
+  frontend.build()
 }

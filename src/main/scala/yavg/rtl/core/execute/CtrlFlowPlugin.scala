@@ -11,8 +11,8 @@ import yavg.rtl.core.schedule.ScheduleService
 
 class CtrlFlowPlugin(cp:YavgCoreParam) extends ExecutePlugin{
 
-  def headNodes() = Seq(logic.inNode)
-  def tailNodes() = Seq[Node]()
+  override def headNodes = Seq(logic.inNode)
+  override def tailNodes = Seq[Node]()
 
   object OPType extends SpinalEnum{
     val JAL, JALR, BEQ, BNE, BLT, BLTU, BGE, BGEU = newElement()

@@ -223,6 +223,10 @@ trait LinkBuilder {
   }
 }
 
+class PipelineArea extends Area with LinkBuilder {
+  def build(): Unit = Builder(collectedLinks.toSeq)
+}
+
 trait PipelineService extends LinkBuilder {
 
   def getLinks(): Seq[Link] = collectedLinks.toSeq

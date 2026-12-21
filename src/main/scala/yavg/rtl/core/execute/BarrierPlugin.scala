@@ -9,8 +9,8 @@ import yavg.isa.Yavg.{RS1, RS2}
 import yavg.rtl.core.schedule.ScheduleService
 
 class BarrierPlugin(cp:YavgCoreParam, barrierNum:Int) extends ExecutePlugin {
-  def headNodes() = Seq(logic.inNode)
-  def tailNodes() = Seq[Node]()
+  override def headNodes = Seq(logic.inNode)
+  override def tailNodes = Seq[Node]()
 
   val pre = during setup new Area{
     decodeDefault(ScheduleService.earlyResume -> False)

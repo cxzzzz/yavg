@@ -91,7 +91,7 @@ class BmbSocketCtrl(
     rspStream.source := io.bus.cmd.source
     rspStream.context := io.bus.cmd.context
     rspStream.setSuccess()
-    rspStream.data := Mux(isStrideAddr, strideReg.resize(p.access.dataWidth), U(0, p.access.dataWidth bits)).asBits
+    rspStream.data := strideReg.resize(p.access.dataWidth).andMask(isStrideAddr).asBits
     io.bus.cmd.ready := rspStream.ready
   }
 

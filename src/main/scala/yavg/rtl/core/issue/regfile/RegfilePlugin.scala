@@ -160,7 +160,7 @@ class RegfilePlugin(cp: YavgCoreParam)
       val isZero = RegNextWhen(inNode(src.addr) === 0, readEn) init False
       for (lane <- 0 until cp.threadNumPerWarp) {
         val raw = banks(srcIdx)(lane).readSync(readAddr, enable = readEn)
-        outNode(src.value, lane) := Mux(isZero, B(0, cp.xlen bits), raw)
+        outNode(src.value, lane) := raw.andMask(!isZero)
       }
     }
   }

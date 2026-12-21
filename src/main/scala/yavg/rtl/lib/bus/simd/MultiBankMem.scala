@@ -2,8 +2,8 @@ package yavg.rtl.lib.bus.simd
 
 import spinal.core._
 import spinal.lib._
-import spinal.lib.misc.pipeline.{Builder, Node, Payload}
-import yavg.rtl.lib.pipeline.{CtrlLink, LinkBuilder}
+import spinal.lib.misc.pipeline.{Node, Payload}
+import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea}
 
 /** Word-interleaved multi-bank shared memory natively attached to a SimdBus.
   *
@@ -39,7 +39,7 @@ class MultiBankMem(
     val bankIdx = Vec.fill(p.laneCount)(UInt(bankIdxWidth bits))
   }
 
-  private val pipeline = new Area with LinkBuilder {
+  private val pipeline = new PipelineArea {
     val bankCtrl = CtrlLink()
     val rspNode = Node()
     bankCtrl >-> rspNode
@@ -120,6 +120,6 @@ class MultiBankMem(
       }
     }
 
-    Builder(collectedLinks.toSeq)
+    build()
   }
 }

@@ -3,8 +3,8 @@ package yavg.rtl.lib.bus.simd
 import spinal.core._
 import spinal.lib._
 import spinal.lib.bus.misc.{AddressMapping, DefaultMapping}
-import spinal.lib.misc.pipeline.{Builder, Node, Payload}
-import yavg.rtl.lib.pipeline.{CtrlLink, LinkBuilder}
+import spinal.lib.misc.pipeline.{Node, Payload}
+import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea}
 
 /** Routes a SimdBus to multiple address-space outputs.
   *
@@ -27,7 +27,7 @@ class SimdBusDecoder(
     val outputs = Vec.fill(mappings.size)(master(SimdBus(p)))
   }
 
-  private val cmdArea = new Area with LinkBuilder {
+  private val cmdArea = new PipelineArea {
     val inNode = Node()
     val outCtrls = Seq.fill(mappings.size)(CtrlLink())
     inNode >> ForkL(synchronous = false) >> outCtrls
@@ -84,7 +84,7 @@ class SimdBusDecoder(
       }
     }
 
-    Builder(collectedLinks.toSeq)
+    build()
   }
 
   private val rspArea = new Area {

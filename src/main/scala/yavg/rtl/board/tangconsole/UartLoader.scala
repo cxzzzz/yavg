@@ -216,7 +216,7 @@ class UartLoader(
       io.bus.rsp.ready := True
       when(io.bus.rsp.fire) {
         respStatus := Mux(io.bus.rsp.isSuccess, B(0x00, 8 bits), B(0xee, 8 bits))
-        respData := Mux(isWriteCmd, B(0, 32 bits), io.bus.rsp.data)
+        respData := io.bus.rsp.data.andMask(!isWriteCmd)
         respIndex := 0
         deactivateAfterResp := False
         goto(sendResp)

@@ -3,9 +3,9 @@ package yavg.rtl.lib.bus.simd
 import spinal.core._
 import spinal.lib._
 import spinal.lib.bus.bmb._
-import spinal.lib.misc.pipeline.{Builder, Node, Payload}
+import spinal.lib.misc.pipeline.{Node, Payload}
 import yavg.rtl.lib.SlotPool
-import yavg.rtl.lib.pipeline.{CtrlLink, LinkBuilder}
+import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea}
 
 /** Coalesces same-line lanes of a SimdBus request into wide single-beat BMB transactions.
   *
@@ -70,7 +70,7 @@ class SimdBusCoalescer(
     val wordOffs = Vec.fill(inParam.laneCount)(UInt(wordOffWidth bits))
   }
 
-  private val cmdArea = new Area with LinkBuilder {
+  private val cmdArea = new PipelineArea {
     val groupCtrl, packCtrl = CtrlLink()
     val cmdOutNode = Node()
     groupCtrl >> packCtrl >-> cmdOutNode
@@ -166,7 +166,7 @@ class SimdBusCoalescer(
       dst := node(outCmd)
     }
 
-    Builder(collectedLinks.toSeq)
+    build()
   }
 
   private val rspArea = new Area {

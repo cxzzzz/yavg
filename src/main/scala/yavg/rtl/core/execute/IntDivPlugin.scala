@@ -161,7 +161,7 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
         this(absDivisor, i) := absD2
         // Preserve raw rs1 in initRemainder for divByZero lanes so REM/REMU
         // can return rs1 without carrying 128-bit RS1 across pipeline stages.
-        this(initRemainder, i) := Mux(dz, rs1U, U(0, 32 bits))
+        this(initRemainder, i) := rs1U.andMask(dz)
         this(divByZero, i) := dz
         this(overflow, i) := ovf
         this(quotientNeg, i) := signedOp && (rs1Neg ^ rs2Neg)
@@ -231,8 +231,8 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
 
       for (i <- 0 until cp.threadNumPerWarp) {
         val curDiv = Mux(running, workDividend(i), this(initDividend, i))
-        val curQuot = Mux(running, workQuotient(i), U(0, 32 bits))
-        val curRem = Mux(running, workRemainder(i), U(0, 32 bits))
+        val curQuot = workQuotient(i).andMask(running)
+        val curRem = workRemainder(i).andMask(running)
         val mults = reconstructMults(
           this(absDivisor, i),
           oddMults.map(p => this(p, i))
@@ -251,7 +251,7 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
         val dz = this(divByZero, i)
         // `zeroIter` only occurs when `!running`, where `initRemainder` already
         // holds `0` for normal lanes and raw `rs1` for `divByZero` lanes.
-        this(finalQuotient, i) := Mux(zeroIter, U(0, 32 bits), q)
+        this(finalQuotient, i) := q.andMask(!zeroIter)
         this(finalRemainder, i) := Mux(zeroIter || dz, this(initRemainder, i), r)
 
         when(isValid && !lastIter) {
