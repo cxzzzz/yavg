@@ -30,7 +30,10 @@ case class YavgSocketParam(
     coreNum: Int = 1,
     sharedMemMap: SizeMapping = SizeMapping(0x8000_0000L, 1024 KiB),
     localMemMap: SizeMapping = SizeMapping(0x8800_0000L, 1024 KiB),
-    socketCtrlMap: SizeMapping = SizeMapping(0xffff_0100L, 32 Bytes),
+    socketCtrlMap: SizeMapping = SizeMapping(0xfffe_0000L, 32 Bytes),
+    mmioMap: SizeMapping = SizeMapping(0xffff_0000L, 32 KiB),
+    extMemDataWidth: Int = 256,
+    coalescedDataWidth: Int = 256,
     iCacheParam: CacheParam = CacheParam()
 ) {
   val totalWarpNum: Int = coreNum * coreParam.warpNum

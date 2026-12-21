@@ -1,8 +1,7 @@
 package yavg.rtl.core.execute.loadstore
 
-import spinal.core._
-import spinal.lib.bus.bmb.Bmb
+import yavg.rtl.lib.bus.simd.SimdBus
 
 trait LoadStoreService {
-  val memIf: Vec[Bmb]
+  val memIf: SimdBus
 }

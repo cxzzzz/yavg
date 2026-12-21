@@ -3,14 +3,21 @@ package yavg.rtl
 import spinal.core._
 import spinal.core.fiber.Handle
 import spinal.lib.bus.bmb._
-import spinal.lib.bus.misc.DefaultMapping
+import spinal.lib.bus.misc.{DefaultMapping, OrMapping}
 import spinal.lib.{StreamFork, master, slave}
 import yavg.{YavgCoreParam, YavgSocketParam}
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.loadstore.LoadStoreService
 import yavg.rtl.core.fetch.FetchService
 import yavg.rtl.core.schedule.{BaseDcrs, ScheduleService}
-import yavg.rtl.lib.bus.{BmbLocalAddrRemapper, BmbSocketCtrl, CfgPort, MultiBankMem}
+import yavg.rtl.lib.bus.{BmbSocketCtrl, CfgPort}
+import yavg.rtl.lib.bus.simd.{
+  MultiBankMem,
+  SimdBusCoalescer,
+  SimdBusDecoder,
+  SimdBusLocalAddrRemapper,
+  SimdBusSerializer
+}
 import yavg.rtl.lib.cache.ReadOnlyCache
 
 class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
@@ -20,62 +27,122 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
   val cores = Seq.fill(sp.coreNum)(coreGen(sp.coreParam))
 
   val cp = cores.head.cp
-  val sharedMemMap = sp.sharedMemMap
-
-  private val dataBusParam = cores.head.host[LoadStoreService].memIf.head.p
-  private val dataBusNum = cores.head.host[LoadStoreService].memIf.size
+  private val simdBusParam = cores.head.host[LoadStoreService].memIf.p
 
   val iCaches = Seq.tabulate(sp.coreNum) { cidx =>
-    val cache = new ReadOnlyCache(
+    new ReadOnlyCache(
       param = sp.iCacheParam,
       cpuParam = cores(cidx).host[FetchService].memIf.p,
-      memDataWidth = dataBusParam.access.dataWidth
+      memDataWidth = sp.extMemDataWidth min (sp.iCacheParam.lineBytes * 8)
     ).setName(s"iCache_$cidx")
-    cache.io.cpu << cores(cidx).host[FetchService].memIf
-    cache
   }
 
-  private val smemParam = dataBusParam.copy(
-    access = dataBusParam.access.copy(addressWidth = log2Up(sharedMemMap.size))
-  )
   val sharedMem = new MultiBankMem(
-    memSize = sharedMemMap.size,
-    bankNum = dataBusNum,
-    portNum = dataBusNum * sp.coreNum,
-    busParam = smemParam
+    memSize = sp.sharedMemMap.size,
+    bankNum = cp.threadNumPerWarp,
+    p = simdBusParam
   )
 
-  private val ic = BmbInterconnectGenerator()
-  ic.lock.retain()
+  private val simdDecoders = Seq.tabulate(sp.coreNum) { cidx =>
+    new SimdBusDecoder(
+      p = simdBusParam,
+      mappings = Seq(
+        sp.sharedMemMap,
+        OrMapping(Seq(sp.socketCtrlMap, sp.mmioMap)),
+        DefaultMapping
+      )
+    ).setName(s"simdDecoder_$cidx")
+  }
 
-  private val smemCap = Handle(
-    MultiBankMem.busCapabilities(
-      memSize = sharedMemMap.size,
-      dataWidth = dataBusParam.access.dataWidth
+  private val mmioSerializers = Seq.tabulate(sp.coreNum) { cidx =>
+    new SimdBusSerializer(simdBusParam).setName(s"mmioSerializer_$cidx")
+  }
+
+  private val localRemappers = Seq.tabulate(sp.coreNum) { cidx =>
+    new SimdBusLocalAddrRemapper(
+      p = simdBusParam,
+      localMemMap = sp.localMemMap,
+      minStrideLog2 = sp.localStrideLog2Min,
+      maxStrideLog2 = sp.localStrideLog2Max
+    ).setName(s"localRemapper_$cidx")
+  }
+
+  private val coalescers = Seq.tabulate(sp.coreNum) { cidx =>
+    new SimdBusCoalescer(
+      inParam = simdBusParam,
+      outDataWidth = sp.coalescedDataWidth
+    ).setName(s"coalescer_$cidx")
+  }
+
+  for (cidx <- 0 until sp.coreNum) {
+    iCaches(cidx).io.cpu << cores(cidx).host[FetchService].memIf
+    simdDecoders(cidx).io.input << cores(cidx).host[LoadStoreService].memIf
+    // LoadStorePlugin registers memIf.cmd via m2sPipe, so SMEM only needs cmdReady isolation.
+    sharedMem.io.bus << simdDecoders(cidx).io.outputs(0).pipelined(cmdReady = true)
+    mmioSerializers(cidx).io.input << simdDecoders(cidx).io.outputs(1).pipelined(cmdValid = true, cmdReady = true)
+    localRemappers(cidx).io.input << simdDecoders(cidx).io.outputs(2)
+    coalescers(cidx).io.input << localRemappers(cidx).io.output.pipelined(
+      cmdValid = true,
+      cmdReady = true,
+      rspValid = true,
+      rspReady = true
     )
-  )
+  }
 
-  private val socketCtrlReq = Handle[BmbAccessParameter]
-  private val socketCtrlBus = Handle[Bmb]
-  ic.addSlave(
+  // 32-bit CTRL/MMIO interconnect: routes serialized MMIO traffic between socketCtrl and external io.mmio.
+  private val mmioIc = BmbInterconnectGenerator()
+  mmioIc.lock.retain()
+
+  private val socketCtrlReq, mmioReq = Handle[BmbAccessParameter]
+  private val socketCtrlBus, mmioBus = Handle[Bmb]
+  mmioIc.addSlave(
     accessCapabilities = Handle(
       BmbSocketCtrl.busCapabilities(
         addressWidth = log2Up(sp.socketCtrlMap.size),
-        dataWidth = dataBusParam.access.dataWidth
+        dataWidth = cp.xlen
       )
     ),
     accessRequirements = socketCtrlReq,
     bus = socketCtrlBus,
     mapping = Handle(sp.socketCtrlMap)
   )
-
-  private val extMemReq = Handle[BmbAccessParameter]
-  private val extMemBus = Handle[Bmb]
-  ic.addSlave(
+  mmioIc.addSlave(
     accessCapabilities = Handle(
       BmbAccessCapabilities(
         addressWidth = cp.addrWidth,
-        dataWidth = dataBusParam.access.dataWidth
+        dataWidth = cp.xlen
+      )
+    ),
+    accessRequirements = mmioReq,
+    bus = mmioBus,
+    // SimdBusDecoder already filters this branch to socketCtrlMap ∪ mmioMap, so DefaultMapping avoids a dead error slave.
+    mapping = Handle(DefaultMapping)
+  )
+
+  for (cidx <- 0 until sp.coreNum) {
+    val serBus = Handle(mmioSerializers(cidx).io.output)
+    mmioIc.addMaster(
+      accessRequirements = Handle(mmioSerializers(cidx).outParam.access),
+      bus = serBus
+    )
+    mmioIc.getMaster(serBus).withPerSourceDecoder()
+    mmioIc.addConnection(serBus, Seq(socketCtrlBus, mmioBus))
+    mmioIc.setPipelining(serBus, socketCtrlBus)(cmdHalfRate = true, rspHalfRate = true)
+    mmioIc.setPipelining(serBus, mmioBus)(cmdHalfRate = true, rspHalfRate = true)
+  }
+  mmioIc.lock.release()
+
+  // Wide main-memory interconnect: arbitrates I-Cache refills and coalesced data traffic onto io.mem.
+  private val memIc = BmbInterconnectGenerator()
+  memIc.lock.retain()
+
+  private val extMemReq = Handle[BmbAccessParameter]
+  private val extMemBus = Handle[Bmb]
+  memIc.addSlave(
+    accessCapabilities = Handle(
+      BmbAccessCapabilities(
+        addressWidth = cp.addrWidth,
+        dataWidth = sp.extMemDataWidth
       )
     ),
     accessRequirements = extMemReq,
@@ -83,87 +150,47 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
     mapping = Handle(DefaultMapping)
   )
 
-  private val localCfgHandles =
-    Seq.fill(sp.coreNum * dataBusNum)(Handle[CfgPort[UInt]])
-
   for (cidx <- 0 until sp.coreNum) {
     val iCacheBus = Handle(iCaches(cidx).io.mem)
-    ic.addMaster(
+    val coalescerBus = Handle(coalescers(cidx).io.output)
+
+    memIc.addMaster(
       accessRequirements = Handle(iCaches(cidx).memParam.access),
       bus = iCacheBus
     )
-    ic.addConnection(iCacheBus, extMemBus)
-    ic.setPipelining(iCacheBus, extMemBus)(
+    memIc.addMaster(
+      accessRequirements = Handle(coalescers(cidx).outParam.access),
+      bus = coalescerBus
+    )
+    memIc.addConnection(iCacheBus, extMemBus)
+    memIc.addConnection(coalescerBus, extMemBus)
+    memIc.setPipelining(iCacheBus, extMemBus)(
       cmdValid = true,
       cmdReady = true,
       rspValid = true
     )
-
-    for (bidx <- 0 until dataBusNum) {
-      val portIdx = cidx * dataBusNum + bidx
-      val lsuBus = Handle(cores(cidx).host[LoadStoreService].memIf(bidx))
-      val smemBus = Handle(sharedMem.io.bus(portIdx))
-
-      ic.addMaster(
-        accessRequirements = Handle(dataBusParam.access),
-        bus = lsuBus
-      )
-      ic.getMaster(lsuBus).withPerSourceDecoder()
-
-      ic.addSlave(
-        accessCapabilities = smemCap,
-        accessRequirements = Handle[BmbAccessParameter],
-        bus = smemBus,
-        mapping = Handle(sharedMemMap)
-      )
-
-      ic.addConnection(lsuBus, Seq(smemBus, socketCtrlBus, extMemBus))
-      ic.setPipelining(lsuBus, smemBus)(
-        cmdValid = true,
-        cmdReady = true,
-        rspValid = true,
-        rspReady = true
-      )
-      ic.setPipelining(lsuBus, socketCtrlBus)(
-        cmdHalfRate = true,
-        rspHalfRate = true
-      )
-      ic.setConnector(lsuBus, extMemBus) { (m, s) =>
-        val remapper = new BmbLocalAddrRemapper(
-          p = m.p,
-          localMemMap = sp.localMemMap,
-          minStrideLog2 = sp.localStrideLog2Min,
-          maxStrideLog2 = sp.localStrideLog2Max
-        ).setName(s"localRemapper_${cidx}_${bidx}")
-        localCfgHandles(portIdx).load(remapper.io.cfg)
-        remapper.io.input << m
-        s << remapper.io.output.pipelined(
-          cmdValid = true,
-          cmdReady = true,
-          rspValid = true,
-          rspReady = true
-        )
-      }
-    }
+    memIc.setPipelining(coalescerBus, extMemBus)(
+      rspValid = true
+    )
   }
-  ic.lock.release()
+  memIc.lock.release()
 
   val socketCtrl = new BmbSocketCtrl(
     p = socketCtrlReq.get.toBmbParameter(),
     defaultStrideLog2 = sp.localStrideLog2Min,
-    strideLog2Width = log2Up(sp.localStrideLog2Max + 1)
+    strideLog2Width = localRemappers.head.strideLog2Width
   )
   socketCtrlBus.load(socketCtrl.io.bus)
+  CfgPort.broadcast(socketCtrl.io.cfg, localRemappers.map(_.io.cfg))
 
-  // Keep io after ic.lock.release() so extMemReq.get resolves the finalized interconnect topology.
+  // Keep io after interconnect lock.release() so *.get resolves finalized interconnect parameters.
   val io = new Bundle {
     val mem = master(Bmb(extMemReq.get.toBmbParameter()))
+    val mmio = master(Bmb(mmioReq.get.toBmbParameter()))
     val baseDcrs = slave Stream (BaseDcrs(cp.xlen))
   }
   extMemBus.load(io.mem)
-
-  // Must run after extMemBus.load so setConnector(lsuBus, extMemBus) populates localCfgHandles.
-  CfgPort.broadcast(socketCtrl.io.cfg, localCfgHandles.map(_.get))
+  mmioBus.load(io.mmio)
 
   val forkedBaseDcrs = StreamFork(io.baseDcrs, sp.coreNum, synchronous = true)
   for (cidx <- 0 until sp.coreNum) {

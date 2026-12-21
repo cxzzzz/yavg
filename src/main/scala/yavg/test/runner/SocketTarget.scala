@@ -6,7 +6,7 @@ import yavg.rtl.YavgSocket
 import yavg.rtl.core.YavgCore
 import yavg.test.cases.Program
 
-/** Simulation target for YavgSocket with a software-backed unified BMB responder. */
+/** Simulation target for YavgSocket with software-backed BMB responders on mem and mmio. */
 object SocketTarget extends SimTarget[YavgSocket] {
   override def coresOf(dut: YavgSocket): Seq[YavgCore] = dut.cores
   override def clockPeriod: Long = 10L
@@ -23,6 +23,7 @@ object SocketTarget extends SimTarget[YavgSocket] {
     override def load(program: Program): Unit = {
       RawMemLoader.load(mem, program)
       BmbSimResponder.attach(dut.io.mem, cd, mem)
+      BmbSimResponder.attach(dut.io.mmio, cd, mem)
     }
 
     override def start(startupPC: Long): Unit = {

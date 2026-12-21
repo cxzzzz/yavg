@@ -30,7 +30,7 @@ The default YAVG implementation is composed from the implementations below. Some
 | Integer and control execution | Integer ALU, RV32M, control flow, warp control, divergence, barrier, and CSR plugins | Additional `ExecutePlugin` implementations | Each kind of execution logic is connected to the issue stage as an independent plugin |
 | Register dependency tracking | `BitmapWarpScoreboardPlugin` | `EntryBasedWarpScoreboardPlugin` | The default implementation tracks pending writeback with a register bitmap; the entry-based implementation uses a fixed number of entries to record destination registers and thread masks |
 | Register file | `RegfilePlugin` | — | Each warp has an independent register file with per-thread register values |
-| Memory access | `SimpleLoadStorePlugin` | — | Basic load/store execution path with decoupled store writes |
+| Memory access | `LoadStorePlugin` | — | Load/store execution path with decoupled store writes |
 | SIMT control flow | `WarpDivergencePlugin` | — | `SPLIT`, `JOIN`, `PRED`, and a per-warp reconvergence stack handle branch and loop divergence |
 
 ## Quick start

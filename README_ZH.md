@@ -33,7 +33,7 @@ YAVG 的默认实现由下表中的实现组合而成。部分模块可以通过
 | 整数与控制执行 | 整数 ALU、RV32M、控制流、warp-control、divergence、barrier、CSR plugin | 可增加新的 `ExecutePlugin` | 每类执行逻辑作为独立 plugin 接入发射阶段 |
 | 寄存器依赖跟踪 | `BitmapWarpScoreboardPlugin` | `EntryBasedWarpScoreboardPlugin` | 默认实现用寄存器位图跟踪未完成写回；条目式实现用固定数量的 entry 记录目标寄存器和 thread mask |
 | 寄存器文件 | `RegfilePlugin` | — | 每个 warp 使用独立寄存器文件，并按线程保存寄存器值 |
-| 内存访问 | `SimpleLoadStorePlugin` | — | 提供支持 store 写解耦的基本 load/store 执行路径 |
+| 内存访问 | `LoadStorePlugin` | — | 支持 store 写解耦的 load/store 执行路径 |
 | SIMT 控制流 | `WarpDivergencePlugin` | — | 使用 `SPLIT`、`JOIN`、`PRED` 和每 warp 的 reconvergence stack 处理分支与循环分歧 |
 
 ## 快速开始

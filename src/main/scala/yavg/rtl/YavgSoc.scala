@@ -17,7 +17,7 @@ class YavgSoc(
 ) extends Component {
   val sp = tp.socketParam
   val cp = sp.coreParam
-  val memDataWidth = cp.xlen
+  val memDataWidth = sp.extMemDataWidth
 
   val io = new Bundle {
     val loaderBmb = slave(Bmb(loaderBmbParam))
@@ -37,9 +37,11 @@ class YavgSoc(
   ic.lock.retain()
 
   private val loaderBus = Handle(io.loaderBmb)
-  private val socketBus = Handle(socket.io.mem)
+  private val socketMemBus = Handle(socket.io.mem)
+  private val socketMmioBus = Handle(socket.io.mmio)
   ic.addMaster(accessRequirements = Handle(loaderBmbParam.access), bus = loaderBus)
-  ic.addMaster(accessRequirements = Handle(socket.io.mem.p.access), bus = socketBus)
+  ic.addMaster(accessRequirements = Handle(socket.io.mem.p.access), bus = socketMemBus)
+  ic.addMaster(accessRequirements = Handle(socket.io.mmio.p.access), bus = socketMmioBus)
 
   private val romReq, globalMemReq, localMemReq, uartReq = Handle[BmbAccessParameter]
   private val romBus, globalMemBus, localMemBus, uartBus = Handle[Bmb]
@@ -73,13 +75,15 @@ class YavgSoc(
     mapping = Handle(tp.uartMap)
   )
 
-  private val allSlaves = Seq(romBus, globalMemBus, localMemBus, uartBus)
-  ic.addConnection(loaderBus, allSlaves)
-  ic.addConnection(socketBus, allSlaves)
+  private val memSlaves = Seq(romBus, globalMemBus, localMemBus)
+  ic.addConnection(loaderBus, memSlaves :+ uartBus)
+  ic.addConnection(socketMemBus, memSlaves)
+  ic.addConnection(socketMmioBus, Seq(uartBus))
 
-  // Isolate socket at full throughput and loader via halfPipe; slaves already register rsp internally.
+  // Isolate wide memory at full throughput and 32-bit loader/MMIO via halfPipe; slaves register rsp internally.
   ic.setPipelining(loaderBus)(cmdHalfRate = true, rspHalfRate = true)
-  ic.setPipelining(socketBus)(cmdValid = true, cmdReady = true, rspValid = true, rspReady = true)
+  ic.setPipelining(socketMemBus)(cmdValid = true, cmdReady = true, rspValid = true, rspReady = true)
+  ic.setPipelining(socketMmioBus)(cmdHalfRate = true, rspHalfRate = true)
 
   ic.lock.release()
 
@@ -96,6 +100,9 @@ class YavgSoc(
   uart.io.uart <> io.uart
 
   when(socket.io.mem.rsp.fire) {
-    assert(socket.io.mem.rsp.isSuccess, "YavgSoc BMB decode/access error")
+    assert(socket.io.mem.rsp.isSuccess, "YavgSoc BMB main-memory decode/access error")
+  }
+  when(socket.io.mmio.rsp.fire) {
+    assert(socket.io.mmio.rsp.isSuccess, "YavgSoc BMB MMIO decode/access error")
   }
 }

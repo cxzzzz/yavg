@@ -8,7 +8,7 @@ import yavg.rtl.core.fetch.FetchService
 import yavg.rtl.core.schedule.ScheduleService
 import yavg.test.cases.Program
 
-/** Simulation target for a standalone YavgCore with software-backed BMB responders. */
+/** Simulation target for a standalone YavgCore with software-backed BMB/SimdBus responders. */
 object CoreTarget extends SimTarget[YavgCore] {
   override def coresOf(dut: YavgCore): Seq[YavgCore] = Seq(dut)
   override def clockPeriod: Long = 10L
@@ -26,9 +26,7 @@ object CoreTarget extends SimTarget[YavgCore] {
       RawMemLoader.load(mem, program)
 
       BmbSimResponder.attach(dut[FetchService].memIf, cd, mem)
-      for (bus <- dut[LoadStoreService].memIf) {
-        BmbSimResponder.attach(bus, cd, mem)
-      }
+      SimdBusSimResponder.attach(dut[LoadStoreService].memIf, cd, mem)
     }
 
     override def start(startupPC: Long): Unit = {
