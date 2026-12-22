@@ -41,10 +41,10 @@ Compile the project:
 sbt compile
 ```
 
-Generate the default Verilog top:
+Generate the default SoC Verilog:
 
 ```bash
-sbt "runMain yavg.rtl.YavgTopMain"
+sbt "runMain yavg.rtl.soc.YavgSocMain"
 ```
 
 ### RTL simulation
@@ -54,7 +54,7 @@ Run simulations with Verilator through SpinalHDL:
 ```bash
 sbt "testOnly yavg.test.CoreCases"
 sbt "testOnly yavg.test.socket.SocketCases"
-sbt "testOnly yavg.top.TopCases"
+sbt "testOnly yavg.soc.SocCases"
 ```
 
 Run the full test suite with:
@@ -65,13 +65,13 @@ sbt test
 
 ### Run kernel tests
 
-Precompiled kernel images and their C sources are stored together under `src/test/c/kernel/` and can be used directly for testing.
+C/C++ kernel sources live under `src/test/c/kernel/` and are automatically compiled against the target SoC's generated platform configuration when running kernel tests:
 
 ```bash
-sbt 'testOnly yavg.top.TopCases -- -z "vectorAdd kernel"'
-sbt 'testOnly yavg.top.TopCases -- -z "transpose kernel"'
-sbt 'testOnly yavg.top.TopCases -- -z "sharedMemoryReduction kernel"'
-sbt 'testOnly yavg.top.TopCases -- -z "divergentControlFlow kernel"'
+sbt 'testOnly yavg.soc.SocCases -- -n vectorAddKernel'
+sbt 'testOnly yavg.soc.SocCases -- -n transposeKernel'
+sbt 'testOnly yavg.soc.SocCases -- -n sharedMemoryReductionKernel'
+sbt 'testOnly yavg.soc.SocCases -- -n divergentControlFlowKernel'
 ```
 
 ### Build kernels
@@ -91,7 +91,7 @@ make build-kernel-vector_add TOOLCHAIN_PATH=/usr/lib/llvm-20/bin
 Run kernels with lightweight profile-only FST tracing (`YAVG_WAVE=fst YAVG_PROFILE_ONLY=1`) and generate terminal summaries, interactive HTML pipeline heatmaps, and Perfetto traces:
 
 ```bash
-# Profile a single kernel (or `make profile` for all kernels; set TARGET=top for YavgTop)
+# Profile a single kernel (or `make profile` for all kernels; set TARGET=soc for YavgSoc)
 make profile-vectorAdd
 
 # Compare two architectural snapshots

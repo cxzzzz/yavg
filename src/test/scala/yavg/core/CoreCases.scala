@@ -4,8 +4,6 @@ import org.scalatest.Tag
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import yavg.YavgCoreParam
-import yavg.emu.CoreEmulator
-import yavg.isa.YavgCoreContext
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.issue.scoreboard.EntryBasedWarpScoreboardPlugin
 import yavg.rtl.core.issue.{IssuePlugin, IssueService}
@@ -17,7 +15,6 @@ class CoreCases extends AnyFlatSpec with Matchers {
   private val defaultCp = YavgCoreParam()
   private lazy val defaultRunner = SimRunner(
     YavgCore.default(defaultCp),
-    new CoreEmulator(new YavgCoreContext(defaultCp)),
     CoreTarget,
     checkers = coreCheckers
   )
@@ -41,20 +38,26 @@ class CoreCases extends AnyFlatSpec with Matchers {
     new Tag("entryBasedWarpScoreboard")
   ) in {
     val cp = YavgCoreParam()
-    def hw = YavgCore.default(cp).replacePlugin[IssueService](new IssuePlugin(cp, new EntryBasedWarpScoreboardPlugin(cp, 8)))
-    def emu = new CoreEmulator(new YavgCoreContext(cp))
+    def hw = YavgCore.default(cp).replacePlugin[IssueService](
+      new IssuePlugin(cp, new EntryBasedWarpScoreboardPlugin(cp, 8))
+    )
 
-    val runner = SimRunner(hw, emu, CoreTarget, checkers = coreCheckers, workspaceName = Some("YavgCore_entryScoreboard"))
+    val runner = SimRunner(
+      hw,
+      CoreTarget,
+      checkers = coreCheckers,
+      workspaceName = Some("YavgCore_entryScoreboard")
+    )
     val cases = InstrRandomCases.all(cp, runner.supportedInstrs)
     runner.run(cases)
   }
 
   for (tc <- KernelCases.all) {
     s"${tc.name} kernel" should "sim pass" taggedAs (
-      new Tag(s"${tc.name}Kernel"),
+      new Tag("kernel"),
+      new Tag(s"${tc.name}Kernel")
     ) in {
       defaultRunner.run(tc)
     }
   }
-
 }

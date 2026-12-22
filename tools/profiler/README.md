@@ -19,8 +19,8 @@ make profile-vectorAdd
 # Profile all 5 kernels in one sbt run
 make profile
 
-# Profile on full SoC (YavgTop) or override analysis window
-make profile-sharedMemoryReduction TARGET=top WINDOW=active
+# Profile on full SoC (YavgSoc) or override analysis window
+make profile-sharedMemoryReduction TARGET=soc WINDOW=active
 ```
 
 Outputs are written directly into the simulation case directory, e.g. `simWorkspace/YavgCore/vectorAdd/`:
@@ -38,10 +38,10 @@ Outputs are written directly into the simulation case directory, e.g. `simWorksp
 
 ```bash
 # YavgCore (standalone core)
-YAVG_WAVE=fst YAVG_PROFILE_ONLY=1 sbt 'testOnly yavg.test.CoreCases -- -z "vectorAdd kernel"'
+YAVG_WAVE=fst YAVG_PROFILE_ONLY=1 sbt 'testOnly yavg.test.CoreCases -- -n vectorAddKernel'
 
-# YavgTop (full SoC)
-YAVG_WAVE=fst YAVG_PROFILE_ONLY=1 sbt 'testOnly yavg.top.TopCases -- -z "vectorAdd kernel"'
+# YavgSoc (full SoC)
+YAVG_WAVE=fst YAVG_PROFILE_ONLY=1 sbt 'testOnly yavg.soc.SocCases -- -n vectorAddKernel'
 ```
 
 Environment variables (both can also be set per-runner in Scala via `SimRunner(..., waveFormat = Some("fst"), profileOnly = Some(true))`):

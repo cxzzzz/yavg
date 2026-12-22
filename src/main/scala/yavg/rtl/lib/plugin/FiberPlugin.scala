@@ -102,8 +102,14 @@ class FiberPlugin extends Area with Plugin{
   val t = this
 
   def during = new {
+    def init[T: ClassTag](body: => T): Handle[T] =
+      spinal.core.fiber.Fiber(spinal.core.fiber.ElabOrderId.INIT)(runInTarget(body))
+
     def setup[T: ClassTag](body: => T): Handle[T] =
       spinal.core.fiber.Fiber setup runInTarget(body)
+
+    def setupCallback(body: => Unit): Unit =
+      spinal.core.fiber.Fiber.setupCallback(runInTarget(body))
 
     def build[T: ClassTag](body: => T): Handle[T] = {
       buildCount += 1

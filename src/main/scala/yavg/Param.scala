@@ -28,29 +28,23 @@ case class YavgCoreParam(
 case class YavgSocketParam(
     coreParam: YavgCoreParam = YavgCoreParam(),
     coreNum: Int = 1,
-    sharedMemMap: SizeMapping = SizeMapping(0x8000_0000L, 1024 KiB),
-    localMemMap: SizeMapping = SizeMapping(0x8800_0000L, 1024 KiB),
-    socketCtrlMap: SizeMapping = SizeMapping(0xfffe_0000L, 32 Bytes),
-    mmioMap: SizeMapping = SizeMapping(0xffff_0000L, 32 KiB),
-    extMemDataWidth: Int = 256,
+    sharedMemSize: BigInt = 1024 KiB,
+    memDataWidth: Int = 256,
     coalescedDataWidth: Int = 256,
     iCacheParam: CacheParam = CacheParam()
 ) {
   val totalWarpNum: Int = coreNum * coreParam.warpNum
   val totalThreadNum: Int = totalWarpNum * coreParam.threadNumPerWarp
-  val localMemOffsetBits: Int = log2Up(localMemMap.size)
-  val localStrideLog2Min: Int = localMemOffsetBits - log2Up(totalThreadNum)
-  val localStrideLog2Max: Int =
-    localMemOffsetBits - log2Up(coreParam.threadNumPerWarp)
 }
 
-case class YavgTopParam(
-    socketParam: YavgSocketParam = YavgSocketParam(),
-    globalMemMap: SizeMapping = SizeMapping(0x9000_0000L, 1024 KiB),
-    romMemMap: SizeMapping = SizeMapping(0x0000_0000L, 32 KiB),
-    sysCtrlMap: SizeMapping = SizeMapping(0x1_0000_0000L - (1 KiB), 1 KiB),
-    uartMap: SizeMapping = SizeMapping(0xffff_0000L, 32 Bytes),
-    defaultFreq: HertzNumber = 20 MHz
-) {
-  def localMemMap: SizeMapping = socketParam.localMemMap
-}
+case class YavgSocketMap(
+    sharedMemBase: BigInt,
+    socketCtrlBase: BigInt,
+    localMemMap: SizeMapping,
+    mmioMap: SizeMapping
+)
+
+case class YavgSocParam(
+    memMap: SizeMapping = SizeMapping(0x0000_0000L, 2 GiB),
+    mmioMap: SizeMapping = SizeMapping(0xffff_0000L, 64 KiB)
+)

@@ -14,7 +14,7 @@ class SystemDebuggerDriver(jtagDriver: JtagDriver) {
       if (b) acc | (BigInt(1) << i) else acc
     }
 
-  def reset(): Unit = {
+  def reset(flushReadAddr: Option[BigInt] = None): Unit = {
     currentIr = None
     // Drive TCK low first so the initial doTmsSeq step produces a real rising edge
     // (JtagDriver.doClockCycles asserts tck=true before tck=false).
@@ -27,8 +27,11 @@ class SystemDebuggerDriver(jtagDriver: JtagDriver) {
     // Enter Run-Test/Idle
     jtagDriver.doTmsSeq(Seq.fill(10)(false))
 
-    // Flush any boot transient in FlowCCUnsafeByToggle / SystemDebugger dispatcher
-    writeMem(0, 0, sizeBytes = 4)
+    // Flush any boot transient in FlowCCUnsafeByToggle / StreamFragmentBitsDispatcher:
+    // header 0xff matches no SystemDebugger port (even if a 1-bit CDC glitch shifted counter=1),
+    // resynchronizing counter/headerLoaded/dataLoaded on `last=1` without issuing any BMB access.
+    sendCmd(0xff)
+    flushReadAddr.foreach(addr => readMem(addr, sizeBytes = 4))
   }
 
   def gotoShiftIR(): Unit = {

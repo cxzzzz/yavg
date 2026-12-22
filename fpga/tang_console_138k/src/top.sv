@@ -1,11 +1,12 @@
 module top(
     input  wire clk,
     input  wire resetn,
+    input  wire jtag_tms,
+    input  wire jtag_tdi,
+    output wire jtag_tdo,
+    input  wire jtag_tck,
     input  wire rxp,
-    output wire txp,
-    output wire done_led,
-    output wire ready_led,
-    output wire sys_act
+    output wire txp
 );
 
     wire yavg_clk;
@@ -29,11 +30,12 @@ module top(
     assign pll_resetn = reset_sync[3];
 
     TangConsoleYavgTop u_yavg(
+        .jtag_tms(jtag_tms),
+        .jtag_tdi(jtag_tdi),
+        .jtag_tdo(jtag_tdo),
+        .jtag_tck(jtag_tck),
         .rxp(rxp),
         .txp(txp),
-        .done_led(done_led),
-        .ready_led(ready_led),
-        .sys_act(sys_act),
         .clk(yavg_clk),
         .resetn(pll_resetn)
     );

@@ -43,12 +43,11 @@ object CfgPort {
 }
 
 object BmbSocketCtrl {
+  val addressWidth: Int = 5
+  val byteSize: BigInt = BigInt(1) << addressWidth
   val localMemStrideLog2Offset: Int = 0x00
 
-  def busCapabilities(
-      addressWidth: Int,
-      dataWidth: Int = 32
-  ): BmbAccessCapabilities =
+  def busCapabilities(dataWidth: Int = 32): BmbAccessCapabilities =
     BmbAccessCapabilities(
       addressWidth = addressWidth,
       dataWidth = dataWidth,

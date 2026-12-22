@@ -1,19 +1,23 @@
 package yavg.test.cases
 
-import yavg.YavgTopParam
+import spinal.lib.bus.misc.SizeMapping
 import yavg.isa.Yavg._
 import Asm._
 
 object FuncDirectedCases {
 
   /** Exercises read/write boundaries across global, local, and shared memory regions. */
-  def memAccess(tp: YavgTopParam): TestCase = {
-    val gmBase = tp.globalMemMap.base.toLong
-    val gmSize = tp.globalMemMap.size.toLong
-    val lmBase = tp.localMemMap.base.toLong
-    val lmSize = tp.localMemMap.size.toLong
-    val smBase = tp.socketParam.sharedMemMap.base.toLong
-    val smSize = tp.socketParam.sharedMemMap.size.toLong
+  def memAccess(
+      globalMem: SizeMapping,
+      localMem: SizeMapping,
+      sharedMem: SizeMapping
+  ): TestCase = {
+    val gmBase = globalMem.base.toLong
+    val gmSize = globalMem.size.toLong
+    val lmBase = localMem.base.toLong
+    val lmSize = localMem.size.toLong
+    val smBase = sharedMem.base.toLong
+    val smSize = sharedMem.size.toLong
 
     def accessMem(addr: Long, data: Long): Seq[AsmItem] = Seq(
       LI(2, addr),

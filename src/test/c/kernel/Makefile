@@ -2,9 +2,11 @@ ROOT_DIR     := $(abspath ../../../..)
 RUNTIME_DIR  := $(ROOT_DIR)/src/main/c/kernel
 RUNTIME_INC  := $(RUNTIME_DIR)/include
 RUNTIME_SRC  := $(RUNTIME_DIR)/src
-PLATFORM     ?= sim
-PLATFORM_DIR := $(RUNTIME_DIR)/platforms/$(PLATFORM)
-BUILD_DIR    := build/$(PLATFORM)
+
+WORK_DIR     ?= $(ROOT_DIR)/build/yavg_soc
+ABS_WORK_DIR := $(abspath $(WORK_DIR))
+PLATFORM_DIR := $(ABS_WORK_DIR)/platform
+BUILD_DIR    := $(ABS_WORK_DIR)/kernels
 
 TOOLCHAIN_PATH ?= $(if $(wildcard /usr/lib/llvm-20/bin/clang++),/usr/lib/llvm-20/bin,)
 TOOL_PREFIX    := $(if $(TOOLCHAIN_PATH),$(TOOLCHAIN_PATH)/,)
@@ -46,7 +48,7 @@ RUNTIME_OBJS     := $(patsubst $(RUNTIME_SRC)/%.cpp,$(BUILD_DIR)/runtime/%.o,$(R
 RUNTIME_DEPS     := $(patsubst $(RUNTIME_SRC)/%.cpp,$(BUILD_DIR)/runtime/%.d,$(RUNTIME_CXX_SRCS)) \
                     $(patsubst $(RUNTIME_SRC)/%.S,$(BUILD_DIR)/runtime/%.d,$(RUNTIME_ASM_SRCS))
 
-KERNELS := $(sort $(patsubst %/,%,$(dir $(wildcard */*.cpp))))
+KERNELS := $(sort $(patsubst %/,%,$(dir $(wildcard */*.cpp */*.S))))
 ALL_DEPS := $(RUNTIME_DEPS)
 
 .SECONDARY:
@@ -56,12 +58,15 @@ all: $(KERNELS)
 
 dis: $(addsuffix .dis,$(KERNELS))
 
+$(PLATFORM_HDR) $(PLATFORM_LD):
+	$(error Missing platform files in $(PLATFORM_DIR); dump RTL/platform first (e.g. `make rtl`))
+
 # Shared runtime compilation rules
-$(BUILD_DIR)/runtime/%.raw.ll: $(RUNTIME_SRC)/%.cpp
+$(BUILD_DIR)/runtime/%.raw.ll: $(RUNTIME_SRC)/%.cpp $(PLATFORM_HDR)
 	@mkdir -p $(dir $@)
 	$(CLANGXX) $(CXX_FLAGS) -MMD -MP -MF $(@:.raw.ll=.d) -MT $@ -S -emit-llvm $< -o $@
 
-$(BUILD_DIR)/runtime/%.o: $(RUNTIME_SRC)/%.S
+$(BUILD_DIR)/runtime/%.o: $(RUNTIME_SRC)/%.S $(PLATFORM_HDR)
 	@mkdir -p $(dir $@)
 	$(CLANG) $(ASM_FLAGS) -MMD -MP -MF $(@:.o=.d) -MT $@ -c $< -o $@
 
@@ -91,11 +96,11 @@ $(1)_DEPS     := $$(patsubst $(1)/%.cpp,$(BUILD_DIR)/$(1)/%.d,$$($(1)_CXX_SRCS))
                  $$(patsubst $(1)/%.S,$(BUILD_DIR)/$(1)/%.d,$$($(1)_ASM_SRCS))
 ALL_DEPS      += $$($(1)_DEPS)
 
-$(BUILD_DIR)/$(1)/%.raw.ll: $(1)/%.cpp
+$(BUILD_DIR)/$(1)/%.raw.ll: $(1)/%.cpp $$(PLATFORM_HDR)
 	@mkdir -p $$(dir $$@)
 	$$(CLANGXX) $$(CXX_FLAGS) -MMD -MP -MF $$(@:.raw.ll=.d) -MT $$@ -S -emit-llvm $$< -o $$@
 
-$(BUILD_DIR)/$(1)/%.o: $(1)/%.S
+$(BUILD_DIR)/$(1)/%.o: $(1)/%.S $$(PLATFORM_HDR)
 	@mkdir -p $$(dir $$@)
 	$$(CLANG) $$(ASM_FLAGS) -MMD -MP -MF $$(@:.o=.d) -MT $$@ -c $$< -o $$@
 
@@ -103,10 +108,7 @@ $(BUILD_DIR)/$(1)/$(1).elf: $$($(1)_OBJS) $$(RUNTIME_OBJS) $$(LD_SCRIPT) $$(PLAT
 	@mkdir -p $$(dir $$@)
 	$$(LLD) $$(LD_FLAGS) $$($(1)_OBJS) $$(RUNTIME_OBJS) -o $$@
 
-$(1)/$(1).bin: $(BUILD_DIR)/$(1)/$(1).bin
-	cp $$< $$@
-
-$(1): $(1)/$(1).bin
+$(1): $(BUILD_DIR)/$(1)/$(1).bin
 
 $(1).dis: $(BUILD_DIR)/$(1)/$(1).dis
 endef
@@ -114,6 +116,6 @@ endef
 $(foreach k,$(KERNELS),$(eval $(call KERNEL_TEMPLATE,$(k))))
 
 clean:
-	rm -rf build
+	rm -rf $(BUILD_DIR)
 
 -include $(ALL_DEPS)

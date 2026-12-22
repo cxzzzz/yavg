@@ -1,91 +1,105 @@
 package yavg.rtl.board.tangconsole
 
+import java.nio.file.{Files, Paths}
+
 import spinal.core._
-import spinal.lib.bus.misc.SizeMapping
-import spinal.lib.com.uart.{UartCtrlGenerics, UartCtrlInitConfig, UartCtrlMemoryMappedConfig, UartParityType, UartStopType}
+import spinal.lib._
+import spinal.lib.com.jtag.Jtag
+import spinal.lib.com.uart.{
+  UartCtrlGenerics,
+  UartCtrlInitConfig,
+  UartCtrlMemoryMappedConfig,
+  UartParityType,
+  UartStopType
+}
+import spinal.lib.system.debugger.SystemDebuggerConfig
+import yavg.{YavgCoreParam, YavgSocketParam}
 import yavg.rtl.core.YavgCore
 import yavg.rtl.lib.plugin.PluginHierarchy._
-import yavg.rtl.YavgSoc
-import yavg.{YavgCoreParam, YavgSocketParam, YavgTopParam}
+import yavg.rtl.soc.{
+  JtagPlugin,
+  JtagService,
+  OnChipRamPlugin,
+  UartPlugin,
+  UartService,
+  YavgSoc,
+  YavgSocketService
+}
 
-class TangConsoleYavgTop(val tp: YavgTopParam, coreGen: YavgCoreParam => YavgCore) extends Component {
+class TangConsoleYavgTop(coreGen: YavgCoreParam => YavgCore = YavgCore.default) extends Component {
   noIoPrefix()
 
-  val sp = tp.socketParam
-  val cp = sp.coreParam
-
-  clockDomain.frequency = FixedFrequency(tp.defaultFreq)
-
-  val uartCtrlConfig = UartCtrlGenerics()
-  val uartInitConfig = UartCtrlInitConfig(
-    baudrate = 115200,
-    dataLength = 7,
-    parity = UartParityType.NONE,
-    stop = UartStopType.ONE
-  )
-  val uartCtrlMemoryMappedConfig = UartCtrlMemoryMappedConfig(
-    uartCtrlConfig = uartCtrlConfig,
-    initConfig = uartInitConfig,
-    busCanWriteClockDividerConfig = false,
-    busCanWriteFrameConfig = false,
-    txFifoDepth = 32,
-    rxFifoDepth = 32
-  )
-
-  val loaderBmbParam = UartLoader.bmbParam(cp)
+  val soc = TangConsoleYavgTop.soc(coreGen)
 
   val io = new Bundle {
+    val jtag = slave(Jtag())
     val rxp = in Bool ()
     val txp = out Bool ()
-    val done_led = out Bool ()
-    val ready_led = out Bool ()
-    val sys_act = out Bool ()
   }
 
-  val soc = new YavgSoc(
-    tp,
-    coreGen,
-    loaderBmbParam = loaderBmbParam,
-    uartCtrlMemoryMappedConfig = uartCtrlMemoryMappedConfig
-  )
-  val loader = new UartLoader(cp, loaderBmbParam, uartInitConfig)
-
-  soc.io.loaderBmb << loader.io.bus
-  soc.io.baseDcrs << loader.io.baseDcrs
-
-  loader.io.uart.rxd := io.rxp
-  soc.io.uart.rxd := io.rxp
-  io.txp := Mux(loader.io.active, loader.io.uart.txd, soc.io.uart.txd)
-
-  io.ready_led := loader.io.active
-  io.done_led := !loader.io.active
-  io.sys_act := RegNext(!loader.io.active) init False
+  soc.host[JtagService].jtagIo <> io.jtag
+  val uart = soc.host[UartService].uartIo
+  uart.rxd := io.rxp
+  io.txp := uart.txd
 }
 
 object TangConsoleYavgTop {
-  val defaultParam: YavgTopParam = {
-    val cp = YavgCoreParam(threadNumPerWarp = 4, warpNum = 8)
-    YavgTopParam(
-      socketParam = YavgSocketParam(
-        coreParam = cp,
-        sharedMemMap = SizeMapping(0x8000_0000L, 16 KiB),
-        localMemMap = SizeMapping(0x8800_0000L, 64 KiB)
+  val clkFreq: HertzNumber = 10 MHz
+
+  def soc(coreGen: YavgCoreParam => YavgCore = YavgCore.default): YavgSoc = {
+    val sp = YavgSocketParam(
+      coreParam = YavgCoreParam(threadNumPerWarp = 4, warpNum = 8),
+      sharedMemSize = 16 KiB
+    )
+    val s = YavgSoc.base(sp = sp, coreGen = coreGen)
+
+    val rom = new OnChipRamPlugin(32 KiB, dataWidth = sp.memDataWidth, addrPriority = 1)
+    rom.allocate("ROM")
+
+    val localRam = new OnChipRamPlugin(64 KiB, dataWidth = sp.memDataWidth)
+    s[YavgSocketService].setLocalMemMap(localRam.allocate("LOCAL_MEM"))
+
+    val mainRam = new OnChipRamPlugin(64 KiB, dataWidth = sp.memDataWidth)
+    mainRam.allocate("RAM")
+
+    val uartCfg = UartCtrlMemoryMappedConfig(
+      uartCtrlConfig = UartCtrlGenerics(),
+      initConfig = UartCtrlInitConfig(
+        baudrate = 115200,
+        dataLength = 7,
+        parity = UartParityType.NONE,
+        stop = UartStopType.ONE
       ),
-      globalMemMap = SizeMapping(0x9000_0000L, 64 KiB),
-      romMemMap = SizeMapping(0x0000_0000L, 32 KiB),
-      defaultFreq = 10 MHz
+      busCanWriteClockDividerConfig = false,
+      busCanWriteFrameConfig = false,
+      txFifoDepth = 32,
+      rxFifoDepth = 32
+    )
+
+    s.addPlugins(
+      Seq(
+        rom,
+        localRam,
+        mainRam,
+        new UartPlugin(uartCfg),
+        new JtagPlugin(SystemDebuggerConfig(memAddressWidth = sp.coreParam.addrWidth))
+      )
     )
   }
 }
 
 object TangConsoleYavgTopMain extends App {
-  val tp = TangConsoleYavgTop.defaultParam
+  val workDir = Paths.get(args.headOption.getOrElse("build/tang_console_138k"))
+  val rtlDir = workDir.resolve("rtl")
+  Files.createDirectories(rtlDir)
 
-  SpinalConfig(
-    defaultClockDomainFrequency = FixedFrequency(tp.defaultFreq),
+  val report = SpinalConfig(
+    defaultClockDomainFrequency = FixedFrequency(TangConsoleYavgTop.clkFreq),
     defaultConfigForClockDomains = ClockDomainConfig(resetKind = ASYNC, resetActiveLevel = LOW),
-    targetDirectory = "build/tang_console_138k/rtl"
+    targetDirectory = rtlDir.toString
   ).withPluginHierarchy()
     .addStandardMemBlackboxing(blackboxByteEnables)
-    .generateVerilog(new TangConsoleYavgTop(tp, YavgCore.default))
+    .generateVerilog(new TangConsoleYavgTop(YavgCore.default))
+
+  report.toplevel.soc.platformConfig.writeTo(workDir.resolve("platform"), "tang_console_138k")
 }

@@ -1,4 +1,4 @@
-/* Unified linker script. Platform MEMORY layout is generated into `platform_mem.ld` by `make gen-platform`. */
+/* Unified linker script. Platform MEMORY layout is provided by `platform_mem.ld`. */
 INCLUDE platform_mem.ld
 
 ENTRY(_start)
@@ -93,6 +93,7 @@ SECTIONS {
     } > RAM
 
     /* Single host main() stack at top of RAM; all kernel thread stacks live in LOCAL_MEM */
+    __main_stack_size = DEFINED(__main_stack_size) ? __main_stack_size : 4K;
     __main_stack_top = ORIGIN(RAM) + LENGTH(RAM);
 
     ASSERT((_shared_template_end - _shared_template_start) <= LENGTH(SHARED_MEM),

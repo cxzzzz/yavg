@@ -3,9 +3,9 @@ package yavg.rtl
 import spinal.core._
 import spinal.core.fiber.Handle
 import spinal.lib.bus.bmb._
-import spinal.lib.bus.misc.{DefaultMapping, OrMapping}
+import spinal.lib.bus.misc.{AddressMapping, DefaultMapping, SizeMapping}
 import spinal.lib.{StreamFork, master, slave}
-import yavg.{YavgCoreParam, YavgSocketParam}
+import yavg.{YavgCoreParam, YavgSocketMap, YavgSocketParam}
 import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.loadstore.LoadStoreService
 import yavg.rtl.core.fetch.FetchService
@@ -20,10 +20,44 @@ import yavg.rtl.lib.bus.simd.{
 }
 import yavg.rtl.lib.cache.ReadOnlyCache
 
-class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
-    extends Component {
+class YavgSocket(
+    val sp: YavgSocketParam,
+    val addrMap: YavgSocketMap,
+    coreGen: YavgCoreParam => YavgCore
+) extends Component {
 
   assert(sp.coreNum == 1)
+
+  val sharedMemMap: SizeMapping = SizeMapping(addrMap.sharedMemBase, sp.sharedMemSize)
+  val socketCtrlMap: SizeMapping = SizeMapping(addrMap.socketCtrlBase, BmbSocketCtrl.byteSize)
+  val localMemMap: SizeMapping = addrMap.localMemMap
+  val mmioMap: SizeMapping = addrMap.mmioMap
+
+  require(
+    sharedMemMap.isAligned,
+    s"YavgSocket sharedMemMap ($sharedMemMap) must be power-of-2 sized and aligned"
+  )
+  require(
+    mmioMap.isAligned,
+    s"YavgSocket mmioMap ($mmioMap) must be power-of-2 sized and aligned"
+  )
+  require(
+    socketCtrlMap.isAligned,
+    s"YavgSocket socketCtrlMap ($socketCtrlMap) must be power-of-2 sized and aligned"
+  )
+  require(
+    socketCtrlMap.base >= mmioMap.base && socketCtrlMap.highestBound <= mmioMap.highestBound,
+    s"YavgSocket socketCtrlMap ($socketCtrlMap) must lie completely within mmioMap ($mmioMap)"
+  )
+  require(
+    !AddressMapping.verifyOverlapping(Seq(sharedMemMap, localMemMap, mmioMap)),
+    s"YavgSocket address regions overlap: sharedMem=$sharedMemMap, localMem=$localMemMap, mmio=$mmioMap"
+  )
+
+  val localMemOffsetBits: Int = log2Up(localMemMap.size)
+  val localStrideLog2Min: Int = localMemOffsetBits - log2Up(sp.totalThreadNum)
+  val localStrideLog2Max: Int = localMemOffsetBits - log2Up(sp.coreParam.threadNumPerWarp)
+
   val cores = Seq.fill(sp.coreNum)(coreGen(sp.coreParam))
 
   val cp = cores.head.cp
@@ -33,12 +67,12 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
     new ReadOnlyCache(
       param = sp.iCacheParam,
       cpuParam = cores(cidx).host[FetchService].memIf.p,
-      memDataWidth = sp.extMemDataWidth min (sp.iCacheParam.lineBytes * 8)
+      memDataWidth = sp.memDataWidth min (sp.iCacheParam.lineBytes * 8)
     ).setName(s"iCache_$cidx")
   }
 
   val sharedMem = new MultiBankMem(
-    memSize = sp.sharedMemMap.size,
+    memSize = sharedMemMap.size,
     bankNum = cp.threadNumPerWarp,
     p = simdBusParam
   )
@@ -47,8 +81,8 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
     new SimdBusDecoder(
       p = simdBusParam,
       mappings = Seq(
-        sp.sharedMemMap,
-        OrMapping(Seq(sp.socketCtrlMap, sp.mmioMap)),
+        sharedMemMap,
+        mmioMap,
         DefaultMapping
       )
     ).setName(s"simdDecoder_$cidx")
@@ -61,9 +95,9 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
   private val localRemappers = Seq.tabulate(sp.coreNum) { cidx =>
     new SimdBusLocalAddrRemapper(
       p = simdBusParam,
-      localMemMap = sp.localMemMap,
-      minStrideLog2 = sp.localStrideLog2Min,
-      maxStrideLog2 = sp.localStrideLog2Max
+      localMemMap = localMemMap,
+      minStrideLog2 = localStrideLog2Min,
+      maxStrideLog2 = localStrideLog2Max
     ).setName(s"localRemapper_$cidx")
   }
 
@@ -96,15 +130,10 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
   private val socketCtrlReq, mmioReq = Handle[BmbAccessParameter]
   private val socketCtrlBus, mmioBus = Handle[Bmb]
   mmioIc.addSlave(
-    accessCapabilities = Handle(
-      BmbSocketCtrl.busCapabilities(
-        addressWidth = log2Up(sp.socketCtrlMap.size),
-        dataWidth = cp.xlen
-      )
-    ),
+    accessCapabilities = Handle(BmbSocketCtrl.busCapabilities(dataWidth = cp.xlen)),
     accessRequirements = socketCtrlReq,
     bus = socketCtrlBus,
-    mapping = Handle(sp.socketCtrlMap)
+    mapping = Handle(socketCtrlMap)
   )
   mmioIc.addSlave(
     accessCapabilities = Handle(
@@ -115,7 +144,7 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
     ),
     accessRequirements = mmioReq,
     bus = mmioBus,
-    // SimdBusDecoder already filters this branch to socketCtrlMap ∪ mmioMap, so DefaultMapping avoids a dead error slave.
+    // SimdBusDecoder already filters this branch to mmioMap, so DefaultMapping avoids a dead error slave.
     mapping = Handle(DefaultMapping)
   )
 
@@ -136,17 +165,17 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
   private val memIc = BmbInterconnectGenerator()
   memIc.lock.retain()
 
-  private val extMemReq = Handle[BmbAccessParameter]
-  private val extMemBus = Handle[Bmb]
+  private val memReq = Handle[BmbAccessParameter]
+  private val memBus = Handle[Bmb]
   memIc.addSlave(
     accessCapabilities = Handle(
       BmbAccessCapabilities(
         addressWidth = cp.addrWidth,
-        dataWidth = sp.extMemDataWidth
+        dataWidth = sp.memDataWidth
       )
     ),
-    accessRequirements = extMemReq,
-    bus = extMemBus,
+    accessRequirements = memReq,
+    bus = memBus,
     mapping = Handle(DefaultMapping)
   )
 
@@ -162,14 +191,14 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
       accessRequirements = Handle(coalescers(cidx).outParam.access),
       bus = coalescerBus
     )
-    memIc.addConnection(iCacheBus, extMemBus)
-    memIc.addConnection(coalescerBus, extMemBus)
-    memIc.setPipelining(iCacheBus, extMemBus)(
+    memIc.addConnection(iCacheBus, memBus)
+    memIc.addConnection(coalescerBus, memBus)
+    memIc.setPipelining(iCacheBus, memBus)(
       cmdValid = true,
       cmdReady = true,
       rspValid = true
     )
-    memIc.setPipelining(coalescerBus, extMemBus)(
+    memIc.setPipelining(coalescerBus, memBus)(
       rspValid = true
     )
   }
@@ -177,7 +206,7 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
 
   val socketCtrl = new BmbSocketCtrl(
     p = socketCtrlReq.get.toBmbParameter(),
-    defaultStrideLog2 = sp.localStrideLog2Min,
+    defaultStrideLog2 = localStrideLog2Min,
     strideLog2Width = localRemappers.head.strideLog2Width
   )
   socketCtrlBus.load(socketCtrl.io.bus)
@@ -185,11 +214,11 @@ class YavgSocket(sp: YavgSocketParam, coreGen: YavgCoreParam => YavgCore)
 
   // Keep io after interconnect lock.release() so *.get resolves finalized interconnect parameters.
   val io = new Bundle {
-    val mem = master(Bmb(extMemReq.get.toBmbParameter()))
+    val mem = master(Bmb(memReq.get.toBmbParameter()))
     val mmio = master(Bmb(mmioReq.get.toBmbParameter()))
     val baseDcrs = slave Stream (BaseDcrs(cp.xlen))
   }
-  extMemBus.load(io.mem)
+  memBus.load(io.mem)
   mmioBus.load(io.mmio)
 
   val forkedBaseDcrs = StreamFork(io.baseDcrs, sp.coreNum, synchronous = true)

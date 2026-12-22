@@ -82,5 +82,3 @@ class CoreEmulator(val ctx: Context) {
   }
 }
 
-class TopEmulator(ctx: Context) extends CoreEmulator(ctx)
-

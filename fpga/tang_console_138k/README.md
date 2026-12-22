@@ -2,8 +2,10 @@
 
 This is the first minimal FPGA bring-up path for `TangConsoleYavgTop`.
 
-The board flow is intentionally simple: generate Spinal RTL, build the static
-Gowin project, program FPGA SRAM, then use the UART loader to load a kernel.
+The board flow generates Spinal RTL and platform headers, builds the static
+Gowin project, and programs FPGA SRAM. `TangConsoleYavgTop` exposes a JTAG
+SystemDebugger port (`jtag_*`) for memory loading and kernel launch alongside a
+dedicated UART (`rxp`/`txp`) for kernel `printf` output.
 
 ## Board Assumptions
 
@@ -12,7 +14,7 @@ Gowin project, program FPGA SRAM, then use the UART loader to load a kernel.
 - Clock: `clk` on `V22`, 50 MHz input; `src/top.sv` uses Gowin PLL IP to drive YAVG at 6 MHz
 - Reset: `resetn` on `AA13`, USER_BUTTON0 / EX_KEY.0, active low
 - UART: `txp` on `U15`, `rxp` on `V14`, 115200 8N1
-- LEDs: `done_led` on `G11`, `ready_led` on `U12`, `sys_act` on `V13`
+- JTAG: `jtag_tms`, `jtag_tdi`, `jtag_tdo`, `jtag_tck` (bind physical header pins in `constraints/tang_console_138k.cst` before board download)
 
 ## Generate RTL
 
@@ -20,7 +22,7 @@ Gowin project, program FPGA SRAM, then use the UART loader to load a kernel.
 sbt "runMain yavg.rtl.board.tangconsole.TangConsoleYavgTopMain"
 ```
 
-Generated Verilog is written to `build/tang_console_138k/rtl`.
+Generated Verilog is written to `build/tang_console_138k/rtl`, and the matching software platform header/linker script is written to `build/tang_console_138k/platform`.
 
 From this directory, the same step is available as:
 
@@ -112,50 +114,16 @@ make program-sram LOCATION=4162
 
 ## Build A Kernel Image
 
-Use the `tang_console` platform config (auto-generated from `TangConsoleYavgTop.defaultParam` via `make gen-platform`):
+Build a kernel image into `build/tang_console_138k/kernels/` (automatically dumping `build/tang_console_138k/{rtl,platform}` first if missing):
 
 ```bash
 make build-kernel-vector_add \
   TOOLCHAIN_PATH=/path/to/llvm/bin \
-  PLATFORM=tang_console
+  PLATFORM=tang_console_138k
 ```
 
-Memory map:
-
-```text
-ROM         0x00000000  32 KiB
-SHARED_MEM  0x80000000  16 KiB
-LOCAL_MEM   0x88000000  64 KiB
-RAM         0x90000000  64 KiB
-UART        0xffff0000  32 B
-SOCKET_CTRL 0xffff0100  32 B
-```
-
-## UART Loader
-
-The FPGA top uses one physical UART. While the loader is active, `txp` is driven by
-the loader. After `START`, `txp` switches to the SoC UART for kernel `printf`.
-
-Protocol is binary little-endian, `115200 8N1`:
-
-```text
-SYNC    55 55 55 55 55 55 55 55       -> 79 55 55 55 55 55
-WRITE32 59 01 addr[4] data[4]          -> 79 status 00 00 00 00
-READ32  59 02 addr[4]                  -> 79 status data[4]
-START   59 03 startup_pc[4] arg[4]     -> 79 status 00 00 00 00
-ERROR                                      79 ee code 00 00 00
-```
-
-Only aligned 32-bit accesses are supported in this first version.
-
-Example host command:
-
-```bash
-python3 tools/loader/yavg_uart_loader.py --port /dev/ttyUSB0 path/to/kernel.bin --start 0x0
-```
+Memory regions and peripheral base addresses are automatically allocated by `YavgSoc` and written to `build/tang_console_138k/platform/{platform_mem.ld, yavg_platform.h}`.
 
 ## Constraints
 
-Use `constraints/tang_console_138k.cst` as the minimal pin constraint file. It only
-constrains clock, reset, UART, and the three status LEDs. `constraints/timing.sdc`
-declares the 50 MHz input clock and the PLL-generated YAVG clock.
+`constraints/tang_console_138k.cst` constrains clock, reset, and UART pins (add `jtag_*` pin bindings for your carrier header before programming hardware). `constraints/timing.sdc` declares the 50 MHz input clock and the PLL-generated YAVG clock.

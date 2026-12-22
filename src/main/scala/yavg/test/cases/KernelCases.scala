@@ -1,65 +1,62 @@
 package yavg.test.cases
 
-/** Kernel test cases */
-object KernelCases {
+import java.io.File
+import java.nio.file.{Files, Path, Paths}
 
-  def all: List[TestCase] = List(
-    TestCase(
-      name = "transpose",
-      description = "Transpose kernel",
-      program = Program.fromBinary("src/test/c/kernel/transpose/transpose.bin")
-    ),
-    TestCase(
-      name = "vectorAdd",
-      description = "Vector addition kernel",
-      program = Program.fromBinary("src/test/c/kernel/vector_add/vector_add.bin")
-    ),
-    TestCase(
-      name = "sharedMemoryReduction",
-      description = "Shared memory reduction kernel",
-      program = Program.fromBinary("src/test/c/kernel/shared_memory_reduction/shared_memory_reduction.bin")
-    ),
-    TestCase(
-      name = "divergentControlFlow",
-      description = "Divergent loops, nested if-else, break/continue, and nested divergent loops kernel",
-      program = Program.fromBinary("src/test/c/kernel/divergent_control_flow/divergent_control_flow.bin")
-    ),
-    TestCase(
-      name = "cppFeatures",
-      description = "C++ global ctors, templates, device methods, RAII, and multi-launch kernel",
-      program = Program.fromBinary("src/test/c/kernel/cpp_features/cpp_features.bin")
-    ),
-    TestCase(
-      name = "gemm",
-      description = "Tiled 16x16 int32 GEMM kernel",
-      program = Program.fromBinary("src/test/c/kernel/gemm/gemm.bin")
-    ),
-    TestCase(
-      name = "conv2d",
-      description = "3x3 2D convolution with shared-memory halo tiling kernel",
-      program = Program.fromBinary("src/test/c/kernel/conv2d/conv2d.bin")
-    ),
-    TestCase(
-      name = "spmv",
-      description = "CSR sparse matrix-vector multiplication kernel",
-      program = Program.fromBinary("src/test/c/kernel/spmv/spmv.bin")
-    ),
-    TestCase(
-      name = "mandelbrot",
-      description = "Fixed-point Q11 Mandelbrot escape-time kernel",
-      program = Program.fromBinary("src/test/c/kernel/mandelbrot/mandelbrot.bin")
-    ),
-    TestCase(
-      name = "scan",
-      description = "Blelloch exclusive parallel prefix sum kernel",
-      program = Program.fromBinary("src/test/c/kernel/scan/scan.bin")
-    ),
-    TestCase(
-      name = "bitonicSort",
-      description = "Shared-memory bitonic sorting network kernel",
-      program = Program.fromBinary("src/test/c/kernel/bitonic_sort/bitonic_sort.bin")
-    )
-  )
+import scala.jdk.CollectionConverters._
+import scala.sys.process.{Process, ProcessLogger}
+
+object KernelCases {
+  private val kernelRoot: Path = Paths.get("src/test/c/kernel")
+
+  private def snakeToCamel(s: String): String =
+    s.split('_').zipWithIndex.map { case (p, i) => if (i == 0) p else p.capitalize }.mkString
+
+  private def hasKernelSources(dir: Path): Boolean = {
+    val stream = Files.list(dir)
+    try {
+      stream.iterator().asScala.exists { p =>
+        val name = p.getFileName.toString
+        Files.isRegularFile(p) && (name.endsWith(".cpp") || name.endsWith(".S"))
+      }
+    } finally {
+      stream.close()
+    }
+  }
+
+  private def buildAndLoad(workDir: File, dirName: String): Program = synchronized {
+    val absWork = workDir.getAbsoluteFile
+    val cmd = Seq("make", "-j4", s"WORK_DIR=${absWork.getPath}", s"build-kernel-$dirName")
+    val out = new StringBuilder
+    val code = Process(cmd).!(ProcessLogger(l => out.append(l).append('\n')))
+    if (code != 0) {
+      throw new RuntimeException(s"Command failed (exit $code): ${cmd.mkString(" ")}\n$out")
+    }
+    Program.fromBinary(new File(absWork, s"kernels/$dirName/$dirName.bin").getPath)
+  }
+
+  lazy val all: List[TestCase] = {
+    val stream = Files.list(kernelRoot)
+    val dirs =
+      try {
+        stream
+          .iterator()
+          .asScala
+          .filter(p => Files.isDirectory(p) && hasKernelSources(p))
+          .map(_.getFileName.toString)
+          .toList
+          .sorted
+      } finally {
+        stream.close()
+      }
+    require(dirs.nonEmpty, s"No C/C++ kernel directories found under $kernelRoot")
+    dirs.map { dirName =>
+      val name = snakeToCamel(dirName)
+      TestCase.fromWorkspace(name = name, description = s"C/C++ kernel '$dirName'") { workDir =>
+        buildAndLoad(workDir, dirName)
+      }
+    }
+  }
 
   def find(name: String): Option[TestCase] = all.find(_.name == name)
 }

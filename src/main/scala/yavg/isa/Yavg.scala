@@ -1,37 +1,34 @@
 package yavg.isa
 
 import spinal.core.{AreaRoot, LiteralBuilder, log2Up}
-import spinal.lib.bus.misc.SizeMapping
-import yavg.{YavgCoreParam, YavgSocketParam, YavgTopParam}
+import yavg.YavgCoreParam
 import yavg.rtl.lib.MultiRange
 import yavg.lib.BigIntUtil._
 
 import scala.util.control.Breaks.{break, breakable}
 import yavg.emu.ctx.Context
 import yavg.emu.ctx.core.{BarrierPlugin, RegFilePlugin, RegFileService, RegFileTracePlugin, SchedulePlugin, SimtStackPlugin}
-import yavg.emu.ctx.mem.{MemPlugin, MemWithPeripheralPlugin, Uart}
+import yavg.emu.ctx.mem.{MemPlugin, MmioModel}
 
 import scala.collection.mutable.ArrayBuffer
 
 case class IPDOMItem(nextPC:Long, nextThreadMask:Seq[Boolean], isLast: Boolean)
 
-class YavgCoreContext(val cp:YavgCoreParam) extends Context {
+class YavgCoreContext(
+    val cp: YavgCoreParam,
+    mmioModels: Seq[MmioModel] = Nil
+) extends Context {
   host.services.addOne(cp)
-  val uart = new Uart(SizeMapping(0xffff_0000L, 32))
   val plugins = List(
     new RegFilePlugin(cp.warpNum, cp.threadNumPerWarp, cp.gpRegisterNum, 32),
     new RegFileTracePlugin(cp.warpNum, cp.threadNumPerWarp, cp.gpRegisterNum, 32).withPriority(1),
     new SchedulePlugin(cp),
     new SimtStackPlugin[IPDOMItem](cp),
-    new MemWithPeripheralPlugin(uart :: Nil),
+    new MemPlugin(mmioModels),
     new BarrierPlugin(cp.warpNum/2),
   )
   plugins.foreach(_.setHost(host))
 }
-
-class YavgSocketContext(val sp: YavgSocketParam) extends YavgCoreContext(sp.coreParam)
-
-class YavgTopContext(val tp: YavgTopParam) extends YavgCoreContext(tp.socketParam.coreParam)
 
 object Yavg extends AreaRoot{
   val RS1 = RegSrcOperand(dataWidth = 32, addrWidth = 5)
@@ -300,8 +297,8 @@ object Yavg extends AreaRoot{
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      assert(RS1.addr == 0, "csrrs only support rs=0")
-      reg.write(warpId)(threadId)(RD.addr, readCsr(IMM.value.toInt, warpId, threadId))
+      assert(this.RS1.addr == 0, "csrrs only support rs=0")
+      reg.write(warpId)(threadId)(this.RD.addr, readCsr(IMM.value.toInt, warpId, threadId))
     }
   }
 
@@ -310,8 +307,8 @@ object Yavg extends AreaRoot{
     override def simOp(rs1: BigInt, imm: BigInt): BigInt = ???
     override def threadSim(warpId: Int, threadId: Int)(implicit ctx: Context): Unit = {
       val reg = ctx.host[RegFileService]
-      assert(RS1.addr == 0, "csrrc only support rs=0")
-      reg.write(warpId)(threadId)(RD.addr, readCsr(IMM.value.toInt, warpId, threadId))
+      assert(this.RS1.addr == 0, "csrrc only support rs=0")
+      reg.write(warpId)(threadId)(this.RD.addr, readCsr(IMM.value.toInt, warpId, threadId))
     }
   }
 
@@ -384,11 +381,11 @@ object Yavg extends AreaRoot{
       val reg = ctx.host[RegFileService]
       val mem = ctx.host[MemPlugin]
 
-      val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
+      val rs1Value = reg.read(warpId)(threadId)(this.RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       val rdValue = mem.read(addr.toLong, 4)
-      reg.write(warpId)(threadId)(RD.addr, rdValue)
+      reg.write(warpId)(threadId)(this.RD.addr, rdValue)
     }
   }
 
@@ -399,12 +396,12 @@ object Yavg extends AreaRoot{
       val reg = ctx.host[RegFileService]
       val mem = ctx.host[MemPlugin]
 
-      val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
+      val rs1Value = reg.read(warpId)(threadId)(this.RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       val value = mem.read(addr.toLong, 1)
       val rdValue = unsigned(signed(value, width=8) , width=32)
-      reg.write(warpId)(threadId)(RD.addr, rdValue)
+      reg.write(warpId)(threadId)(this.RD.addr, rdValue)
     }
   }
 
@@ -414,11 +411,11 @@ object Yavg extends AreaRoot{
       val reg = ctx.host[RegFileService]
       val mem = ctx.host[MemPlugin]
 
-      val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
+      val rs1Value = reg.read(warpId)(threadId)(this.RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       val rdValue = mem.read(addr.toLong, 1)
-      reg.write(warpId)(threadId)(RD.addr, rdValue)
+      reg.write(warpId)(threadId)(this.RD.addr, rdValue)
     }
   }
 
@@ -428,12 +425,12 @@ object Yavg extends AreaRoot{
       val reg = ctx.host[RegFileService]
       val mem = ctx.host[MemPlugin]
 
-      val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
+      val rs1Value = reg.read(warpId)(threadId)(this.RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       val value = mem.read(addr.toLong, 2)
       val rdValue = unsigned(signed(value, width=16) , width=32)
-      reg.write(warpId)(threadId)(RD.addr, rdValue)
+      reg.write(warpId)(threadId)(this.RD.addr, rdValue)
     }
   }
 
@@ -443,11 +440,11 @@ object Yavg extends AreaRoot{
       val reg = ctx.host[RegFileService]
       val mem = ctx.host[MemPlugin]
 
-      val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
+      val rs1Value = reg.read(warpId)(threadId)(this.RS1.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       val rdValue = mem.read(addr.toLong, 2)
-      reg.write(warpId)(threadId)(RD.addr, rdValue)
+      reg.write(warpId)(threadId)(this.RD.addr, rdValue)
     }
   }
 
@@ -463,8 +460,8 @@ object Yavg extends AreaRoot{
       val reg = ctx.host[RegFileService]
       val mem = ctx.host[MemPlugin]
 
-      val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
-      val rs2Value = reg.read(warpId)(threadId)(RS2.addr)
+      val rs1Value = reg.read(warpId)(threadId)(this.RS1.addr)
+      val rs2Value = reg.read(warpId)(threadId)(this.RS2.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       mem.write(addr.toLong, 4, rs2Value)
@@ -477,8 +474,8 @@ object Yavg extends AreaRoot{
       val reg = ctx.host[RegFileService]
       val mem = ctx.host[MemPlugin]
 
-      val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
-      val rs2Value = reg.read(warpId)(threadId)(RS2.addr)
+      val rs1Value = reg.read(warpId)(threadId)(this.RS1.addr)
+      val rs2Value = reg.read(warpId)(threadId)(this.RS2.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       mem.write(addr.toLong, 2, rs2Value)
@@ -491,8 +488,8 @@ object Yavg extends AreaRoot{
       val reg = ctx.host[RegFileService]
       val mem = ctx.host[MemPlugin]
 
-      val rs1Value = reg.read(warpId)(threadId)(RS1.addr)
-      val rs2Value = reg.read(warpId)(threadId)(RS2.addr)
+      val rs1Value = reg.read(warpId)(threadId)(this.RS1.addr)
+      val rs2Value = reg.read(warpId)(threadId)(this.RS2.addr)
       val offset = signed(IMM.value, width=12)
       val addr = rs1Value + offset
       mem.write(addr.toLong, 1, rs2Value)

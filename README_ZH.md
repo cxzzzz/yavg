@@ -44,10 +44,10 @@ YAVG 的默认实现由下表中的实现组合而成。部分模块可以通过
 sbt compile
 ```
 
-生成默认 Verilog 顶层：
+生成默认 SoC Verilog：
 
 ```bash
-sbt "runMain yavg.rtl.YavgTopMain"
+sbt "runMain yavg.rtl.soc.YavgSocMain"
 ```
 
 ### RTL 仿真
@@ -57,7 +57,7 @@ sbt "runMain yavg.rtl.YavgTopMain"
 ```bash
 sbt "testOnly yavg.test.CoreCases"
 sbt "testOnly yavg.test.socket.SocketCases"
-sbt "testOnly yavg.top.TopCases"
+sbt "testOnly yavg.soc.SocCases"
 ```
 
 完整测试套件可通过以下命令运行：
@@ -68,13 +68,13 @@ sbt test
 
 ### 运行 Kernel 测试
 
-预编译的 kernel 镜像与对应的 C 源码一同存放在 `src/test/c/kernel/` 下，可以直接用于测试。
+C/C++ kernel 源码存放在 `src/test/c/kernel/` 下，运行测试时会自动根据目标 SoC 导出的平台配置按需编译：
 
 ```bash
-sbt 'testOnly yavg.top.TopCases -- -z "vectorAdd kernel"'
-sbt 'testOnly yavg.top.TopCases -- -z "transpose kernel"'
-sbt 'testOnly yavg.top.TopCases -- -z "sharedMemoryReduction kernel"'
-sbt 'testOnly yavg.top.TopCases -- -z "divergentControlFlow kernel"'
+sbt 'testOnly yavg.soc.SocCases -- -n vectorAddKernel'
+sbt 'testOnly yavg.soc.SocCases -- -n transposeKernel'
+sbt 'testOnly yavg.soc.SocCases -- -n sharedMemoryReductionKernel'
+sbt 'testOnly yavg.soc.SocCases -- -n divergentControlFlowKernel'
 ```
 
 ### 编译 Kernel
@@ -94,7 +94,7 @@ make build-kernel-vector_add TOOLCHAIN_PATH=/usr/lib/llvm-20/bin
 使用精简白名单波形（`YAVG_WAVE=fst YAVG_PROFILE_ONLY=1`）运行 kernel 仿真，并自动生成终端报告、交互式 HTML 流水线热力图与 Perfetto 时间线：
 
 ```bash
-# 分析单个 kernel（`make profile` 跑全部 kernel；加 TARGET=top 切到 YavgTop）
+# 分析单个 kernel（`make profile` 跑全部 kernel；加 TARGET=soc 切到 YavgSoc）
 make profile-vectorAdd
 
 # 对比架构改动前后的性能回归

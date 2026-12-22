@@ -3,7 +3,7 @@ package yavg.test.runner
 import scribe._
 import scribe.message.LoggableMessage
 import scribe.modify.LogModifier
-import spinal.core.{ClockDomain, Component, Data}
+import spinal.core.{ClockDomain, Component, Data, FixedFrequency}
 import spinal.core.fiber.Fiber
 import spinal.core.sim._
 import spinal.sim.{SimManagerContext, SimThread}
@@ -54,6 +54,14 @@ case class SimRunner[T <: Component](
       .coresOf(compiledHw.dut)
       .flatMap(_.host.list[ExecutePlugin].flatMap(_.instrs))
 
+  private lazy val platformWorkDir: File = {
+    val dir = compiledHw.compiledPath
+    target
+      .platformConfigOf(compiledHw.dut)
+      .writeTo(dir.toPath.resolve("platform"), compiledHw.dut.definitionName)
+    dir
+  }
+
   /** Run a single TestCase. */
   def run(tc: TestCase): Unit = {
     logger.info(s"Running: ${tc.name}")
@@ -68,11 +76,11 @@ case class SimRunner[T <: Component](
     val emuMem = emu.ctx.host[MemPlugin]
     emu.reset()
     emuMem.addSupportedInstrs(supportedInstrs)
-    program.code.foreach { case (addr, instrs) =>
-      emuMem.writeInstrs(addr, instrs)
-    }
     program.data.foreach { case (addr, data) =>
       emuMem.write(addr, data)
+    }
+    program.code.foreach { case (addr, instrs) =>
+      emuMem.writeInstrs(addr, instrs)
     }
     emu.run(program.startupPC)
   }
@@ -116,8 +124,10 @@ case class SimRunner[T <: Component](
   }
 
   private def doSim(tc: TestCase): Unit = {
+    val program = tc.programFor(platformWorkDir)
+
     // 1. Run golden software emulator
-    runReferenceEmu(tc.program)
+    runReferenceEmu(program)
 
     // 2. Run hardware simulation through the invariant 6-phase lifecycle
     compiledHw.doSim(tc.name) { dut =>
@@ -145,13 +155,13 @@ case class SimRunner[T <: Component](
         )
 
         // Phase 3: Load program & attach peripheral responders
-        handle.load(tc.program)
+        handle.load(program)
 
         // Phase 4: Arm halt watcher before launching kernel
         val done = forkHaltWatcher(cd, cores, target.tailCycles)
 
         // Phase 5: Launch kernel & arm cycle-budget timeout
-        handle.start(tc.program.startupPC)
+        handle.start(program.startupPC)
         kernelStartTime = simTime()
         SimTimeout(timeoutDuration)
 
@@ -206,7 +216,6 @@ object SimRunner {
 
   def apply[T <: Component](
       hwGen: => T,
-      emu: CoreEmulator,
       target: SimTarget[T],
       checkers: Seq[SimChecker] = Seq(TraceChecker),
       workspaceName: Option[String] = None,
@@ -219,6 +228,11 @@ object SimRunner {
       case "vcd"  => SpinalSimConfig().withVcdWave
       case "none" => SpinalSimConfig()
     }).withPluginHierarchy()
+    target.clockFrequency.foreach { freq =>
+      cfg = cfg.withConfig(
+        cfg._spinalConfig.copy(defaultClockDomainFrequency = FixedFrequency(freq))
+      )
+    }
 
     val useProfileOnly = parseProfileOnly(profileOnly) && fmt != "none"
     workspaceName.foreach(name => cfg = cfg.workspaceName(name))
@@ -253,6 +267,7 @@ object SimRunner {
     }
     val pathOf: Data => Option[String] =
       profileTap.fold[Data => Option[String]](Topology.defaultPathOf)(_.pathOf)
+    val workDir = compiledHw.compiledPath
     Topology
       .extract(
         compiledHw.dut,
@@ -260,7 +275,7 @@ object SimRunner {
         target.clockDomainOf(compiledHw.dut),
         pathOf = pathOf
       )
-      .writeTo(new File(compiledHw.compiledPath, "topology.json"))
-    new SimRunner(compiledHw, emu, target, checkers)
+      .writeTo(new File(workDir, "topology.json"))
+    new SimRunner(compiledHw, target.createEmulator(compiledHw.dut), target, checkers)
   }
 }
