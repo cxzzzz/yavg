@@ -1,16 +1,41 @@
 package yavg.rtl.soc
 
+import scala.collection.mutable
 import scala.collection.mutable.ArrayBuffer
 
 import spinal.core._
-import spinal.core.fiber.{Handle, Lock}
+import spinal.core.fiber.Handle
 import spinal.lib.bus.bmb._
 import spinal.lib.bus.misc.{AddressMapping, SizeMapping}
 import yavg.YavgSocParam
 import yavg.rtl.lib.plugin.FiberPlugin
 
-class SocBusPlugin(val socParam: YavgSocParam = YavgSocParam())
-    extends FiberPlugin with SocBusService {
+object SocBusPlugin {
+  type PipeliningPolicy = (BmbInterconnectGenerator, Seq[SocMasterPort], Seq[SocSlavePort]) => Unit
+
+  val defaultPipelining: PipeliningPolicy = (ic, masters, _) => {
+    masters.foreach { m =>
+      if (m.targets == Set(SocBusCategory.MEM)) {
+        ic.setPipelining(m.bus)(
+          cmdValid = true,
+          cmdReady = true,
+          rspValid = true,
+          rspReady = true
+        )
+      } else {
+        ic.setPipelining(m.bus)(
+          cmdHalfRate = true,
+          rspHalfRate = true
+        )
+      }
+    }
+  }
+}
+
+class SocBusPlugin(
+    val socParam: YavgSocParam = YavgSocParam(),
+    pipelining: SocBusPlugin.PipeliningPolicy = SocBusPlugin.defaultPipelining
+) extends FiberPlugin with SocBusService {
 
   require(
     !AddressMapping.verifyOverlapping(Seq(memMap, mmioMap)),
@@ -18,13 +43,6 @@ class SocBusPlugin(val socParam: YavgSocParam = YavgSocParam())
   )
 
   override def isolateComponent: Boolean = false
-
-  override val topologyLock: Lock = Lock()
-  override val pipelineLock: Lock = Lock()
-
-  val pre = during init {
-    topologyLock.retain()
-  }
 
   private case class AllocRequest(
       category: SocBusCategory,
@@ -69,17 +87,25 @@ class SocBusPlugin(val socParam: YavgSocParam = YavgSocParam())
   private val allocReqs = ArrayBuffer[AllocRequest]()
   private val slaveEntries = ArrayBuffer[SlaveEntry]()
   private val masterEntries = ArrayBuffer[MasterEntry]()
+  private val regions = mutable.LinkedHashMap[String, Handle[SizeMapping]]()
   private var regSeq = 0
   private var addressesResolved = false
-  private var _ic: BmbInterconnectGenerator = _
-
-  override def ic: BmbInterconnectGenerator = {
-    require(_ic != null, "SocBusService.ic accessed before SocBusPlugin build phase")
-    _ic
-  }
 
   override def masters: Seq[SocMasterPort] = masterEntries.toSeq
   override def slaves: Seq[SocSlavePort] = slaveEntries.toSeq
+
+  override def registerRegion(name: String, mapping: Handle[SizeMapping]): Unit = {
+    require(!addressesResolved, "SoC memory regions must be registered in `during setup`")
+    require(name.nonEmpty, "SoC memory region name must be non-empty")
+    require(!regions.contains(name), s"Duplicate SoC memory region '$name'")
+    regions(name) = mapping
+  }
+
+  override def region(name: String): Handle[SizeMapping] =
+    regions.getOrElse(
+      name,
+      throw new IllegalArgumentException(s"Required SoC memory region '$name' is not registered")
+    )
 
   private def registerAlloc(
       category: SocBusCategory,
@@ -88,7 +114,7 @@ class SocBusPlugin(val socParam: YavgSocParam = YavgSocParam())
       addressWidthOpt: Option[Int],
       onMapped: SizeMapping => Unit = _ => ()
   ): Handle[SizeMapping] = {
-    require(!addressesResolved, "SoC bus allocations must be registered in `during init`")
+    require(!addressesResolved, "SoC bus allocations must be registered in `during setup`")
     addressWidthOpt.foreach { aw =>
       require((BigInt(1) << aw) >= size, s"Slave addressWidth=$aw cannot cover size=$size")
     }
@@ -128,7 +154,7 @@ class SocBusPlugin(val socParam: YavgSocParam = YavgSocParam())
     registerAlloc(SocBusCategory.MMIO, size, priority, None)
 
   override def addMaster(targets: Set[SocBusCategory]): SocMasterPort = {
-    require(_ic == null, "SoC bus masters must be registered in `during init`")
+    require(!addressesResolved, "SoC bus masters must be registered in `during setup`")
     require(targets.nonEmpty, "SocBusService.addMaster requires at least one target category")
     val entry = new MasterEntry(targets)
     masterEntries += entry
@@ -153,7 +179,7 @@ class SocBusPlugin(val socParam: YavgSocParam = YavgSocParam())
     }
   }
 
-  override def ensureAddressesResolved(): Unit = {
+  private def resolveAddresses(): Unit = {
     if (!addressesResolved) {
       addressesResolved = true
       allocateMap(memMap, allocReqs.filter(_.category == SocBusCategory.MEM).toSeq)
@@ -161,24 +187,17 @@ class SocBusPlugin(val socParam: YavgSocParam = YavgSocParam())
     }
   }
 
-  // Ensure SETUP exists in Fiber.startLock so setupCallback fires right after INIT completes.
-  private val setupAnchor = during setup {}
-
-  during setupCallback {
-    ensureAddressesResolved()
-  }
-
   val logic = during build new Area {
-    ensureAddressesResolved()
-    _ic = BmbInterconnectGenerator()
-    _ic.lock.retain()
+    resolveAddresses()
+    val ic = BmbInterconnectGenerator()
+    ic.lock.retain()
 
     masterEntries.foreach { m =>
-      _ic.addMaster(accessRequirements = m.accessReq, bus = m.bus)
+      ic.addMaster(accessRequirements = m.accessReq, bus = m.bus)
     }
 
     slaveEntries.foreach { s =>
-      _ic.addSlave(
+      ic.addSlave(
         accessCapabilities = Handle(s.capabilities),
         accessRequirements = s.accessReq,
         bus = s.bus,
@@ -189,11 +208,10 @@ class SocBusPlugin(val socParam: YavgSocParam = YavgSocParam())
     masterEntries.foreach { m =>
       val targetSlaves = slaveEntries.filter(s => m.targets.contains(s.category)).map(_.bus).toSeq
       require(targetSlaves.nonEmpty, s"SoC BMB master with targets=${m.targets} matched no slaves")
-      _ic.addConnection(m.bus, targetSlaves)
+      ic.addConnection(m.bus, targetSlaves)
     }
 
-    topologyLock.release()
-    pipelineLock.await()
-    _ic.lock.release()
+    pipelining(ic, masterEntries.toSeq, slaveEntries.toSeq)
+    ic.lock.release()
   }
 }

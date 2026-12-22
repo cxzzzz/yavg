@@ -38,7 +38,7 @@ class UartPlugin(
   override def isolateComponent: Boolean = false
   override protected def defaultHeaderPrefix: Option[String] = Some("UART")
 
-  val pre = during init new Area {
+  val pre = during setup new Area {
     val size = BigInt(1) << BmbUartCtrl.addressWidth
     val cap = BmbUartCtrl.getBmbCapabilities(
       BmbAccessCapabilities(addressWidth = BmbUartCtrl.addressWidth, dataWidth = 32)

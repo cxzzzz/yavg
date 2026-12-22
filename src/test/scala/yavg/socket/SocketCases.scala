@@ -4,9 +4,9 @@ import org.scalatest.Tag
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import yavg.YavgSocketParam
-import yavg.rtl.YavgSocket
 import yavg.rtl.core.YavgCore
 import yavg.rtl.soc.{YavgSoc, YavgSocketService}
+import yavg.rtl.socket.YavgSocket
 import yavg.test.cases._
 import yavg.test.runner._
 

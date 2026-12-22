@@ -9,7 +9,7 @@ import yavg.YavgSocketParam
 import yavg.isa.Yavg.{ADDI, LW}
 import yavg.rtl.core.YavgCore
 import yavg.rtl.lib.plugin.PluginHierarchy._
-import yavg.rtl.soc.{BmbMemPortPlugin, JtagPlugin, UartPlugin, YavgSoc, YavgSocketService}
+import yavg.rtl.soc.{BmbMemPortPlugin, JtagPlugin, UartPlugin, YavgSoc}
 import yavg.test.cases._
 import yavg.test.runner._
 
@@ -74,18 +74,19 @@ class SocCases extends AnyFlatSpec with Matchers {
     new Tag("externalMem")
   ) in {
     def extMemSoc: YavgSoc = {
-      val soc = YavgSoc.base(sp = defaultSp, coreGen = YavgCore.default)
       val dram = new BmbMemPortPlugin(4 MiB, dataWidth = defaultSp.memDataWidth, addrPriority = 1)
       dram.allocate("ROM", 32 KiB)
-      soc[YavgSocketService].setLocalMemMap(dram.allocate("LOCAL_MEM", 1024 KiB))
+      dram.allocate("LOCAL_MEM", 1024 KiB)
       dram.allocate("RAM", 1024 KiB)
-      soc.addPlugins(
-        Seq(
-          dram,
-          new UartPlugin(),
-          new JtagPlugin(SystemDebuggerConfig(memAddressWidth = defaultSp.coreParam.addrWidth))
+      YavgSoc
+        .base(sp = defaultSp, coreGen = YavgCore.default)
+        .addPlugins(
+          Seq(
+            dram,
+            new UartPlugin(),
+            new JtagPlugin(SystemDebuggerConfig(memAddressWidth = defaultSp.coreParam.addrWidth))
+          )
         )
-      )
     }
 
     val extBackdoorRunner = SimRunner(

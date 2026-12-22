@@ -1,7 +1,7 @@
 package yavg.rtl.soc
 
 import spinal.core.{Bits, Mem}
-import spinal.core.fiber.{Handle, Lock}
+import spinal.core.fiber.Handle
 import spinal.lib.bus.bmb._
 import spinal.lib.bus.misc.SizeMapping
 import yavg.YavgSocParam
@@ -42,14 +42,12 @@ trait SocBusService {
   def socParam: YavgSocParam
   def memMap: SizeMapping = socParam.memMap
   def mmioMap: SizeMapping = socParam.mmioMap
-  def ic: BmbInterconnectGenerator
-  def topologyLock: Lock
-  def pipelineLock: Lock
 
   def masters: Seq[SocMasterPort]
   def slaves: Seq[SocSlavePort]
 
-  def ensureAddressesResolved(): Unit
+  def registerRegion(name: String, mapping: Handle[SizeMapping]): Unit
+  def region(name: String): Handle[SizeMapping]
 
   def addMemSlave(
       size: BigInt,

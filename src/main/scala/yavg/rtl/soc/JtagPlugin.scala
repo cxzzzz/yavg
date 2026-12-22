@@ -91,7 +91,7 @@ class JtagPlugin(val dbgConfig: SystemDebuggerConfig = SystemDebuggerConfig())
 
   override def isolateComponent: Boolean = false
 
-  val pre = during init new Area {
+  val pre = during setup new Area {
     val masterPort = host[SocBusService].addMaster(
       targets = Set(SocBusCategory.MEM, SocBusCategory.MMIO)
     )

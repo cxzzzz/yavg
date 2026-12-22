@@ -97,12 +97,12 @@ object YavgSoc {
   def base(
       sp: YavgSocketParam = YavgSocketParam(),
       socParam: YavgSocParam = YavgSocParam(),
+      pipelining: SocBusPlugin.PipeliningPolicy = SocBusPlugin.defaultPipelining,
       coreGen: YavgCoreParam => YavgCore = YavgCore.default
   ): YavgSoc =
     (new YavgSoc).addPlugins(
       Seq(
-        new SocBusPlugin(socParam),
-        new SocPipeliningPlugin(),
+        new SocBusPlugin(socParam, pipelining),
         new SocCtrlPlugin(sp.coreParam.xlen),
         new YavgSocketPlugin(sp, coreGen)
       )
@@ -111,28 +111,16 @@ object YavgSoc {
   def default(
       sp: YavgSocketParam = YavgSocketParam(),
       coreGen: YavgCoreParam => YavgCore = YavgCore.default
-  ): YavgSoc = {
-    val soc = base(sp = sp, coreGen = coreGen)
-
-    val rom = new OnChipRamPlugin(32 KiB, dataWidth = sp.memDataWidth, addrPriority = 2)
-    rom.allocate("ROM")
-
-    val localRam = new OnChipRamPlugin(1024 KiB, dataWidth = sp.memDataWidth, addrPriority = 1)
-    soc[YavgSocketService].setLocalMemMap(localRam.allocate("LOCAL_MEM"))
-
-    val mainRam = new OnChipRamPlugin(1024 KiB, dataWidth = sp.memDataWidth, addrPriority = 1)
-    mainRam.allocate("RAM")
-
-    soc.addPlugins(
+  ): YavgSoc =
+    base(sp = sp, coreGen = coreGen).addPlugins(
       Seq(
-        rom,
-        localRam,
-        mainRam,
+        new OnChipRamPlugin("ROM", 32 KiB, dataWidth = sp.memDataWidth, addrPriority = 2),
+        new OnChipRamPlugin("LOCAL_MEM", 1024 KiB, dataWidth = sp.memDataWidth, addrPriority = 1),
+        new OnChipRamPlugin("RAM", 1024 KiB, dataWidth = sp.memDataWidth, addrPriority = 1),
         new UartPlugin(),
         new JtagPlugin(SystemDebuggerConfig(memAddressWidth = sp.coreParam.addrWidth))
       )
     )
-  }
 
   /** Elaborates `socGen` into `build/.inspect` to resolve all plugin addresses and services. */
   def inspect(socGen: => YavgSoc, clkFreq: HertzNumber = 20 MHz): YavgSoc = synchronized {

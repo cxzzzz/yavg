@@ -22,8 +22,7 @@ import yavg.rtl.soc.{
   OnChipRamPlugin,
   UartPlugin,
   UartService,
-  YavgSoc,
-  YavgSocketService
+  YavgSoc
 }
 
 class TangConsoleYavgTop(coreGen: YavgCoreParam => YavgCore = YavgCore.default) extends Component {
@@ -51,17 +50,6 @@ object TangConsoleYavgTop {
       coreParam = YavgCoreParam(threadNumPerWarp = 4, warpNum = 8),
       sharedMemSize = 16 KiB
     )
-    val s = YavgSoc.base(sp = sp, coreGen = coreGen)
-
-    val rom = new OnChipRamPlugin(32 KiB, dataWidth = sp.memDataWidth, addrPriority = 1)
-    rom.allocate("ROM")
-
-    val localRam = new OnChipRamPlugin(64 KiB, dataWidth = sp.memDataWidth)
-    s[YavgSocketService].setLocalMemMap(localRam.allocate("LOCAL_MEM"))
-
-    val mainRam = new OnChipRamPlugin(64 KiB, dataWidth = sp.memDataWidth)
-    mainRam.allocate("RAM")
-
     val uartCfg = UartCtrlMemoryMappedConfig(
       uartCtrlConfig = UartCtrlGenerics(),
       initConfig = UartCtrlInitConfig(
@@ -76,15 +64,17 @@ object TangConsoleYavgTop {
       rxFifoDepth = 32
     )
 
-    s.addPlugins(
-      Seq(
-        rom,
-        localRam,
-        mainRam,
-        new UartPlugin(uartCfg),
-        new JtagPlugin(SystemDebuggerConfig(memAddressWidth = sp.coreParam.addrWidth))
+    YavgSoc
+      .base(sp = sp, coreGen = coreGen)
+      .addPlugins(
+        Seq(
+          new OnChipRamPlugin("ROM", 32 KiB, dataWidth = sp.memDataWidth, addrPriority = 1),
+          new OnChipRamPlugin("LOCAL_MEM", 64 KiB, dataWidth = sp.memDataWidth),
+          new OnChipRamPlugin("RAM", 64 KiB, dataWidth = sp.memDataWidth),
+          new UartPlugin(uartCfg),
+          new JtagPlugin(SystemDebuggerConfig(memAddressWidth = sp.coreParam.addrWidth))
+        )
       )
-    )
   }
 }
 

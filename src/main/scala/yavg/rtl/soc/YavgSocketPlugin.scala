@@ -2,36 +2,38 @@ package yavg.rtl.soc
 
 import spinal.core._
 import spinal.core.fiber.Handle
-import spinal.lib.bus.misc.SizeMapping
 import yavg.{YavgCoreParam, YavgSocketMap, YavgSocketParam}
-import yavg.rtl.YavgSocket
+import yavg.lib.plugin.PluginHost
 import yavg.rtl.core.YavgCore
-import yavg.rtl.lib.bus.BmbSocketCtrl
 import yavg.rtl.lib.plugin.FiberPlugin
+import yavg.rtl.socket.{BmbSocketCtrl, YavgSocket}
 
 trait YavgSocketService {
   def socket: YavgSocket
   def cores: Seq[YavgCore]
-  def setLocalMemMap(map: Handle[SizeMapping]): this.type
 }
 
 class YavgSocketPlugin(
     val sp: YavgSocketParam = YavgSocketParam(),
-    coreGen: YavgCoreParam => YavgCore = YavgCore.default
+    coreGen: YavgCoreParam => YavgCore = YavgCore.default,
+    val localMemRegion: String = "LOCAL_MEM"
 ) extends FiberPlugin with YavgSocketService with SocPlatformContributor {
 
   override def isolateComponent: Boolean = false
 
-  private var localMemMap: Handle[SizeMapping] = null
+  private val addrMapHandle = Handle[YavgSocketMap]
   private val socketHandle = Handle[YavgSocket]
 
-  override def setLocalMemMap(map: Handle[SizeMapping]): this.type = {
-    require(localMemMap == null, "YavgSocketPlugin localMemMap is already bound")
-    localMemMap = map
-    this
+  override def setHost(h: PluginHost): Unit = {
+    super.setHost(h)
+    socketHandle.load(
+      host.rework {
+        new YavgSocket(sp, addrMapHandle, coreGen).setName("socket")
+      }
+    )
   }
 
-  val pre = during init new Area {
+  val pre = during setup new Area {
     val bus = host[SocBusService]
     val memPort = bus.addMaster(targets = Set(SocBusCategory.MEM))
     val mmioPort = bus.addMaster(targets = Set(SocBusCategory.MMIO))
@@ -39,23 +41,16 @@ class YavgSocketPlugin(
     val socketCtrlMap = bus.reserveMmioAddress(BmbSocketCtrl.byteSize)
   }
 
-  // Instantiate YavgSocket after INIT registrations complete and before SETUP unlocks so nested
-  // YavgCore FiberComponent plugins enter the normal SETUP/BUILD lifecycle.
-  during setupCallback {
-    require(localMemMap != null, "YavgSocketPlugin localMemMap is not bound; call setLocalMemMap(...)")
-    val bus = host[SocBusService]
-    bus.ensureAddressesResolved()
-    val addrMap = YavgSocketMap(
-      sharedMemBase = pre.sharedMemMap.get.base,
-      socketCtrlBase = pre.socketCtrlMap.get.base,
-      localMemMap = localMemMap.get,
-      mmioMap = bus.mmioMap
-    )
-    socketHandle.load(new YavgSocket(sp, addrMap, coreGen))
-    GlobalData.get.elab.spawnLock.await()
-  }
-
   val logic = during build new Area {
+    addrMapHandle.load(
+      YavgSocketMap(
+        sharedMemBase = pre.sharedMemMap.get.base,
+        socketCtrlBase = pre.socketCtrlMap.get.base,
+        localMemMap = pre.bus.region(localMemRegion).get,
+        mmioMap = pre.bus.mmioMap
+      )
+    )
+
     pre.memPort.connect(socket.io.mem)
     pre.mmioPort.connect(socket.io.mmio)
     socket.io.baseDcrs << host[SocCtrlService].baseDcrs
@@ -66,19 +61,20 @@ class YavgSocketPlugin(
 
   override protected def localHeaderDefines: Seq[(String, BigInt)] = {
     val cp = sp.coreParam
+    val localMemSize = pre.bus.region(localMemRegion).get.size
     Seq(
       "THREAD_NUM_PER_WARP" -> cp.threadNumPerWarp,
       "LOG2_THREAD_NUM_PER_WARP" -> log2Up(cp.threadNumPerWarp),
       "WARP_NUM" -> cp.warpNum,
       "THREAD_NUM" -> sp.totalThreadNum,
-      "LOCAL_MEM_SIZE_LOG2" -> socket.localMemOffsetBits,
-      "SOCKET_CTRL_BASE_ADDR" -> socket.socketCtrlMap.base,
+      "LOCAL_MEM_SIZE_LOG2" -> log2Up(localMemSize),
+      "SOCKET_CTRL_BASE_ADDR" -> pre.socketCtrlMap.get.base,
       "SOCKET_CTRL_LOCAL_MEM_STRIDE_LOG2_OFFSET" -> BmbSocketCtrl.localMemStrideLog2Offset
     )
   }
 
   override protected def localLinkerRegions: Seq[LinkerRegion] = Seq(
-    LinkerRegion("SHARED_MEM", socket.sharedMemMap)
+    LinkerRegion("SHARED_MEM", pre.sharedMemMap.get)
   )
 
   override def linkerSymbols: Seq[(String, BigInt)] = Seq(

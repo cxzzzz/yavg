@@ -7,9 +7,9 @@ import yavg.YavgSocketParam
 import yavg.emu.CoreEmulator
 import yavg.emu.ctx.mem.MemPlugin
 import yavg.isa.YavgCoreContext
-import yavg.rtl.YavgSocket
 import yavg.rtl.core.YavgCore
 import yavg.rtl.soc.{SocPlatformConfig, YavgSoc}
+import yavg.rtl.socket.YavgSocket
 import yavg.test.cases.Program
 
 /** Simulation target for YavgSocket with software-backed BMB responders on mem and mmio. */

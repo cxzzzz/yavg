@@ -22,7 +22,7 @@ class SocCtrlPlugin(xlen: Int = 32)
 
   override protected def defaultHeaderPrefix: Option[String] = Some("SOC_CTRL")
 
-  val pre = during init new Area {
+  val pre = during setup new Area {
     val addressWidth = 4
     val cap = BmbSlaveFactory.getBmbCapabilities(
       accessSource = BmbAccessCapabilities(
@@ -38,12 +38,15 @@ class SocCtrlPlugin(xlen: Int = 32)
     )
   }
 
+  override lazy val baseDcrs: Stream[BaseDcrs] = targetComponent.rework {
+    Stream(BaseDcrs(xlen))
+  }
+
   val logic = during build new Area {
     val bus = Bmb(pre.port.bmbParam)
     pre.port.connect(bus)
 
     val busCtrl = BmbSlaveFactory(bus)
-    val baseDcrs = Stream(BaseDcrs(xlen))
 
     baseDcrs.valid.setAsReg() init False
     busCtrl.write(baseDcrs.valid, address = statusOffset)
@@ -59,7 +62,6 @@ class SocCtrlPlugin(xlen: Int = 32)
   }
 
   override def baseAddr: BigInt = pre.port.mapping.get.base
-  override def baseDcrs: Stream[BaseDcrs] = logic.baseDcrs
 
   override protected def localHeaderDefines: Seq[(String, BigInt)] = Seq(
     "BASE_ADDR" -> baseAddr,

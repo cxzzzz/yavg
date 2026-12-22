@@ -44,7 +44,7 @@ abstract class SocMemPlugin(
 
   /** Carves a naturally-aligned logical region out of `[0, size)` without altering hardware capacity. */
   def allocate(regionName: String, regionSize: BigInt): Handle[SizeMapping] = {
-    require(!finalized, s"Cannot allocate region after init on ${this.getName()}")
+    require(!finalized, s"Cannot allocate region after setup starts on ${this.getName()}")
     require(regionName.nonEmpty, "Linker region name must be non-empty")
     val wordBytes = dataWidth / 8
     require(
@@ -65,9 +65,11 @@ abstract class SocMemPlugin(
 
   protected def busCapabilities: BmbAccessCapabilities
 
-  val pre = during init new Area {
+  protected val port: Handle[SocSlavePort] = during setup {
     finalized = true
-    val port = host[SocBusService].addMemSlave(
+    val bus = host[SocBusService]
+    slices.foreach(s => bus.registerRegion(s.regionName, s.mapping))
+    bus.addMemSlave(
       size = size,
       capabilities = busCapabilities,
       priority = addrPriority,
@@ -88,13 +90,30 @@ class OnChipRamPlugin(
     addrPriority: Int = 0
 ) extends SocMemPlugin(size, dataWidth, addrPriority) {
 
+  def this(
+      regionName: String,
+      size: BigInt,
+      dataWidth: Int,
+      addrPriority: Int
+  ) = {
+    this(size, dataWidth, addrPriority)
+    allocate(regionName)
+  }
+
+  def this(
+      regionName: String,
+      size: BigInt,
+      dataWidth: Int
+  ) = this(regionName, size, dataWidth, 0)
+
   override protected def busCapabilities: BmbAccessCapabilities =
     BmbOnChipRam.busCapabilities(size, dataWidth)
 
   val logic = during build new Area {
-    val ram = BmbOnChipRam(p = pre.port.bmbParam, size = size)
-    pre.port.connect(ram.io.bus)
-    pre.port.setSimBackend(SocSlaveSimBackend.OnChipRam(() => ram.ram))
+    val p = port.get
+    val ram = BmbOnChipRam(p = p.bmbParam, size = size)
+    p.connect(ram.io.bus)
+    p.setSimBackend(SocSlaveSimBackend.OnChipRam(() => ram.ram))
   }
 }
 
@@ -104,6 +123,22 @@ class BmbMemPortPlugin(
     addrPriority: Int = 0
 ) extends SocMemPlugin(size, dataWidth, addrPriority) {
 
+  def this(
+      regionName: String,
+      size: BigInt,
+      dataWidth: Int,
+      addrPriority: Int
+  ) = {
+    this(size, dataWidth, addrPriority)
+    allocate(regionName)
+  }
+
+  def this(
+      regionName: String,
+      size: BigInt,
+      dataWidth: Int
+  ) = this(regionName, size, dataWidth, 0)
+
   override protected def busCapabilities: BmbAccessCapabilities =
     BmbAccessCapabilities(
       addressWidth = log2Up(size),
@@ -112,10 +147,11 @@ class BmbMemPortPlugin(
     )
 
   val logic = during build new Area {
+    val p = port.get
     val extBus = host.rework {
-      master(Bmb(pre.port.bmbParam)).setCompositeName(BmbMemPortPlugin.this, "bus", weak = true)
+      master(Bmb(p.bmbParam)).setCompositeName(BmbMemPortPlugin.this, "bus", weak = true)
     }
-    pre.port.connect(extBus)
-    pre.port.setSimBackend(SocSlaveSimBackend.ExternalBmb(() => extBus))
+    p.connect(extBus)
+    p.setSimBackend(SocSlaveSimBackend.ExternalBmb(() => extBus))
   }
 }
