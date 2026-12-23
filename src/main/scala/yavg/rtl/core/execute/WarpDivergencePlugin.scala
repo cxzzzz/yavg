@@ -3,12 +3,13 @@ package yavg.rtl.core.execute
 import spinal.core._
 import spinal.lib._
 import spinal.lib.misc.pipeline.{Node, Payload}
+
 import yavg.YavgCoreParam
 import yavg.isa.Yavg
 import yavg.isa.Yavg.{RD, RS1, RS2}
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
-import yavg.rtl.lib.StreamStack
+import yavg.rtl.lib.{FlowSink, StreamStack}
 import yavg.rtl.lib.pipeline.CtrlLink
 
 
@@ -58,16 +59,13 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
       val rs2Values = Vec((0 until cp.threadNumPerWarp).map(this(RS2.value, _)))
       val lastActiveThreadIdx =  OHToUInt(OHMasking.last(this(cp.threadMask).asBools))
 
-      val stackPush = cloneOf(ipdomStacks(0).io.push)
-      StreamDemux(stackPush, select = cp.warpId, portCount = cp.warpNum).lazyZip(ipdomStacks.map(_.io.push)).foreach(_ <> _)
-      val stackPop = StreamMux(cp.warpId, ipdomStacks.map(_.io.pop))
-
-      val stackPushFlow = Flow(IPDOMItem(cp.pcWidth, cp.threadNumPerWarp))
-      stackPushFlow.toStream >> stackPush
-      when(stackPushFlow.fire){
-        assert(stackPush.fire, "stack push failed")
+      val stackPush = FlowSink(IPDOMItem(cp.pcWidth, cp.threadNumPerWarp))
+      val stackPushStream = stackPush.flow.toStream
+      StreamDemux(stackPushStream, select = cp.warpId, portCount = cp.warpNum).lazyZip(ipdomStacks.map(_.io.push)).foreach(_ <> _)
+      stackPush.onFire { _ =>
+        assert(stackPushStream.fire, "stack push failed")
       }
-      stackPushFlow.setIdle()
+      val stackPop = StreamMux(cp.warpId, ipdomStacks.map(_.io.pop))
 
       pre.uwsNode.payloads.clearAll(this.down)
 
@@ -100,11 +98,10 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
             this(RD.value,i) := isDvg.asBits.resized
           }
 
-          when(isDvg) { // create a new item
-            stackPushFlow.valid := down.isFiring
-            stackPushFlow.nextPC := cp.pc + cp.instrByte
-            stackPushFlow.isLast := False
-            stackPushFlow.nextThreadMask := elseTMask
+          call(stackPush, cond = isDvg) { item =>
+            item.nextPC := cp.pc + cp.instrByte
+            item.isLast := False
+            item.nextThreadMask := elseTMask
           }
           pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := cp.pc + cp.instrByte)
           pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := Mux[Bits](hasThen, thenTMask, elseTMask))
@@ -122,11 +119,10 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
 
           when(isDvg) { // isDvg
             val popitem = joinStream(stackPop)
-            when(!popitem.isLast) {
-              stackPushFlow.valid := down.isFiring
-              stackPushFlow.nextPC := cp.pc + cp.instrByte
-              stackPushFlow.nextThreadMask := popitem.nextThreadMask | cp.threadMask
-              stackPushFlow.isLast := True
+            call(stackPush, cond = !popitem.isLast) { item =>
+              item.nextPC := cp.pc + cp.instrByte
+              item.nextThreadMask := popitem.nextThreadMask | cp.threadMask
+              item.isLast := True
             }
             pre.uwsNode.updateActiveThreads.setOne(cp.warpId)(_ := popitem.nextThreadMask)
             pre.uwsNode.updateWarpPcs.setOne(cp.warpId)(_ := popitem.nextPC)

@@ -4,6 +4,8 @@ import spinal.core._
 import spinal.lib._
 import spinal.lib.bus.bmb.{Bmb, BmbAccessParameter, BmbCmd, BmbParameter, BmbSourceParameter}
 import spinal.lib.misc.pipeline.{Node, Payload}
+
+import yavg.rtl.lib.{FlowSink, StreamSink}
 import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea}
 
 class ReadOnlyCache(
@@ -65,22 +67,6 @@ class ReadOnlyCache(
     d
   }
 
-  private object RefillPort {
-    case class Cmd() extends Bundle {
-      val address = UInt(addrWidth bits)
-      val victimWay = UInt(param.wayWidth bits)
-    }
-  }
-
-  private class RefillPort extends Bundle {
-    val cmd = Stream(RefillPort.Cmd())
-    val rsp = Stream(Bits(cpuDataWidth bits))
-    def >>(that: RefillPort): Unit = {
-      cmd >> that.cmd
-      rsp << that.rsp
-    }
-  }
-
   private class CacheArrays extends Area {
     case class DataWrite() extends Bundle {
       val way = UInt(param.wayWidth bits)
@@ -97,9 +83,9 @@ class ReadOnlyCache(
       val way = UInt(param.wayWidth bits)
     }
 
-    val dataWrite = Flow(DataWrite())
-    val tagWrite = Flow(TagWrite())
-    val replHit = Flow(ReplHit())
+    val dataWrite = FlowSink(DataWrite())
+    val tagWrite = FlowSink(TagWrite())
+    val replHit = FlowSink(ReplHit())
 
     private val validBits = Vec.fill(param.ways)(Reg(Bits(param.setCount bits)) init 0)
     private val tagMems = Seq.fill(param.ways)(Mem(UInt(tagWidth bits), param.setCount))
@@ -118,26 +104,26 @@ class ReadOnlyCache(
 
     def selectVictim(setIdx: UInt): UInt = repl.selectVictim(setIdx)
 
-    when(dataWrite.valid) {
-      for (w <- 0 until param.ways) {
-        when(dataWrite.way === w) {
-          dataMems(w).write(dataWrite.addr, dataWrite.data)
+    dataWrite.onFire { w =>
+      for (way <- 0 until param.ways) {
+        when(w.way === way) {
+          dataMems(way).write(w.addr, w.data)
         }
       }
     }
 
-    when(tagWrite.valid) {
-      for (w <- 0 until param.ways) {
-        when(tagWrite.way === w) {
-          tagMems(w).write(tagWrite.setIdx, tagWrite.tag)
-          validBits(w)(tagWrite.setIdx) := True
+    tagWrite.onFire { w =>
+      for (way <- 0 until param.ways) {
+        when(w.way === way) {
+          tagMems(way).write(w.setIdx, w.tag)
+          validBits(way)(w.setIdx) := True
         }
       }
-      repl.recordFill(tagWrite.setIdx, tagWrite.way)
+      repl.recordFill(w.setIdx, w.way)
     }
 
-    when(replHit.valid) {
-      repl.recordHit(replHit.setIdx, replHit.way)
+    replHit.onFire { h =>
+      repl.recordHit(h.setIdx, h.way)
     }
 
     // Placed last in this Area so same-cycle invalidate overrides tagWrite and replHit.
@@ -149,21 +135,25 @@ class ReadOnlyCache(
   private val arrays = new CacheArrays
 
   private val refillEngine = new Area {
-    val refill = new RefillPort
-    val dataWrite = Flow(arrays.DataWrite())
-    val tagWrite = Flow(arrays.TagWrite())
+    case class Cmd() extends Bundle {
+      val address = UInt(addrWidth bits)
+      val victimWay = UInt(param.wayWidth bits)
+    }
+
+    val cmd = StreamSink(Cmd())
+    val rsp = Stream(Bits(cpuDataWidth bits))
 
     // 1-cycle halfPipe ensures mem requests start after any same-cycle invalidate on cmd.fire
     // and breaks the combinational ready path back into frontend.tagCheckCtrl.
-    private val (reqCmd, rspCmd) = StreamFork2(refill.cmd.halfPipe(), synchronous = false)
+    private val (reqCmd, rspCmd) = StreamFork2(cmd.stream.halfPipe(), synchronous = false)
 
-    io.mem.cmd.translateFrom(reqCmd) { (cmd, req) =>
+    io.mem.cmd.translateFrom(reqCmd) { (memCmd, req) =>
       val reqAddr = decodeAddr(req.address)
-      cmd.setRead()
-      cmd.address := reqAddr.tag @@ reqAddr.setIdx @@ U(0, param.lineOffsetWidth bits)
-      cmd.length := param.lineBytes - 1
-      cmd.source := 0
-      cmd.last := True
+      memCmd.setRead()
+      memCmd.address := reqAddr.tag @@ reqAddr.setIdx @@ U(0, param.lineOffsetWidth bits)
+      memCmd.length := param.lineBytes - 1
+      memCmd.source := 0
+      memCmd.last := True
     }
 
     private val rspCollector = new Area {
@@ -172,8 +162,6 @@ class ReadOnlyCache(
       private val refillWord = Reg(Bits(cpuDataWidth bits))
       private val rspOut = Stream(Bits(cpuDataWidth bits))
 
-      dataWrite.setIdle()
-      tagWrite.setIdle()
       io.mem.rsp.setBlocked()
       rspCmd.setBlocked()
       rspOut.setIdle()
@@ -200,10 +188,11 @@ class ReadOnlyCache(
         when(io.mem.rsp.fire) {
           assert(io.mem.rsp.isSuccess, "ReadOnlyCache received BMB error response")
           assert(io.mem.rsp.last === isLast, "ReadOnlyCache refill burst length mismatch")
-          dataWrite.valid := True
-          dataWrite.way := rspCmd.victimWay
-          dataWrite.addr := rspAddr.setIdx @@ rspBeat
-          dataWrite.data := io.mem.rsp.data
+          arrays.dataWrite.call { w =>
+            w.way := rspCmd.victimWay
+            w.addr := rspAddr.setIdx @@ rspBeat
+            w.data := io.mem.rsp.data
+          }
 
           when(targetBeatHit) {
             refillWord := targetWord
@@ -211,25 +200,22 @@ class ReadOnlyCache(
           beatCnt.increment()
 
           when(isLast) {
-            tagWrite.valid := !staleRefill && !io.invalidate
-            tagWrite.way := rspCmd.victimWay
-            tagWrite.setIdx := rspAddr.setIdx
-            tagWrite.tag := rspAddr.tag
+            arrays.tagWrite.call(!staleRefill && !io.invalidate) { w =>
+              w.way := rspCmd.victimWay
+              w.setIdx := rspAddr.setIdx
+              w.tag := rspAddr.tag
+            }
             staleRefill := False
           }
         }
       }
 
       // 1-cycle halfPipe isolates array writes from the next frontend lookup and cuts cpu.rsp.ready -> mem.rsp.ready.
-      refill.rsp << rspOut.halfPipe()
+      rsp << rspOut.halfPipe()
     }
   }
 
   private val frontend = new PipelineArea {
-    val refill = new RefillPort
-    val replHit = Flow(arrays.ReplHit())
-    replHit.setIdle()
-
     private val reqCmd = Payload(BmbCmd(cpuParam))
     private val lookupValids = Payload(Bits(param.ways bits))
 
@@ -273,12 +259,11 @@ class ReadOnlyCache(
       val invalidMask = ~valids
       val victimWay = Mux(invalidMask =/= 0, OHToUInt(OHMasking.first(invalidMask)), arrays.selectVictim(addr.setIdx))
 
-      val refillReq = forkStream(cond = isMiss, synchronous = false)
-      refill.cmd.translateFrom(refillReq) { (rCmd, _) =>
+      call(refillEngine.cmd, cond = isMiss) { rCmd =>
         rCmd.address := cmd.address
         rCmd.victimWay := victimWay
       }
-      val refillWord = joinStream(refill.rsp, cond = isMiss, synchronous = true)
+      val refillWord = joinStream(refillEngine.rsp, cond = isMiss, synchronous = true)
 
       tagCheckCtrl.down.driveTo(io.cpu.rsp) { (rsp, _) =>
         rsp.setSuccess()
@@ -288,17 +273,12 @@ class ReadOnlyCache(
         rsp.last := True
       }
 
-      when(down.isFiring && hit) {
-        replHit.valid := True
-        replHit.setIdx := addr.setIdx
-        replHit.way := hitWay
+      call(arrays.replHit, cond = hit) { h =>
+        h.setIdx := addr.setIdx
+        h.way := hitWay
       }
     }
   }
 
-  frontend.refill >> refillEngine.refill
-  arrays.dataWrite << refillEngine.dataWrite
-  arrays.tagWrite << refillEngine.tagWrite
-  arrays.replHit << frontend.replHit
   frontend.build()
 }
