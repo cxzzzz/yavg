@@ -4,9 +4,7 @@ import scala.collection.concurrent.TrieMap
 
 import spinal.core.sim._
 import yavg.YavgSocketParam
-import yavg.emu.CoreEmulator
-import yavg.emu.ctx.mem.MemPlugin
-import yavg.isa.YavgCoreContext
+import yavg.emu.ctx.mem.{MemPlugin, MmioModel}
 import yavg.rtl.core.YavgCore
 import yavg.rtl.soc.{SocPlatformConfig, YavgSoc}
 import yavg.rtl.socket.YavgSocket
@@ -24,11 +22,8 @@ class SocketTarget(refSocOpt: Option[YavgSoc] = None) extends SimTarget[YavgSock
   override def clockPeriod: Long = 10L
   override def platformConfigOf(dut: YavgSocket): SocPlatformConfig =
     refSocOf(dut).platformConfig
-  override def createEmulator(dut: YavgSocket): CoreEmulator = {
-    val cores = coresOf(dut)
-    require(cores.size == 1, s"CoreEmulator expects 1 core, got ${cores.size}")
-    new CoreEmulator(new YavgCoreContext(cores.head.cp, refSocOf(dut).mmioModels))
-  }
+  override def mmioModelsOf(dut: YavgSocket): Seq[MmioModel] =
+    refSocOf(dut).mmioModels
 
   override def open(dut: YavgSocket): TargetHandle = new TargetHandle {
     private val cd = dut.clockDomain

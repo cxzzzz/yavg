@@ -96,7 +96,6 @@ class SocBusPlugin(
 
   override def registerRegion(name: String, mapping: Handle[SizeMapping]): Unit = {
     require(!addressesResolved, "SoC memory regions must be registered in `during setup`")
-    require(name.nonEmpty, "SoC memory region name must be non-empty")
     require(!regions.contains(name), s"Duplicate SoC memory region '$name'")
     regions(name) = mapping
   }
@@ -115,9 +114,6 @@ class SocBusPlugin(
       onMapped: SizeMapping => Unit = _ => ()
   ): Handle[SizeMapping] = {
     require(!addressesResolved, "SoC bus allocations must be registered in `during setup`")
-    addressWidthOpt.foreach { aw =>
-      require((BigInt(1) << aw) >= size, s"Slave addressWidth=$aw cannot cover size=$size")
-    }
     val h = Handle[SizeMapping]
     allocReqs += AllocRequest(category, size, priority, regSeq, h, addressWidthOpt, onMapped)
     regSeq += 1
@@ -155,7 +151,6 @@ class SocBusPlugin(
 
   override def addMaster(targets: Set[SocBusCategory]): SocMasterPort = {
     require(!addressesResolved, "SoC bus masters must be registered in `during setup`")
-    require(targets.nonEmpty, "SocBusService.addMaster requires at least one target category")
     val entry = new MasterEntry(targets)
     masterEntries += entry
     entry

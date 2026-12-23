@@ -21,6 +21,10 @@ class SimdBusDecoder(
     mappings.count(_ == DefaultMapping) <= 1,
     "SimdBusDecoder supports at most one DefaultMapping"
   )
+  require(
+    !AddressMapping.verifyOverlapping(mappings),
+    s"SimdBusDecoder explicit mappings overlap: $mappings"
+  )
 
   val io = new Bundle {
     val input = slave(SimdBus(p))

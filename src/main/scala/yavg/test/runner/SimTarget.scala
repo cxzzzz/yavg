@@ -6,7 +6,7 @@ import spinal.core.{Bits, ClockDomain, Component, HertzNumber, Mem}
 import spinal.core.sim._
 import spinal.lib.bus.misc.SizeMapping
 import yavg.emu.CoreEmulator
-import yavg.emu.ctx.mem.MemPlugin
+import yavg.emu.ctx.mem.{MemPlugin, MmioModel}
 import yavg.isa.YavgCoreContext
 import yavg.rtl.core.YavgCore
 import yavg.rtl.soc.{SocBusService, SocPlatformConfig, SocSlavePort, SocSlaveSimBackend, YavgSoc}
@@ -26,10 +26,11 @@ trait SimTarget[T <: Component] {
   def tailCycles: Int = 2000
   def patchDut(dut: T): Unit = {}
   def platformConfigOf(dut: T): SocPlatformConfig
+  def mmioModelsOf(dut: T): Seq[MmioModel] = Seq.empty
   def createEmulator(dut: T): CoreEmulator = {
     val cores = coresOf(dut)
     require(cores.size == 1, s"CoreEmulator expects 1 core, got ${cores.size}")
-    new CoreEmulator(new YavgCoreContext(cores.head.cp))
+    new CoreEmulator(new YavgCoreContext(cores.head.cp, mmioModelsOf(dut)))
   }
   def open(dut: T): TargetHandle
 }

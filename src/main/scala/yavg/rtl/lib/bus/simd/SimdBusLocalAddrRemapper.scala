@@ -22,7 +22,7 @@ class SimdBusLocalAddrRemapper(
   val strideLog2Width: Int = log2Up(maxStrideLog2 + 1)
 
   require(
-    isPow2(localMemMap.size) && (localMemMap.base & (localMemMap.size - 1)) == 0,
+    localMemMap.isAligned,
     s"localMemMap ($localMemMap) must be power-of-2 sized and aligned"
   )
   require(

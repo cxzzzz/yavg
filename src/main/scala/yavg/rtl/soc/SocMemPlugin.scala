@@ -45,7 +45,6 @@ abstract class SocMemPlugin(
   /** Carves a naturally-aligned logical region out of `[0, size)` without altering hardware capacity. */
   def allocate(regionName: String, regionSize: BigInt): Handle[SizeMapping] = {
     require(!finalized, s"Cannot allocate region after setup starts on ${this.getName()}")
-    require(regionName.nonEmpty, "Linker region name must be non-empty")
     val wordBytes = dataWidth / 8
     require(
       regionSize > 0 && regionSize % wordBytes == 0,

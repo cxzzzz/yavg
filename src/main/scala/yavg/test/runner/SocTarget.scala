@@ -7,9 +7,7 @@ import spinal.core.{Bool, HertzNumber, IntToBuilder}
 import spinal.core.sim._
 import spinal.lib.com.jtag.sim.JtagDriver
 import spinal.lib.com.uart.{UartParityType, UartStopType}
-import yavg.emu.CoreEmulator
-import yavg.emu.ctx.mem.MemPlugin
-import yavg.isa.YavgCoreContext
+import yavg.emu.ctx.mem.{MemPlugin, MmioModel}
 import yavg.rtl.core.YavgCore
 import yavg.rtl.soc.{
   JtagService,
@@ -109,11 +107,7 @@ case class SocTarget(
   override def clockPeriod: Long = hzToLong(clkFreq)
   override def clockFrequency: Option[HertzNumber] = Some(clkFreq)
   override def platformConfigOf(dut: YavgSoc): SocPlatformConfig = dut.platformConfig
-  override def createEmulator(dut: YavgSoc): CoreEmulator = {
-    val cores = coresOf(dut)
-    require(cores.size == 1, s"CoreEmulator expects 1 core, got ${cores.size}")
-    new CoreEmulator(new YavgCoreContext(cores.head.cp, dut.mmioModels))
-  }
+  override def mmioModelsOf(dut: YavgSoc): Seq[MmioModel] = dut.mmioModels
 
   override def patchDut(dut: YavgSoc): Unit = {
     SocSimLoader.patch(dut)

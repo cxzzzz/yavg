@@ -3,7 +3,7 @@ package yavg.rtl.socket
 import spinal.core._
 import spinal.core.fiber.{Fiber, Handle}
 import spinal.lib.bus.bmb._
-import spinal.lib.bus.misc.{AddressMapping, DefaultMapping, SizeMapping}
+import spinal.lib.bus.misc.{DefaultMapping, SizeMapping}
 import spinal.lib.{StreamFork, master, slave}
 import yavg.{YavgCoreParam, YavgSocketMap, YavgSocketParam}
 import yavg.rtl.core.YavgCore
@@ -32,7 +32,7 @@ class YavgSocket(
       coreGen: YavgCoreParam => YavgCore
   ) = this(sp, Handle.sync(addrMap), coreGen)
 
-  assert(sp.coreNum == 1)
+  require(sp.coreNum == 1, s"YavgSocket currently supports coreNum == 1, got ${sp.coreNum}")
 
   val cores = Seq.fill(sp.coreNum)(coreGen(sp.coreParam))
   val cp = cores.head.cp
@@ -53,25 +53,14 @@ class YavgSocket(
     val localMemMap: SizeMapping = addrMap.localMemMap
     val mmioMap: SizeMapping = addrMap.mmioMap
 
-    require(
-      sharedMemMap.isAligned,
-      s"YavgSocket sharedMemMap ($sharedMemMap) must be power-of-2 sized and aligned"
-    )
-    require(
-      mmioMap.isAligned,
-      s"YavgSocket mmioMap ($mmioMap) must be power-of-2 sized and aligned"
-    )
-    require(
-      socketCtrlMap.isAligned,
-      s"YavgSocket socketCtrlMap ($socketCtrlMap) must be power-of-2 sized and aligned"
-    )
+    // Cross-stage routing invariants between stage-1 SimdBusDecoder and stage-2 sub-blocks:
     require(
       socketCtrlMap.base >= mmioMap.base && socketCtrlMap.highestBound <= mmioMap.highestBound,
       s"YavgSocket socketCtrlMap ($socketCtrlMap) must lie completely within mmioMap ($mmioMap)"
     )
     require(
-      !AddressMapping.verifyOverlapping(Seq(sharedMemMap, localMemMap, mmioMap)),
-      s"YavgSocket address regions overlap: sharedMem=$sharedMemMap, localMem=$localMemMap, mmio=$mmioMap"
+      !localMemMap.overlap(sharedMemMap) && !localMemMap.overlap(mmioMap),
+      s"YavgSocket localMemMap ($localMemMap) must not overlap sharedMemMap ($sharedMemMap) or mmioMap ($mmioMap)"
     )
 
     val localMemOffsetBits: Int = log2Up(localMemMap.size)
@@ -129,7 +118,7 @@ class YavgSocket(
       iCaches(cidx).io.cpu << cores(cidx).host[FetchService].memIf
       simdDecoders(cidx).io.input << cores(cidx).host[LoadStoreService].memIf
       // LoadStorePlugin registers memIf.cmd via m2sPipe, so SMEM only needs cmdReady isolation.
-      sharedMem.io.bus << simdDecoders(cidx).io.outputs(0).pipelined(cmdReady = true)
+      sharedMem.io.bus << simdDecoders(cidx).io.outputs(0).removeOffset(sharedMemMap).pipelined(cmdReady = true)
       mmioSerializers(cidx).io.input << simdDecoders(cidx).io.outputs(1).pipelined(cmdValid = true, cmdReady = true)
       localRemappers(cidx).io.input << simdDecoders(cidx).io.outputs(2)
       coalescers(cidx).io.input << localRemappers(cidx).io.output.pipelined(

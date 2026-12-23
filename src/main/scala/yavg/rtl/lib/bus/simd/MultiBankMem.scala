@@ -14,7 +14,7 @@ import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea}
 class MultiBankMem(
     val memSize: BigInt,
     val bankNum: Int,
-    val p: SimdBusParameter
+    p: SimdBusParameter
 ) extends Component {
   private val wordShift = p.wordAlignShift
   private val memAddrWidth = log2Up(memSize)
@@ -23,20 +23,25 @@ class MultiBankMem(
   private val bankWords = (bankSize / p.byteCount).toInt
   private val rowIdxWidth = log2Up(bankWords)
 
-  require(isPow2(memSize) && memAddrWidth <= p.addressWidth)
-  require(isPow2(bankNum))
+  require(isPow2(bankNum), s"MultiBankMem bankNum ($bankNum) must be a power of 2")
+  require(
+    isPow2(memSize) && memSize >= BigInt(bankNum) * p.byteCount,
+    s"MultiBankMem memSize ($memSize) must be a power of 2 >= ${bankNum * p.byteCount}"
+  )
+
+  val busParam: SimdBusParameter = p.copy(addressWidth = memAddrWidth)
 
   val io = new Bundle {
-    val bus = slave(SimdBus(p))
+    val bus = slave(SimdBus(busParam))
   }
 
-  val banks = Seq.fill(bankNum)(Mem(Bits(p.dataWidth bits), bankWords))
+  val banks = Seq.fill(bankNum)(Mem(Bits(busParam.dataWidth bits), bankWords))
 
   private case class RspMeta() extends Bundle {
-    val source = UInt(p.sourceWidth bits)
-    val context = Bits(p.contextWidth bits)
-    val laneMask = Bits(p.laneCount bits)
-    val bankIdx = Vec.fill(p.laneCount)(UInt(bankIdxWidth bits))
+    val source = UInt(busParam.sourceWidth bits)
+    val context = Bits(busParam.contextWidth bits)
+    val laneMask = Bits(busParam.laneCount bits)
+    val bankIdx = Vec.fill(busParam.laneCount)(UInt(bankIdxWidth bits))
   }
 
   private val pipeline = new PipelineArea {
@@ -44,10 +49,10 @@ class MultiBankMem(
     val rspNode = Node()
     bankCtrl >-> rspNode
 
-    val inCmd = Payload(SimdBusCmd(p))
+    val inCmd = Payload(SimdBusCmd(busParam))
     val rspMeta = Payload(RspMeta())
 
-    val remainingMask = Reg(Bits(p.laneCount bits)) init 0
+    val remainingMask = Reg(Bits(busParam.laneCount bits)) init 0
 
     bankCtrl.up.driveFrom(io.bus.cmd) { (node, cmd) =>
       node(inCmd) := cmd
@@ -65,9 +70,9 @@ class MultiBankMem(
 
       val rowIdxs = Vec.fill(p.laneCount)(UInt(rowIdxWidth bits))
       val bankIdxs = Vec.fill(p.laneCount)(UInt(bankIdxWidth bits))
-      for (i <- 0 until p.laneCount) {
+      for (i <- 0 until busParam.laneCount) {
         val byteOff = UInt(wordShift bits)
-        (rowIdxs(i), bankIdxs(i), byteOff) := cmd.address(i)(memAddrWidth - 1 downto 0)
+        (rowIdxs(i), bankIdxs(i), byteOff) := cmd.address(i)
         when(isValid && activeMask(i)) {
           assert(byteOff === 0, "MultiBankMem requires word-aligned accesses")
         }

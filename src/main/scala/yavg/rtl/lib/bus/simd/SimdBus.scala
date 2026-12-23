@@ -2,6 +2,7 @@ package yavg.rtl.lib.bus.simd
 
 import spinal.core._
 import spinal.lib._
+import spinal.lib.bus.misc.SizeMapping
 
 case class SimdBusParameter(
     addressWidth: Int,
@@ -10,8 +11,7 @@ case class SimdBusParameter(
     sourceWidth: Int,
     contextWidth: Int = 0
 ) {
-  require(addressWidth >= 1 && dataWidth >= 8 && isPow2(dataWidth))
-  require(laneCount >= 1 && sourceWidth >= 0 && contextWidth >= 0)
+  require(dataWidth >= 8 && isPow2(dataWidth), s"SimdBus dataWidth ($dataWidth) must be a power of 2 >= 8")
 
   val byteCount: Int = dataWidth / 8
   val wordAlignShift: Int = log2Up(byteCount)
@@ -57,6 +57,20 @@ case class SimdBus(p: SimdBusParameter) extends Bundle with IMasterSlave {
   }
 
   def >>(that: SimdBus): Unit = that << this
+
+  def removeOffset(mapping: SizeMapping): SimdBus = {
+    val ret = SimdBus(p.copy(addressWidth = log2Up(mapping.size)))
+    ret.cmd.arbitrationFrom(this.cmd)
+    ret.cmd.payload.bundleAssign(this.cmd.payload) {
+      case (dst, _) if dst eq ret.cmd.address =>
+        for (i <- 0 until p.laneCount) {
+          ret.cmd.address(i) := mapping.removeOffset(this.cmd.address(i))
+        }
+      case (dst, src) => dst := src
+    }
+    this.rsp << ret.rsp
+    ret
+  }
 
   def pipelined(
       cmdValid: Boolean = false,

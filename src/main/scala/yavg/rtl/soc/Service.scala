@@ -78,7 +78,6 @@ trait SocPlatformContributor {
   private var customHeaderPrefix: Option[String] = None
 
   def withHeaderPrefix(prefix: String): this.type = {
-    require(prefix.nonEmpty, "Header prefix must be non-empty")
     customHeaderPrefix = Some(prefix)
     this
   }
