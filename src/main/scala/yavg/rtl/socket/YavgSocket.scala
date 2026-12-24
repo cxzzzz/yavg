@@ -18,7 +18,7 @@ import yavg.rtl.lib.bus.simd.{
   SimdBusLocalAddrRemapper,
   SimdBusSerializer
 }
-import yavg.rtl.lib.cache.ReadOnlyCache
+import yavg.rtl.lib.cache.{ReadOnlyCache, ReadWriteCache}
 
 class YavgSocket(
     val sp: YavgSocketParam,
@@ -73,7 +73,7 @@ class YavgSocket(
       new ReadOnlyCache(
         param = sp.iCacheParam,
         cpuParam = cores(cidx).host[FetchService].memIf.p,
-        memDataWidth = sp.memDataWidth min (sp.iCacheParam.lineBytes * 8)
+        memDataWidth = sp.memDataWidth min sp.iCacheParam.lineBits
       ).setName(s"iCache_$cidx")
     }
 
@@ -110,9 +110,14 @@ class YavgSocket(
     val coalescers = Seq.tabulate(sp.coreNum) { cidx =>
       new SimdBusCoalescer(
         inParam = simdBusParam,
-        outDataWidth = sp.coalescedDataWidth
+        outDataWidth = sp.dCacheParam.lineBits
       ).setName(s"coalescer_$cidx")
     }
+
+    val dCache = new ReadWriteCache(
+      param = sp.dCacheParam,
+      cpuParam = coalescers.head.outParam
+    )
 
     for (cidx <- 0 until sp.coreNum) {
       iCaches(cidx).io.cpu << cores(cidx).host[FetchService].memIf
@@ -128,6 +133,8 @@ class YavgSocket(
         rspReady = true
       )
     }
+
+    dCache.io.cpu << coalescers.head.io.output.pipelined(cmdReady = true, rspValid = true)
 
     // 32-bit CTRL/MMIO interconnect: routes serialized MMIO traffic between socketCtrl and external io.mmio.
     val mmioIc = BmbInterconnectGenerator()
@@ -167,7 +174,7 @@ class YavgSocket(
     }
     mmioIc.lock.release()
 
-    // Wide main-memory interconnect: arbitrates I-Cache refills and coalesced data traffic onto io.mem.
+    // Wide main-memory interconnect: arbitrates I-Cache refills and D-Cache traffic onto io.mem.
     val memIc = BmbInterconnectGenerator()
     memIc.lock.retain()
 
@@ -187,27 +194,30 @@ class YavgSocket(
 
     for (cidx <- 0 until sp.coreNum) {
       val iCacheBus = Handle(iCaches(cidx).io.mem)
-      val coalescerBus = Handle(coalescers(cidx).io.output)
 
       memIc.addMaster(
         accessRequirements = Handle(iCaches(cidx).memParam.access),
         bus = iCacheBus
       )
-      memIc.addMaster(
-        accessRequirements = Handle(coalescers(cidx).outParam.access),
-        bus = coalescerBus
-      )
       memIc.addConnection(iCacheBus, memBus)
-      memIc.addConnection(coalescerBus, memBus)
       memIc.setPipelining(iCacheBus, memBus)(
         cmdValid = true,
         cmdReady = true,
         rspValid = true
       )
-      memIc.setPipelining(coalescerBus, memBus)(
-        rspValid = true
-      )
     }
+
+    val dCacheBus = Handle(dCache.io.mem)
+    memIc.addMaster(
+      accessRequirements = Handle(dCache.memParam.access),
+      bus = dCacheBus
+    )
+    memIc.addConnection(dCacheBus, memBus)
+    memIc.setPipelining(dCacheBus, memBus)(
+      cmdValid = true,
+      cmdReady = true,
+      rspValid = true
+    )
     memIc.lock.release()
 
     val socketCtrl = new BmbSocketCtrl(
@@ -223,6 +233,7 @@ class YavgSocket(
     memBus.load(io.mem)
     mmioBus.load(io.mmio)
 
+    dCache.io.invalidate := io.baseDcrs.fire
     val forkedBaseDcrs = StreamFork(io.baseDcrs, sp.coreNum, synchronous = true)
     for (cidx <- 0 until sp.coreNum) {
       iCaches(cidx).io.invalidate := forkedBaseDcrs(cidx).fire

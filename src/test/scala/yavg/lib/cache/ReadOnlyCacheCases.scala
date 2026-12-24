@@ -135,7 +135,7 @@ class ReadOnlyCacheCases extends AnyFlatSpec with Matchers {
       cpuParam: BmbParameter = makeCpuParam()
   ): Unit = {
     val wordsPerLine = param.lineBytes / 4
-    val setStride = param.setCount * param.lineBytes
+    val setStride = param.sets * param.lineBytes
     val hasSrc = cpuParam.access.sourceWidth > 0
     val hasCtx = cpuParam.access.contextWidth > 0
 
@@ -181,7 +181,7 @@ class ReadOnlyCacheCases extends AnyFlatSpec with Matchers {
       // 2. Random stress: inter-beat burst bubbles + bidirectional random backpressure
       resp.timing = BmbSimResponder.Timing.Random(responseDelay = 1 to 5, interBeatDelay = 0 to 2)
       val rng = new Random(1000 + param.ways * 31 + memDataWidth)
-      val totalLines = 2 * param.ways * param.setCount
+      val totalLines = 2 * param.ways * param.sets
       val stressReqs = (0 until 120).map { i =>
         val line = rng.nextInt(totalLines)
         val word = rng.nextInt(wordsPerLine)

@@ -1,6 +1,6 @@
 package yavg.rtl.lib.cache
 
-import spinal.core.{isPow2, log2Up}
+import spinal.core._
 
 case class CacheParam(
     sizeBytes: Int = 4096,
@@ -16,8 +16,35 @@ case class CacheParam(
     s"Cache requires at least 2 sets (sizeBytes=$sizeBytes, lineBytes=$lineBytes, ways=$ways)"
   )
 
-  def setCount: Int = sizeBytes / (lineBytes * ways)
-  def lineOffsetWidth: Int = log2Up(lineBytes)
-  def indexWidth: Int = log2Up(setCount)
+  def sets: Int = sizeBytes / (lineBytes * ways)
+  def lineBits: Int = lineBytes * 8
+
   def wayWidth: Int = log2Up(ways)
+  def setWidth: Int = log2Up(sets)
+  def offsetWidth: Int = log2Up(lineBytes)
+
+  def tagWidth(addrWidth: Int): Int = {
+    val w = addrWidth - setWidth - offsetWidth
+    require(
+      w > 0,
+      s"Cache geometry exceeds addrWidth=$addrWidth (setWidth=$setWidth, offsetWidth=$offsetWidth)"
+    )
+    w
+  }
+
+  def lineAddrWidth(addrWidth: Int): Int = addrWidth - offsetWidth
+
+  case class Addr(addrWidth: Int) extends Bundle {
+    val tag = UInt(tagWidth(addrWidth) bits)
+    val set = UInt(setWidth bits)
+    val offset = UInt(offsetWidth bits)
+
+    def lineAddr: UInt = tag @@ set
+  }
+
+  def decodeAddr(addr: UInt): Addr = {
+    val d = Addr(addr.getWidth)
+    (d.tag, d.set, d.offset) := addr
+    d
+  }
 }
