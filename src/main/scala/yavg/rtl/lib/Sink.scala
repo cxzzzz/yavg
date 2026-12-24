@@ -1,18 +1,49 @@
 package yavg.rtl.lib
 
+import scala.Dynamic
 import scala.collection.mutable
 
 import spinal.core._
 import spinal.core.fiber.Fiber
 import spinal.lib._
 
+sealed trait SinkCallable[T <: Data, Port] extends Dynamic {
+  protected def invoke(assign: T => Unit): Port
+
+  def applyDynamic(name: "apply")(assign: T => Unit): Port = invoke(assign)
+
+  def applyDynamicNamed(name: "apply")(args: (String, Data)*): Port =
+    invoke(BundleAssign.applyFields(_, args, requireAll = true))
+}
+
+final class SinkCall[T <: Data, Port] private[lib] (
+    owner: Area,
+    collector: SinkCollector[_],
+    run: (T => Unit) => Port
+) extends SinkCallable[T, Port] {
+  private var invoked = false
+  collector.addPendingCall()
+
+  protected override def invoke(assign: T => Unit): Port = {
+    assert(!invoked, s"SinkCall on '${owner.getName()}' cannot be invoked twice")
+    invoked = true
+    collector.completePendingCall()
+    run(assign)
+  }
+}
+
 private class SinkCollector[Port <: Data](owner: Area)(merge: Seq[Port] => Unit) {
   private val ownerComponent = Component.current
   private val ownerClockDomain = ClockDomain.current
   private var merged = false
+  private var pendingCalls = 0
   private val inputs = mutable.ArrayBuffer[Port]()
 
   Fiber.patch {
+    assert(
+      pendingCalls == 0,
+      s"${owner.getClass.getSimpleName} '${owner.getName()}' has $pendingCalls uninvoked call(s)"
+    )
     ownerComponent.rework {
       merged = true
       if (ownerClockDomain != null) ownerClockDomain.on(merge(inputs.toSeq))
@@ -25,6 +56,13 @@ private class SinkCollector[Port <: Data](owner: Area)(merge: Seq[Port] => Unit)
       !merged,
       s"${owner.getClass.getSimpleName} '${owner.getName()}' cannot register inputs after Fiber.patch"
     )
+
+  def addPendingCall(): Unit = {
+    checkOpen()
+    pendingCalls += 1
+  }
+
+  def completePendingCall(): Unit = pendingCalls -= 1
 
   def nextInputName(): String = s"in_${inputs.size}"
 
@@ -40,14 +78,12 @@ private class SinkCollector[Port <: Data](owner: Area)(merge: Seq[Port] => Unit)
   * Merges 0 inputs to idle, 1 input directly, and 2+ inputs via `MuxOH` with a
   * mutual-exclusion assertion (`CountOne(valids) <= 1`).
   */
-class FlowSink[T <: Data](val dataType: HardType[T]) extends Area {
+class FlowSink[T <: Data](val dataType: HardType[T]) extends Area with SinkCallable[T, Flow[T]] {
   val flow: Flow[T] = Flow(dataType)
 
   private val collector = new SinkCollector[Flow[T]](this)(buildMerge)
 
-  def call(assign: T => Unit): Flow[T] = call(True)(assign)
-
-  def call(cond: Bool)(assign: T => Unit): Flow[T] = {
+  private def callImpl(cond: Bool, assign: T => Unit): Flow[T] = {
     collector.checkOpen()
     val name = collector.nextInputName()
     val req = Component.current.dslBody.onHead {
@@ -65,14 +101,19 @@ class FlowSink[T <: Data](val dataType: HardType[T]) extends Area {
     collector.register(req)
   }
 
-  def driveFrom(src: Flow[_])(assign: T => Unit): Flow[T] =
-    call(src.valid)(assign)
+  protected override def invoke(assign: T => Unit): Flow[T] = callImpl(True, assign)
+
+  def call(assign: T => Unit): Flow[T] = callImpl(True, assign)
+
+  def call(cond: Bool): SinkCall[T, Flow[T]] = new SinkCall(this, collector, callImpl(cond, _))
+
+  def driveFrom(src: Flow[_]): SinkCall[T, Flow[T]] = call(src.valid)
 
   def translateFrom[U <: Data](src: Flow[U])(assign: (T, U) => Unit): Flow[T] =
-    call(src.valid)(dst => assign(dst, src.payload))
+    callImpl(src.valid, dst => assign(dst, src.payload))
 
   def <<(in: Flow[T]): Flow[T] =
-    call(in.valid)(_ := in.payload)
+    callImpl(in.valid, _ := in.payload)
 
   def onFire(body: T => Unit): Unit = when(flow.fire) { body(flow.payload) }
 
@@ -105,14 +146,12 @@ object FlowSink {
 class StreamSink[T <: Data](
     val dataType: HardType[T],
     val arbiter: StreamArbiterFactory = StreamArbiterFactory().lowerFirst
-) extends Area {
+) extends Area with SinkCallable[T, Stream[T]] {
   val stream: Stream[T] = Stream(dataType)
 
   private val collector = new SinkCollector[Stream[T]](this)(buildMerge)
 
-  def call(assign: T => Unit): Stream[T] = call(True)(assign)
-
-  def call(cond: Bool)(assign: T => Unit): Stream[T] = {
+  private def callImpl(cond: Bool, assign: T => Unit): Stream[T] = {
     collector.checkOpen()
     val name = collector.nextInputName()
     val req = Component.current.dslBody.onHead {
@@ -130,13 +169,7 @@ class StreamSink[T <: Data](
     collector.register(req)
   }
 
-  /** Connects an upstream `Stream`/`Event` to this sink and populates the payload.
-    *
-    * Inside `when`/`switch`, behaves like `src.continueWhen(enclosing)`: `src` is
-    * stalled (`ready = False`) when the enclosing condition is false. Callers must
-    * not deassert the enclosing condition while `valid && !ready`.
-    */
-  def driveFrom(src: Stream[_])(assign: T => Unit): Stream[T] = {
+  private def driveFromImpl(src: Stream[_], assign: T => Unit): Stream[T] = {
     collector.checkOpen()
     val name = collector.nextInputName()
     val inConditional = DslScopeStack.get != Component.current.dslBody
@@ -170,11 +203,26 @@ class StreamSink[T <: Data](
     collector.register(req)
   }
 
+  protected override def invoke(assign: T => Unit): Stream[T] = callImpl(True, assign)
+
+  def call(assign: T => Unit): Stream[T] = callImpl(True, assign)
+
+  def call(cond: Bool): SinkCall[T, Stream[T]] = new SinkCall(this, collector, callImpl(cond, _))
+
+  /** Connects an upstream `Stream`/`Event` to this sink and populates the payload.
+    *
+    * Inside `when`/`switch`, behaves like `src.continueWhen(enclosing)`: `src` is
+    * stalled (`ready = False`) when the enclosing condition is false. Callers must
+    * not deassert the enclosing condition while `valid && !ready`.
+    */
+  def driveFrom(src: Stream[_]): SinkCall[T, Stream[T]] =
+    new SinkCall(this, collector, driveFromImpl(src, _))
+
   def translateFrom[U <: Data](src: Stream[U])(assign: (T, U) => Unit): Stream[T] =
-    driveFrom(src)(dst => assign(dst, src.payload))
+    driveFromImpl(src, dst => assign(dst, src.payload))
 
   def <<(in: Stream[T]): Stream[T] =
-    driveFrom(in)(_ := in.payload)
+    driveFromImpl(in, _ := in.payload)
 
   /** Marks the consumer as always-ready (e.g. an SRAM write port arbitrated across multiple callers). */
   def freeRun(): this.type = {

@@ -7,7 +7,7 @@ import spinal.core._
 import spinal.lib.{Flow, NoData, Stream, traversableOnceBoolPimped}
 import spinal.lib.misc.pipeline.{CtrlApi, Node}
 
-import yavg.rtl.lib.{FlowSink, StreamSink}
+import yavg.rtl.lib.{FlowSink, SinkCall, StreamSink}
 
 class CtrlLink(up: Node, down: Node)
     extends spinal.lib.misc.pipeline.CtrlLink(up, down) {
@@ -24,16 +24,16 @@ class CtrlLink(up: Node, down: Node)
     def forkStream(cond: Bool): Stream[NoData] = CtrlLink.this.forkStream(cond)
     def joinStream[T <: Data](in: Stream[T], cond: Bool = True, synchronous: Boolean = true): T =
       CtrlLink.this.joinStream(in, cond, synchronous)
-    def call[T <: Data](sink: FlowSink[T])(assign: T => Unit): Flow[T] =
-      CtrlLink.this.call(sink)(assign)
-    def call[T <: Data](sink: FlowSink[T], cond: Bool)(assign: T => Unit): Flow[T] =
-      CtrlLink.this.call(sink, cond)(assign)
+    def call[T <: Data](sink: FlowSink[T]): SinkCall[T, Flow[T]] =
+      CtrlLink.this.call(sink)
+    def call[T <: Data](sink: FlowSink[T], cond: Bool): SinkCall[T, Flow[T]] =
+      CtrlLink.this.call(sink, cond)
     def call[T <: Data](
         sink: StreamSink[T],
         cond: Bool = True,
         synchronous: Boolean = false
-    )(assign: T => Unit): Stream[T] =
-      CtrlLink.this.call(sink, cond, synchronous)(assign)
+    ): SinkCall[T, Stream[T]] =
+      CtrlLink.this.call(sink, cond, synchronous)
   }
 
   private val buildTasks = mutable.ArrayBuffer[() => Unit]()
@@ -128,11 +128,11 @@ class CtrlLink(up: Node, down: Node)
     }
   }
 
-  def call[T <: Data](sink: FlowSink[T])(assign: T => Unit): Flow[T] =
-    call(sink, True)(assign)
+  def call[T <: Data](sink: FlowSink[T]): SinkCall[T, Flow[T]] =
+    call(sink, True)
 
-  def call[T <: Data](sink: FlowSink[T], cond: Bool)(assign: T => Unit): Flow[T] =
-    sink.call(down.isFiring && cond)(assign)
+  def call[T <: Data](sink: FlowSink[T], cond: Bool): SinkCall[T, Flow[T]] =
+    sink.call(down.isFiring && cond)
 
   // SpinalHDL StreamArbiter (portCount > 1) has ready depending on valid;
   // use synchronous = false when the sink may have 2+ callers to avoid combinational loops.
@@ -140,8 +140,8 @@ class CtrlLink(up: Node, down: Node)
       sink: StreamSink[T],
       cond: Bool = True,
       synchronous: Boolean = false
-  )(assign: T => Unit): Stream[T] =
-    sink.driveFrom(forkStream(cond, synchronous))(assign)
+  ): SinkCall[T, Stream[T]] =
+    sink.driveFrom(forkStream(cond, synchronous))
 
   override def build(): Unit = {
     super.build()

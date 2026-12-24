@@ -13,6 +13,7 @@ val upickle = "com.lihaoyi" %% "upickle" % "4.0.2"
 lazy val root = (project in file("."))
   .settings(
     name := "yavg",
+    scalacOptions += "-language:dynamics",
     libraryDependencies ++= Seq(spinalCore, spinalLib, spinalIdslPlugin, scribe, scalatest, upickle)
   )
 

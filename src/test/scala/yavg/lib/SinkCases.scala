@@ -1051,4 +1051,144 @@ class SinkCases extends AnyFlatSpec with Matchers {
       dut.io.directSum.toInt shouldBe 42
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Named calls & SinkCall invariants
+  // ---------------------------------------------------------------------------
+
+  "SinkCall named calls" should "work across FlowSink, StreamSink, and CtrlLink alongside lambda calls" in {
+    class Dut extends Component {
+      val io = new Bundle {
+        val directEn = in Bool ()
+        val condEn = in Bool ()
+        val trig = slave(Event)
+        val up = slave Stream UInt(16 bits)
+        val out = master Stream UInt(16 bits)
+        val flowOut = master Flow Packet()
+        val streamOut = master Stream Packet()
+      }
+
+      val flowSink = FlowSink(Packet())
+      val streamSink = StreamSink(Packet())
+
+      when(io.directEn) {
+        flowSink(id = U(1, 4 bits), data = U(0x1001, 16 bits))
+      }
+      flowSink.call(io.condEn)(id = U(2, 4 bits), data = U(0x2002, 16 bits))
+      streamSink.driveFrom(io.trig)(id = U(3, 4 bits), data = U(0x3003, 16 bits))
+
+      val pipe = new PipelineArea {
+        val dataKey = Payload(UInt(16 bits))
+        val inNode = Node()
+        val ctrl = CtrlLink()
+        inNode >> ctrl
+        inNode.driveFrom(io.up) { (n, d) => n(dataKey) := d }
+
+        val stage = new ctrl.Area {
+          val v = this(dataKey)
+          call(flowSink)(id = U(4, 4 bits), data = v)
+          call(streamSink, cond = v =/= 0)(id = U(5, 4 bits), data = v + 1)
+          ctrl.down.driveTo(io.out) { (o, _) => o := v }
+        }
+      }
+      pipe.build()
+
+      io.flowOut << flowSink.flow
+      io.streamOut << streamSink.stream
+    }
+
+    simConfig.compile(new Dut).doSim("sink_named_calls") { dut =>
+      dut.clockDomain.forkStimulus(10)
+      dut.io.directEn #= false
+      dut.io.condEn #= false
+      dut.io.trig.valid #= false
+      dut.io.up.valid #= false
+      dut.io.up.payload #= 0
+      dut.io.out.ready #= true
+      dut.io.streamOut.ready #= true
+      dut.clockDomain.waitSampling()
+
+      // Direct FlowSink named call
+      dut.io.directEn #= true
+      sleep(1)
+      dut.io.flowOut.valid.toBoolean shouldBe true
+      dut.io.flowOut.id.toInt shouldBe 1
+      dut.io.flowOut.data.toInt shouldBe 0x1001
+      dut.clockDomain.waitSampling()
+      dut.io.directEn #= false
+
+      // Conditional FlowSink.call(cond)(...) named call + StreamSink.driveFrom named call
+      dut.io.condEn #= true
+      dut.io.trig.valid #= true
+      sleep(1)
+      dut.io.flowOut.valid.toBoolean shouldBe true
+      dut.io.flowOut.id.toInt shouldBe 2
+      dut.io.flowOut.data.toInt shouldBe 0x2002
+      dut.io.streamOut.valid.toBoolean shouldBe true
+      dut.io.streamOut.id.toInt shouldBe 3
+      dut.io.streamOut.data.toInt shouldBe 0x3003
+      dut.clockDomain.waitSampling()
+      dut.io.condEn #= false
+      dut.io.trig.valid #= false
+
+      // CtrlLink.call named calls on both FlowSink and StreamSink
+      dut.io.up.valid #= true
+      dut.io.up.payload #= 0x0040
+      sleep(1)
+      dut.io.flowOut.valid.toBoolean shouldBe true
+      dut.io.flowOut.id.toInt shouldBe 4
+      dut.io.flowOut.data.toInt shouldBe 0x0040
+      dut.io.streamOut.valid.toBoolean shouldBe true
+      dut.io.streamOut.id.toInt shouldBe 5
+      dut.io.streamOut.data.toInt shouldBe 0x0041
+      dut.io.out.valid.toBoolean shouldBe true
+      dut.io.out.payload.toInt shouldBe 0x0040
+      dut.clockDomain.waitSampling()
+    }
+  }
+
+  it should "reject invalid named calls and uninvoked or double-invoked SinkCalls during elaboration" in {
+    def elaborate(body: FlowSink[Packet] => Unit): Unit = {
+      class Dut extends Component {
+        val io = new Bundle {
+          val out = master Flow Packet()
+        }
+        val sink = FlowSink(Packet())
+        body(sink)
+        io.out << sink.flow
+      }
+      SpinalConfig(targetDirectory = "simWorkspace").generateVerilog(new Dut)
+    }
+
+    // Unknown field
+    intercept[Throwable] {
+      elaborate(s => s(id = U(0, 4 bits), typo = U(0, 16 bits)))
+    }
+    // Missing field
+    intercept[Throwable] {
+      elaborate(s => s(id = U(0, 4 bits)))
+    }
+    // Duplicate field
+    intercept[Throwable] {
+      elaborate(s => s(id = U(0, 4 bits), id = U(1, 4 bits), data = U(0, 16 bits)))
+    }
+    // Type mismatch (Bits assigned to UInt)
+    intercept[Throwable] {
+      elaborate(s => s(id = B(0, 4 bits), data = U(0, 16 bits)))
+    }
+    // Uninvoked SinkCall
+    intercept[Throwable] {
+      elaborate { s =>
+        s.call(True)
+      }
+    }
+    // Double-invoked SinkCall
+    intercept[Throwable] {
+      elaborate { s =>
+        val pending = s.call(True)
+        pending(id = U(0, 4 bits), data = U(0, 16 bits))
+        pending(id = U(1, 4 bits), data = U(1, 16 bits))
+      }
+    }
+  }
 }
