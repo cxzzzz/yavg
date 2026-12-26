@@ -18,7 +18,7 @@ int main() {
         Golden[i] = i + i;
     }
 
-    yavg::launch(dim3(11), vector_add, A, B, C, N);
+    yavg::launch(dim3(THREAD_NUM), vector_add, A, B, C, N);
 
     for (int i = 0; i < N; i++) {
         if (C[i] != Golden[i]) {
