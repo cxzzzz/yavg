@@ -61,7 +61,7 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
     val divCtrl = CtrlLink()
     val wbNode = pre.wbNode
 
-    inNode >-> divCtrl >-> postNode >> wbNode
+    inNode >> DecoupleL() >> divCtrl >-> postNode >> wbNode
 
     private val multWidth = 32 + dp.radixBits
     private val oddIndices = (3 until dp.radix by 2).toSeq

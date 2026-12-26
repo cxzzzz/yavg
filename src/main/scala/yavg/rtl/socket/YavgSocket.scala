@@ -11,6 +11,7 @@ import yavg.rtl.core.YavgCore
 import yavg.rtl.core.execute.loadstore.LoadStoreService
 import yavg.rtl.core.fetch.FetchService
 import yavg.rtl.core.schedule.{BaseDcrs, ScheduleService}
+import yavg.rtl.lib.StreamExt._
 import yavg.rtl.lib.bus.CfgPort
 import yavg.rtl.lib.bus.simd.{
   MultiBankMem,
@@ -74,7 +75,7 @@ class YavgSocket(
       new ReadOnlyCache(
         param = sp.iCacheParam,
         cpuParam = cores(cidx).host[FetchService].memIf.p,
-        memDataWidth = sp.memDataWidth min sp.iCacheParam.lineBits
+        memDataWidth = (sp.memDataWidth min sp.iCacheParam.lineBits) min 64
       ).setName(s"iCache_$cidx")
     }
 
@@ -121,7 +122,9 @@ class YavgSocket(
     )
 
     for (cidx <- 0 until sp.coreNum) {
-      iCaches(cidx).io.cpu << cores(cidx).host[FetchService].memIf
+      val fetchMem = cores(cidx).host[FetchService].memIf
+      iCaches(cidx).io.cpu.cmd << fetchMem.cmd.decouple()
+      fetchMem.rsp << iCaches(cidx).io.cpu.rsp
       simdDecoders(cidx).io.input << cores(cidx).host[LoadStoreService].memIf
       // LoadStorePlugin registers memIf.cmd via m2sPipe, so SMEM only needs cmdReady isolation.
       sharedMem.io.bus << simdDecoders(cidx).io.outputs(0).removeOffset(sharedMemMap).pipelined(cmdReady = true)
@@ -135,7 +138,8 @@ class YavgSocket(
       )
     }
 
-    dCache.io.cpu << coalescers.head.io.output.pipelined(cmdReady = true, rspValid = true)
+    dCache.io.cpu.cmd << coalescers.head.io.output.cmd.decouple()
+    coalescers.head.io.output.rsp << dCache.io.cpu.rsp.m2sPipe()
 
     // 32-bit CTRL/MMIO interconnect: routes serialized MMIO traffic between socketCtrl and external io.mmio.
     val mmioIc = BmbInterconnectGenerator()

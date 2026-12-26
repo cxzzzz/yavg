@@ -70,7 +70,7 @@ class SimdBusCoalescer(
   private val cmdArea = new PipelineArea {
     val groupCtrl, packCtrl = CtrlLink()
     val cmdOutNode = Node()
-    groupCtrl >> packCtrl >-> cmdOutNode
+    groupCtrl >> packCtrl >> cmdOutNode
 
     case class GroupMeta() extends Bundle {
       val lineAddr = UInt(lineAddrWidth bits)

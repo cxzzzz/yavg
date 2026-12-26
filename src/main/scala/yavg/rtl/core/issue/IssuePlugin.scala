@@ -89,7 +89,7 @@ class IssuePlugin(
       out >> sb.headNode
     }
     scoreboards.map(_.tailNode) >> ArbiterL() >> regfile.headNode
-    regfile.tailNode >/> dispatch.headNode
+    regfile.tailNode >> DecoupleL() >> dispatch.headNode
     val outNodes = dispatch.tailNodes
   }
 }

@@ -74,7 +74,13 @@ class ReadWriteCache(
       val req = Req()
       val slotId = UInt(writeSlotWidth bits)
     }
-    private val cmdFifo = StreamFifo(QueuedWrite(), writeQueueDepth)
+    private val cmdFifo = new StreamFifo(
+      QueuedWrite(),
+      writeQueueDepth,
+      withAsyncRead = true,
+      forFMax = true,
+      useVec = true
+    )
 
     private val enqueue = new CtrlArea {
       val req = get(push)
