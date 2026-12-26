@@ -165,7 +165,7 @@ case class SocTarget(
       val ctrl = dut.host[SocCtrlService]
       val ctrlBase = ctrl.baseAddr.toLong
       dbgDriver.writeMem(ctrlBase + ctrl.startPcOffset, startupPC, 4)
-      dbgDriver.writeMem(ctrlBase + ctrl.statusOffset, 1, 4)
+      dbgDriver.writeMem(ctrlBase + ctrl.ctrlOffset, 1, 4)
     }
 
     private def loadViaJtag(program: Program): Unit = {

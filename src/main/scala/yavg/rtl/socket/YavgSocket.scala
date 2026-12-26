@@ -4,7 +4,7 @@ import spinal.core._
 import spinal.core.fiber.{Fiber, Handle}
 import spinal.lib.bus.bmb._
 import spinal.lib.bus.misc.{DefaultMapping, SizeMapping}
-import spinal.lib.{Event, StreamFork, master, slave, traversableOnceBoolPimped}
+import spinal.lib.{master, slave}
 
 import yavg.{YavgCoreParam, YavgSocketMap, YavgSocketParam}
 import yavg.rtl.core.YavgCore
@@ -221,27 +221,10 @@ class YavgSocket(
     memBus.load(io.mem)
     mmioBus.load(io.mmio)
 
-    // Two-phase kernel launch: wait for all cores idle before draining/invalidating caches, then launch.
-    val baseDcrsLaunch = new Area {
-      val coreBaseDcrs = cores.map(_.host[ScheduleService].baseDcrsIf)
-      val cacheInvs = dCache.io.invalidate +: iCaches.map(_.io.invalidate)
-      val allCoresReady = coreBaseDcrs.map(_.ready).andR
-      val invDone = RegInit(False)
-
-      val invTrigger = Event
-      invTrigger.valid := io.baseDcrs.valid && allCoresReady && !invDone
-      val forkedInvs = StreamFork(invTrigger, cacheInvs.size, synchronous = false)
-      cacheInvs.lazyZip(forkedInvs).foreach(_ << _)
-      when(invTrigger.fire) {
-        invDone := True
-      }
-
-      val forkedBaseDcrs = StreamFork(io.baseDcrs.continueWhen(invDone), sp.coreNum, synchronous = true)
-      coreBaseDcrs.lazyZip(forkedBaseDcrs).foreach(_ << _)
-      when(io.baseDcrs.fire) {
-        invDone := False
-      }
-    }
+    val launcher = new KernelLauncher(cp.xlen, sp.coreNum, cacheNum = 1 + sp.coreNum)
+    launcher.io.baseDcrs << io.baseDcrs
+    cores.map(_.host[ScheduleService].baseDcrsIf).lazyZip(launcher.io.cores).foreach(_ << _)
+    (dCache.io.invalidate +: iCaches.map(_.io.invalidate)).lazyZip(launcher.io.cacheInvs).foreach(_ << _)
   }
 
   def addrMap: YavgSocketMap = logic.addrMap

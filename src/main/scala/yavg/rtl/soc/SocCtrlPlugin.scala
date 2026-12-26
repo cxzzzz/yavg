@@ -7,9 +7,10 @@ import yavg.rtl.core.schedule.BaseDcrs
 import yavg.rtl.lib.plugin.FiberPlugin
 
 trait SocCtrlService {
-  val statusOffset: Int = 0
-  val startPcOffset: Int = 4
-  val startArgOffset: Int = 8
+  val ctrlOffset: Int = 0x00
+  val statusOffset: Int = 0x04
+  val startPcOffset: Int = 0x08
+  val startArgOffset: Int = 0x0c
 
   def baseAddr: BigInt
   def baseDcrs: Stream[BaseDcrs]
@@ -49,11 +50,14 @@ class SocCtrlPlugin(xlen: Int = 32)
     val busCtrl = BmbSlaveFactory(bus)
 
     baseDcrs.valid.setAsReg() init False
-    busCtrl.write(baseDcrs.valid, address = statusOffset)
     when(baseDcrs.fire) {
       baseDcrs.valid := False
     }
-    busCtrl.read(baseDcrs.ready, address = statusOffset)
+    busCtrl.setOnSet(baseDcrs.valid, address = ctrlOffset, bitOffset = 0)
+    busCtrl.read(baseDcrs.valid, address = ctrlOffset, bitOffset = 0)
+
+    busCtrl.read(!baseDcrs.ready, address = statusOffset, bitOffset = 0)
+    busCtrl.read(baseDcrs.valid, address = statusOffset, bitOffset = 1)
 
     baseDcrs.payload.startupPC.setAsReg() init 0
     baseDcrs.payload.startupArg.setAsReg() init 0
@@ -65,6 +69,7 @@ class SocCtrlPlugin(xlen: Int = 32)
 
   override protected def localHeaderDefines: Seq[(String, BigInt)] = Seq(
     "BASE_ADDR" -> baseAddr,
+    "CTRL_OFFSET" -> ctrlOffset,
     "STATUS_OFFSET" -> statusOffset,
     "START_PC_OFFSET" -> startPcOffset,
     "START_ARG_OFFSET" -> startArgOffset
