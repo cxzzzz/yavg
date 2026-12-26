@@ -213,6 +213,15 @@ trait LinkBuilder {
     def build = FifoLink(depth, fifoGen)(up, down)
   }
 
+  case class DecoupleL() extends OneToOneLinkGen[FifoLink] {
+    def build = FifoLink(
+      depth = 2,
+      fifoGen = Some((d, t) =>
+        new StreamFifo(t, d, withAsyncRead = true, forFMax = true, useVec = true)
+      )
+    )(up, down)
+  }
+
   case class ReorderL(depth: Int)(upSelect: UInt, downSelect: UInt)
       extends OneToOneLinkGen[ReorderLink] {
     def build = ReorderLink(depth)(up, down)(upSelect, downSelect)
