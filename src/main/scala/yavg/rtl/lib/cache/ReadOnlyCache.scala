@@ -2,268 +2,145 @@ package yavg.rtl.lib.cache
 
 import spinal.core._
 import spinal.lib._
-import spinal.lib.bus.bmb.{Bmb, BmbAccessParameter, BmbCmd, BmbParameter, BmbSourceParameter}
+import spinal.lib.bus.bmb.{Bmb, BmbParameter, BmbRsp}
 import spinal.lib.misc.pipeline.{Node, Payload}
 
 import yavg.rtl.lib.BundleAssign._
-import yavg.rtl.lib.{FlowSink, StreamSink}
-import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea}
+import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea, PipelineEndpoint}
 
+/** Non-blocking read-only cache with MSHR refills, wakeup replay, and drain-before-invalidate.
+  *
+  * Upstream CPU contract: at most 1 in-flight transaction per BMB `source` (standard BMB cross-source
+  * OOO, enforced via hardware assertion). Supports wider memory beats (`memDataWidth >= cpuDataWidth`).
+  */
 class ReadOnlyCache(
     val param: CacheParam,
     val cpuParam: BmbParameter,
-    val memDataWidth: Int
+    val memDataWidth: Int,
+    val mshrCount: Int = 2,
+    val waitCount: Int = 4
 ) extends Component {
-  private val cpuDataWidth = cpuParam.access.dataWidth
-  private val addrWidth = cpuParam.access.addressWidth
-  private val cpuWordBytes = cpuDataWidth / 8
-  private val memBeatBytes = memDataWidth / 8
-
   require(
     !cpuParam.access.canWrite && !cpuParam.access.allowBurst,
     "ReadOnlyCache requires a single-beat read-only CPU BMB port"
   )
-  require(
-    memDataWidth >= cpuDataWidth && isPow2(memDataWidth) && param.lineBits % memDataWidth == 0,
-    s"memDataWidth ($memDataWidth) must be a power of 2 in [$cpuDataWidth, ${param.lineBits}] dividing lineBytes"
-  )
 
-  private val wordsPerBeat = memDataWidth / cpuDataWidth
-  private val burstLen = param.lineBytes / memBeatBytes
-  private val subWordWidth = log2Up(wordsPerBeat)
-  private val beatWidth = log2Up(burstLen)
-  private val byteOffWidth = log2Up(cpuWordBytes)
+  private val layout =
+    CacheLayout(param, cpuParam.access.addressWidth, beatBits = memDataWidth, wordBits = cpuParam.access.dataWidth)
+  private val mshrEngine = new MshrRefillEngine(layout, cpuParam, mshrCount, waitCount)
 
-  val memParam = BmbAccessParameter(addrWidth, memDataWidth)
-    .addSources(
-      1,
-      BmbSourceParameter(
-        contextWidth = 0,
-        lengthWidth = param.offsetWidth,
-        alignment = BmbParameter.BurstAlignement.LENGTH,
-        canWrite = false,
-        canMask = false,
-        maximumPendingTransaction = 1
-      )
-    )
-    .toBmbParameter()
+  val memParam: BmbParameter = mshrEngine.memParam
 
   val io = new Bundle {
     val cpu = slave(Bmb(cpuParam))
     val mem = master(Bmb(memParam))
-    val invalidate = in Bool ()
+    val invalidate = slave(Event)
   }
 
-  private val arrays = new Area {
-    case class DataWrite() extends Bundle {
-      val way = UInt(param.wayWidth bits)
-      val set = UInt(param.setWidth bits)
-      val beat = UInt(beatWidth bits)
-      val data = Bits(memDataWidth bits)
-    }
-    val writeData = FlowSink(DataWrite())
-    private val dataMems = Seq.fill(param.ways)(Mem(Bits(memDataWidth bits), param.sets * burstLen))
+  private val arrays = new CacheArrays(layout, withMask = false)
+  private val rspPipe = Stream(Fragment(BmbRsp(cpuParam)))
 
-    writeData.onFire { w =>
-      val writeAddr = w.set @@ w.beat
-      for (way <- 0 until param.ways) {
-        when(w.way === way) {
-          dataMems(way).write(writeAddr, w.data)
-        }
-      }
-    }
-
-    case class TagWrite() extends Bundle {
-      val way = UInt(param.wayWidth bits)
-      val set = UInt(param.setWidth bits)
-      val tag = UInt(param.tagWidth(addrWidth) bits)
-    }
-    val writeTag = FlowSink(TagWrite())
-    private val validBits = Vec.fill(param.ways)(Reg(Bits(param.sets bits)) init 0)
-    private val tagMems = Seq.fill(param.ways)(Mem(UInt(param.tagWidth(addrWidth) bits), param.sets))
-
-    case class ReplHit() extends Bundle {
-      val set = UInt(param.setWidth bits)
-      val way = UInt(param.wayWidth bits)
-    }
-    val recordHit = FlowSink(ReplHit())
-    private val repl = param.replacement.build(param.sets, param.ways)
-
-    writeTag.onFire { w =>
-      for (way <- 0 until param.ways) {
-        when(w.way === way) {
-          tagMems(way).write(w.set, w.tag)
-          validBits(way)(w.set) := True
-        }
-      }
-      repl.recordFill(w.set, w.way)
-    }
-
-    recordHit.onFire { h =>
-      repl.recordHit(h.set, h.way)
-    }
-
-    def readValids(set: UInt): Bits =
-      Vec.tabulate(param.ways)(w => validBits(w)(set)).asBits
-
-    def readSync(set: UInt, beat: UInt, enable: Bool): (Vec[UInt], Vec[Bits]) = {
-      val addr = set @@ beat
-      val tags = Vec.tabulate(param.ways)(w => tagMems(w).readSync(set, enable = enable))
-      val data = Vec.tabulate(param.ways)(w => dataMems(w).readSync(addr, enable = enable))
-      (tags, data)
-    }
-
-    def selectVictim(set: UInt): UInt = repl.selectVictim(set)
-
-    // Placed last in this Area so same-cycle invalidate overrides writeTag and recordHit.
-    when(io.invalidate) {
-      validBits.foreach(_ := 0)
-      repl.clear()
-    }
-  }
-
-  private def splitOffset(offset: UInt): (UInt, UInt, UInt) = {
-    val beat = UInt(beatWidth bits)
-    val subWord = UInt(subWordWidth bits)
-    val byteOff = UInt(byteOffWidth bits)
-    (beat, subWord, byteOff) := offset
-    (beat, subWord, byteOff)
-  }
-
-  private val refillEngine = new Area {
-    case class Cmd() extends Bundle {
-      val address = UInt(addrWidth bits)
-      val victimWay = UInt(param.wayWidth bits)
-    }
-    val cmd = StreamSink(Cmd())
-    val rsp = Stream(Bits(cpuDataWidth bits))
-
-    // 1-cycle halfPipe ensures mem requests start after any same-cycle invalidate on cmd.fire
-    // and breaks the combinational ready path back into frontend.tagCheckCtrl.
-    private val (reqCmd, rspCmd) = StreamFork2(cmd.stream.halfPipe(), synchronous = false)
-
-    io.mem.cmd.translateFrom(reqCmd) { (cmd, req) =>
-      val reqAddr = param.decodeAddr(req.address)
-      cmd.setRead()
-      cmd.fragment.assignSome(
-        address = reqAddr.lineAddr @@ U(0, param.offsetWidth bits), length = U(param.lineBytes - 1), source = U(0)
-      )
-      cmd.last := True
-    }
-
-    private val rspCollector = new Area {
-      private val beatCnt = Counter(burstLen)
-      private val staleRefill = RegInit(False)
-      private val refillWord = Reg(Bits(cpuDataWidth bits))
-      private val rspOut = Stream(Bits(cpuDataWidth bits))
-
-      io.mem.rsp.setBlocked()
-      rspCmd.setBlocked()
-      rspOut.setIdle()
-
-      when(rspCmd.valid) {
-        when(io.invalidate) {
-          staleRefill := True
-        }
-
-        val rspAddr = param.decodeAddr(rspCmd.address)
-        val (targetBeat, subWord, _) = splitOffset(rspAddr.offset)
-        val rspBeat = beatCnt.value
-        val targetBeatHit = rspBeat === targetBeat
-        val targetWord = io.mem.rsp.data.subdivideIn(cpuDataWidth bits)(subWord)
-        val isLast = beatCnt.willOverflowIfInc
-
-        io.mem.rsp.ready := !isLast || rspOut.ready
-        rspCmd.ready := io.mem.rsp.fire && isLast
-
-        when(io.mem.rsp.valid && isLast) {
-          rspOut.valid := True
-          rspOut.payload := Mux(targetBeatHit, targetWord, refillWord)
-        }
-
-        when(io.mem.rsp.fire) {
-          assert(io.mem.rsp.isSuccess, "ReadOnlyCache received BMB error response")
-          assert(io.mem.rsp.last === isLast, "ReadOnlyCache refill burst length mismatch")
-          arrays.writeData(way = rspCmd.victimWay, set = rspAddr.set, beat = rspBeat, data = io.mem.rsp.data)
-
-          when(targetBeatHit) {
-            refillWord := targetWord
-          }
-          beatCnt.increment()
-
-          when(isLast) {
-            when(!staleRefill && !io.invalidate) {
-              arrays.writeTag(way = rspCmd.victimWay, set = rspAddr.set, tag = rspAddr.tag)
-            }
-            staleRefill := False
-          }
-        }
-      }
-
-      // 1-cycle halfPipe isolates array writes from the next frontend lookup and cuts cpu.rsp.ready -> mem.rsp.ready.
-      rsp << rspOut.halfPipe()
-    }
-  }
+  arrays.writeData << mshrEngine.writeData
+  arrays.writeTag << mshrEngine.writeTag
+  arrays.invalidateWay << mshrEngine.invalidateWay
 
   private val frontend = new PipelineArea {
-    private val reqCmd = Payload(BmbCmd(cpuParam))
-    private val lookupValids = Payload(Bits(param.ways bits))
+    private val req = Payload(mshrEngine.ReplayReq())
+    private val lookupValids = Payload(Bits(layout.ways bits))
 
-    val lookupNode = Node()
-    val tagCheckCtrl = CtrlLink()
-    lookupNode >-> tagCheckCtrl
+    val replayNode = Node()
+    val cpuCtrl, lookupCtrl, tagCheckCtrl = CtrlLink()
+    Seq[PipelineEndpoint](replayNode, cpuCtrl) >>
+      ArbiterL(Some(StreamArbiterFactory().lowerFirst.noLock)) >>
+      lookupCtrl >-> tagCheckCtrl
+    tagCheckCtrl.down.ready := True
 
-    val lookupStage = new lookupNode.Area {
-      lookupNode.driveFrom(io.cpu.cmd) { (node, cmd) =>
-        node(reqCmd) := cmd.fragment
-        // Snapshot validBits alongside readSync so tagCheckCtrl stays invariant while halted during refill.
-        node(lookupValids) := arrays.readValids(param.decodeAddr(cmd.address).set).andMask(!io.invalidate)
+    replayNode.driveFrom(mshrEngine.replay) { (n, r) =>
+      n(req) := r
+    }
+
+    cpuCtrl.up.driveFrom(io.cpu.cmd) { (n, c) =>
+      n(req).assign(address = c.address, source = c.source, context = c.context)
+    }
+
+    val cpuStage = new cpuCtrl.Area {
+      val addr = layout.decodeAddr(this(req).address)
+      val tagCheckAddr = layout.decodeAddr(tagCheckCtrl(req).address)
+
+      // Conservative local admission guarantees tagCheckStage never stalls on mshrEngine.push.
+      val tagCheckMayMiss = tagCheckCtrl.isValid
+      val need = Mux(tagCheckMayMiss, U(2), U(1))
+      val needWays = Mux(tagCheckMayMiss && tagCheckAddr.set === addr.set, U(2), U(1))
+      val knownSecondary = mshrEngine.hasActiveLine(addr.lineAddr)
+      val canAdmit = mshrEngine.freeWaitCount >= need && (knownSecondary || (
+        mshrEngine.freeMshrCount >= need &&
+          mshrEngine.freeCmdCount >= need &&
+          CountOne(~mshrEngine.reservedWays(addr.set)) >= needWays
+      ))
+
+      haltWhen(io.invalidate.valid || !canAdmit)
+
+      when(io.cpu.cmd.fire) {
+        assert(addr.byte === 0, "ReadOnlyCache requires word-aligned CPU addresses")
+        if (cpuParam.access.lengthWidth > 0) {
+          assert(io.cpu.cmd.length === layout.wordBytes - 1, "ReadOnlyCache requires full-word CPU transfers")
+        }
       }
+    }
 
-      val addr = param.decodeAddr(this(reqCmd).address)
-      val (beat, _, byteOff) = splitOffset(addr.offset)
-      when(isFiring) {
-        assert(byteOff === 0, "ReadOnlyCache requires word-aligned CPU addresses")
-      }
+    val lookupStage = new lookupCtrl.Area {
+      val addr = layout.decodeAddr(this(req).address)
 
-      val (wayTags, wayData) = arrays.readSync(
-        set = addr.set,
-        beat = beat,
-        enable = isFiring
-      )
+      haltWhen(mshrEngine.isWritingSet(addr.set))
+
+      this(lookupValids) := arrays.lookupValids(addr.set)
+
+      val (wayTags, wayData) = arrays.readSync(set = addr.set, beat = addr.beat, enable = down.isFiring)
     }
 
     val tagCheckStage = new tagCheckCtrl.Area {
-      val cmd = this(reqCmd)
-      val addr = param.decodeAddr(cmd.address)
-      val (_, subWord, _) = splitOffset(addr.offset)
+      val cur = this(req)
+      val addr = layout.decodeAddr(cur.address)
       val valids = this(lookupValids)
-      val wayHits = Vec.tabulate(param.ways)(w => valids(w) && lookupStage.wayTags(w) === addr.tag).asBits
+      val wayHits =
+        Vec.tabulate(layout.ways)(w => valids(w) && lookupStage.wayTags(w) === addr.tag).asBits
       val hit = wayHits.orR
-      val rspData = Bits(cpuDataWidth bits).assignDontCare()
 
-      when(hit) {
-        val wayWords = Vec.tabulate(param.ways) { w =>
-          lookupStage.wayData(w).subdivideIn(cpuDataWidth bits)(subWord)
-        }
-        rspData := MuxOH(wayHits, wayWords)
-        put(arrays.recordHit)(set = addr.set, way = OHToUInt(wayHits))
-      } otherwise {
-        val invalidMask = ~valids
-        val victimWay =
-          Mux(invalidMask =/= 0, OHToUInt(OHMasking.first(invalidMask)), arrays.selectVictim(addr.set))
+      rspPipe.setIdle()
 
-        put(refillEngine.cmd)(address = cmd.address, victimWay = victimWay)
-        rspData := get(refillEngine.rsp, synchronous = true)
+      when(isValid) {
+        assert(
+          !mshrEngine.hasActiveSource(cur.source),
+          "ReadOnlyCache requires at most 1 in-flight transaction per BMB source"
+        )
       }
 
-      down.driveTo(io.cpu.rsp) { (rsp, _) =>
-        rsp.setSuccess()
-        rsp.fragment.assignSome(data = rspData, source = cmd.source, context = cmd.context)
-        rsp.last := True
+      when(hit) {
+        val hitWord = MuxOH(wayHits, lookupStage.wayData).subdivideIn(layout.wordBits bits)(addr.word)
+        put(rspPipe, synchronous = true) { dst =>
+          dst.setSuccess()
+          dst.fragment.assignSome(data = hitWord, source = cur.source, context = cur.context)
+          dst.last := True
+        }
+        put(arrays.recordHit)(set = addr.set, way = OHToUInt(wayHits))
+      } otherwise {
+        val victimWay = arrays.selectVictim(addr.set, mshrEngine.reservedWays(addr.set))
+        put(mshrEngine.push)(address = cur.address, victimWay = victimWay, source = cur.source, context = cur.context)
       }
     }
   }
 
+  private val cacheIdle = !frontend.tagCheckCtrl.isValid && !mshrEngine.busy
+  io.invalidate.ready := cacheIdle
+  arrays.invalidate := io.invalidate.fire
+  io.mem << mshrEngine.mem
+  io.cpu.rsp << rspPipe.s2mPipe()
+
   frontend.build()
+
+  assert(
+    !(frontend.lookupCtrl.down.isFiring && mshrEngine.writeData.fire &&
+      frontend.lookupStage.addr.set === mshrEngine.writeData.payload.set),
+    "ReadOnlyCache lookup readSync must not overlap same-set refill array writes"
+  )
 }

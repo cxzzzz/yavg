@@ -18,33 +18,58 @@ case class CacheParam(
 
   def sets: Int = sizeBytes / (lineBytes * ways)
   def lineBits: Int = lineBytes * 8
+}
 
-  def wayWidth: Int = log2Up(ways)
-  def setWidth: Int = log2Up(sets)
-  def offsetWidth: Int = log2Up(lineBytes)
+/** Resolved internal geometry and address layout combining `CacheParam` with bus widths. */
+private[cache] case class CacheLayout(
+    param: CacheParam,
+    addrWidth: Int,
+    beatBits: Int,
+    wordBits: Int
+) {
+  require(
+    wordBits >= 8 && isPow2(wordBits) && beatBits >= wordBits && isPow2(beatBits) && param.lineBits % beatBits == 0,
+    s"Invalid cache widths: lineBits=${param.lineBits}, beatBits=$beatBits, wordBits=$wordBits"
+  )
 
-  def tagWidth(addrWidth: Int): Int = {
-    val w = addrWidth - setWidth - offsetWidth
-    require(
-      w > 0,
-      s"Cache geometry exceeds addrWidth=$addrWidth (setWidth=$setWidth, offsetWidth=$offsetWidth)"
-    )
-    w
-  }
+  def ways: Int = param.ways
+  def sets: Int = param.sets
+  def lineBytes: Int = param.lineBytes
+  def lineBits: Int = param.lineBits
+  def replacement: ReplacementPolicyFactory = param.replacement
 
-  def lineAddrWidth(addrWidth: Int): Int = addrWidth - offsetWidth
+  val beatBytes: Int = beatBits / 8
+  val wordBytes: Int = wordBits / 8
+  val burstLen: Int = lineBits / beatBits
+  val wordsPerBeat: Int = beatBits / wordBits
 
-  case class Addr(addrWidth: Int) extends Bundle {
-    val tag = UInt(tagWidth(addrWidth) bits)
+  val wayWidth: Int = log2Up(ways)
+  val setWidth: Int = log2Up(sets)
+  val offsetWidth: Int = log2Up(lineBytes)
+  val beatWidth: Int = log2Up(burstLen)
+  val wordWidth: Int = log2Up(wordsPerBeat)
+  val byteWidth: Int = log2Up(wordBytes)
+  val lineAddrWidth: Int = addrWidth - offsetWidth
+  val tagWidth: Int = addrWidth - setWidth - offsetWidth
+
+  require(
+    tagWidth > 0,
+    s"Cache geometry exceeds addrWidth=$addrWidth (setWidth=$setWidth, offsetWidth=$offsetWidth)"
+  )
+
+  case class Addr() extends Bundle {
+    val tag = UInt(tagWidth bits)
     val set = UInt(setWidth bits)
-    val offset = UInt(offsetWidth bits)
+    val beat = UInt(beatWidth bits)
+    val word = UInt(wordWidth bits)
+    val byte = UInt(byteWidth bits)
 
     def lineAddr: UInt = tag @@ set
   }
 
-  def decodeAddr(addr: UInt): Addr = {
-    val d = Addr(addr.getWidth)
-    (d.tag, d.set, d.offset) := addr
+  def decodeAddr(address: UInt): Addr = {
+    val d = Addr()
+    (d.tag, d.set, d.beat, d.word, d.byte) := address
     d
   }
 }

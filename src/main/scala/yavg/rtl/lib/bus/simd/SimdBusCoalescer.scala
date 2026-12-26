@@ -4,7 +4,9 @@ import spinal.core._
 import spinal.lib._
 import spinal.lib.bus.bmb._
 import spinal.lib.misc.pipeline.{Node, Payload}
-import yavg.rtl.lib.SlotPool
+
+import yavg.rtl.lib.BundleAssign._
+import yavg.rtl.lib.{CtrlArea, SlotPool}
 import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea}
 
 /** Coalesces same-line lanes of a SimdBus request into wide single-beat BMB transactions.
@@ -19,6 +21,12 @@ class SimdBusCoalescer(
     val outDataWidth: Int,
     val maxPending: Int = 16
 ) extends Component {
+  require(
+    outDataWidth >= inParam.dataWidth && isPow2(outDataWidth),
+    s"outDataWidth ($outDataWidth) must be a power of 2 >= ${inParam.dataWidth}"
+  )
+  require(maxPending >= 2, s"maxPending must be at least 2, got $maxPending")
+
   private val inWordBytes = inParam.byteCount
   private val outBeatBytes = outDataWidth / 8
   private val wordsPerBeat = outDataWidth / inParam.dataWidth
@@ -27,23 +35,17 @@ class SimdBusCoalescer(
   private val wordOffWidth = log2Up(wordsPerBeat)
   private val lineAddrWidth = inParam.addressWidth - lineShift
 
-  require(
-    outDataWidth >= inParam.dataWidth && isPow2(outDataWidth),
-    s"outDataWidth ($outDataWidth) must be a power of 2 >= ${inParam.dataWidth}"
-  )
-  require(maxPending >= 2, s"maxPending must be at least 2, got $maxPending")
-
   val outParam: BmbParameter = BmbAccessParameter(inParam.addressWidth, outDataWidth)
     .addSources(
-      inParam.sourceCount,
+      maxPending,
       BmbSourceParameter(
-        contextWidth = log2Up(maxPending),
+        contextWidth = 0,
         lengthWidth = log2Up(outBeatBytes),
         alignment = BmbParameter.BurstAlignement.LENGTH,
         canRead = true,
         canWrite = true,
         canMask = true,
-        maximumPendingTransaction = maxPending
+        maximumPendingTransaction = 1
       )
     )
     .toBmbParameter()
@@ -57,6 +59,7 @@ class SimdBusCoalescer(
     case class SlotEntry() extends Bundle {
       val laneMask = Bits(inParam.laneCount bits)
       val wordOff = Vec.fill(inParam.laneCount)(UInt(wordOffWidth bits))
+      val origSource = UInt(inParam.sourceWidth bits)
       val origContext = Bits(inParam.contextWidth bits)
     }
 
@@ -64,16 +67,16 @@ class SimdBusCoalescer(
     val entries = Vec.fill(maxPending)(Reg(SlotEntry()))
   }
 
-  private case class GroupMeta() extends Bundle {
-    val lineAddr = UInt(lineAddrWidth bits)
-    val acceptMask = Bits(inParam.laneCount bits)
-    val wordOffs = Vec.fill(inParam.laneCount)(UInt(wordOffWidth bits))
-  }
-
   private val cmdArea = new PipelineArea {
     val groupCtrl, packCtrl = CtrlLink()
     val cmdOutNode = Node()
     groupCtrl >> packCtrl >-> cmdOutNode
+
+    case class GroupMeta() extends Bundle {
+      val lineAddr = UInt(lineAddrWidth bits)
+      val acceptMask = Bits(inParam.laneCount bits)
+      val wordOffs = Vec.fill(inParam.laneCount)(UInt(wordOffWidth bits))
+    }
 
     val inCmd = Payload(SimdBusCmd(inParam))
     val groupMeta = Payload(GroupMeta())
@@ -109,10 +112,7 @@ class SimdBusCoalescer(
       val acceptMask = Vec.tabulate(inParam.laneCount)(i => activeMask(i) && (lineAddrs(i) === leaderLineAddr)).asBits
       val nextRemaining = activeMask & ~acceptMask
 
-      val meta = this(groupMeta)
-      meta.lineAddr := leaderLineAddr
-      meta.acceptMask := acceptMask
-      meta.wordOffs := wordOffs
+      this(groupMeta).assign(lineAddr = leaderLineAddr, acceptMask = acceptMask, wordOffs = wordOffs)
 
       duplicateWhen(nextRemaining.orR)
 
@@ -127,15 +127,15 @@ class SimdBusCoalescer(
 
       val slotId = get(tracker.slotPool.alloc)
 
-      val laneByteData = Vec.tabulate(inParam.laneCount)(i => cmd.data(i).subdivideIn(8 bits))
+      val laneByteData = Seq.tabulate(inParam.laneCount)(i => cmd.data(i).subdivideIn(8 bits))
       val outWords = Vec.fill(wordsPerBeat)(Vec.fill(inWordBytes)(Bits(8 bits)))
       val outWordMasks = Vec.fill(wordsPerBeat)(Bits(inWordBytes bits))
 
       for (w <- 0 until wordsPerBeat) {
-        val laneHitWord = Vec.tabulate(inParam.laneCount) { i =>
+        val laneHitWord = Seq.tabulate(inParam.laneCount) { i =>
           meta.acceptMask(i) && (meta.wordOffs(i) === w)
         }
-        outWordMasks(w) := Vec
+        outWordMasks(w) := Seq
           .tabulate(inParam.laneCount)(i => cmd.mask(i).andMask(laneHitWord(i)))
           .reduce(_ | _)
 
@@ -147,18 +147,16 @@ class SimdBusCoalescer(
 
       val bmbCmd = this(outCmd)
       when(cmd.isWrite) { bmbCmd.setWrite() } otherwise { bmbCmd.setRead() }
-      bmbCmd.address := meta.lineAddr @@ U(0, lineShift bits)
-      bmbCmd.length := outBeatBytes - 1
-      bmbCmd.data := outWords.asBits
-      bmbCmd.mask := outWordMasks.asBits
-      bmbCmd.source := cmd.source
-      bmbCmd.context := slotId.asBits
+      bmbCmd.fragment.assignSome(
+        address = meta.lineAddr @@ U(0, lineShift bits), length = U(outBeatBytes - 1),
+        data = outWords.asBits, mask = outWordMasks.asBits, source = slotId
+      )
       bmbCmd.last := True
 
       when(down.isFiring) {
-        tracker.entries(slotId).laneMask := meta.acceptMask
-        tracker.entries(slotId).wordOff := meta.wordOffs
-        tracker.entries(slotId).origContext := cmd.context
+        tracker.entries(slotId).assign(
+          laneMask = meta.acceptMask, wordOff = meta.wordOffs, origSource = cmd.source, origContext = cmd.context
+        )
       }
     }
 
@@ -169,23 +167,21 @@ class SimdBusCoalescer(
     build()
   }
 
-  private val rspArea = new Area {
-    val rspSlotId = io.output.rsp.context.asUInt
-    val entry = tracker.entries(rspSlotId)
-    val words = io.output.rsp.data.subdivideIn(inParam.dataWidth bits)
+  private val rspArea = new CtrlArea {
+    val rsp = get(io.output.rsp)
+    val entry = tracker.entries(rsp.source)
+    val words = rsp.data.subdivideIn(inParam.dataWidth bits)
 
-    io.input.rsp.translateFrom(io.output.rsp) { (dst, src) =>
-      dst.source := src.source
-      dst.context := entry.origContext
-      dst.laneMask := entry.laneMask
+    put(io.input.rsp, synchronous = true) { dst =>
+      dst.assignSome(source = entry.origSource, context = entry.origContext, laneMask = entry.laneMask)
       for (i <- 0 until inParam.laneCount) {
         dst.data(i) := words(entry.wordOff(i))
       }
     }
 
-    when(io.output.rsp.fire) {
-      assert(io.output.rsp.isSuccess, "SimdBusCoalescer received BMB error response")
-      tracker.slotPool.free(rspSlotId)
+    when(isFiring) {
+      assert(rsp.isSuccess, "SimdBusCoalescer received BMB error response")
+      tracker.slotPool.free(rsp.source)
     }
   }
 }
