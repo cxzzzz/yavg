@@ -98,7 +98,7 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
             this(RD.value,i) := isDvg.asBits.resized
           }
 
-          call(stackPush, cond = isDvg) { item =>
+          put(stackPush, cond = isDvg) { item =>
             item.nextPC := cp.pc + cp.instrByte
             item.isLast := False
             item.nextThreadMask := elseTMask
@@ -118,8 +118,8 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
           }
 
           when(isDvg) { // isDvg
-            val popitem = joinStream(stackPop)
-            call(stackPush, cond = !popitem.isLast) { item =>
+            val popitem = get(stackPop)
+            put(stackPush, cond = !popitem.isLast) { item =>
               item.nextPC := cp.pc + cp.instrByte
               item.nextThreadMask := popitem.nextThreadMask | cp.threadMask
               item.isLast := True

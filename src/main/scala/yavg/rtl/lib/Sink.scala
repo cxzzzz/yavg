@@ -7,7 +7,7 @@ import spinal.core._
 import spinal.core.fiber.Fiber
 import spinal.lib._
 
-sealed trait SinkCallable[T <: Data, Port] extends Dynamic {
+sealed trait SinkPuttable[T <: Data, Port] extends Dynamic {
   protected def invoke(assign: T => Unit): Port
 
   def applyDynamic(name: "apply")(assign: T => Unit): Port = invoke(assign)
@@ -16,24 +16,24 @@ sealed trait SinkCallable[T <: Data, Port] extends Dynamic {
     invoke(BundleAssign.applyFields(_, args, requireAll = true))
 }
 
-final class SinkCall[T <: Data, Port] private[lib] (
+final class SinkPut[T <: Data, Port] private[lib] (
     owner: Area,
     collector: SinkCollector[_],
     run: (T => Unit) => Port
-) extends SinkCallable[T, Port] {
+) extends SinkPuttable[T, Port] {
   private var invoked = false
-  collector.addPendingCall()
+  collector.addPendingPut()
 
   protected override def invoke(assign: T => Unit): Port = {
-    assert(!invoked, s"SinkCall on '${owner.getName()}' cannot be invoked twice")
+    assert(!invoked, s"SinkPut on '${owner.getName()}' cannot be invoked twice")
     invoked = true
-    collector.completePendingCall()
+    collector.completePendingPut()
     run(assign)
   }
 }
 
-final class PortCall[T <: Data, Port] private[lib] (run: (T => Unit) => Port)
-    extends SinkCallable[T, Port] {
+final class PortPut[T <: Data, Port] private[lib] (run: (T => Unit) => Port)
+    extends SinkPuttable[T, Port] {
   protected override def invoke(assign: T => Unit): Port = run(assign)
 }
 
@@ -41,13 +41,13 @@ private class SinkCollector[Port <: Data](owner: Area)(merge: Seq[Port] => Unit)
   private val ownerComponent = Component.current
   private val ownerClockDomain = ClockDomain.current
   private var merged = false
-  private var pendingCalls = 0
+  private var pendingPuts = 0
   private val inputs = mutable.ArrayBuffer[Port]()
 
   Fiber.patch {
     assert(
-      pendingCalls == 0,
-      s"${owner.getClass.getSimpleName} '${owner.getName()}' has $pendingCalls uninvoked call(s)"
+      pendingPuts == 0,
+      s"${owner.getClass.getSimpleName} '${owner.getName()}' has $pendingPuts uninvoked put(s)"
     )
     ownerComponent.rework {
       merged = true
@@ -62,12 +62,12 @@ private class SinkCollector[Port <: Data](owner: Area)(merge: Seq[Port] => Unit)
       s"${owner.getClass.getSimpleName} '${owner.getName()}' cannot register inputs after Fiber.patch"
     )
 
-  def addPendingCall(): Unit = {
+  def addPendingPut(): Unit = {
     checkOpen()
-    pendingCalls += 1
+    pendingPuts += 1
   }
 
-  def completePendingCall(): Unit = pendingCalls -= 1
+  def completePendingPut(): Unit = pendingPuts -= 1
 
   def nextInputName(): String = s"in_${inputs.size}"
 
@@ -83,12 +83,12 @@ private class SinkCollector[Port <: Data](owner: Area)(merge: Seq[Port] => Unit)
   * Merges 0 inputs to idle, 1 input directly, and 2+ inputs via `MuxOH` with a
   * mutual-exclusion assertion (`CountOne(valids) <= 1`).
   */
-class FlowSink[T <: Data](val dataType: HardType[T]) extends Area with SinkCallable[T, Flow[T]] {
+class FlowSink[T <: Data](val dataType: HardType[T]) extends Area with SinkPuttable[T, Flow[T]] {
   val flow: Flow[T] = Flow(dataType)
 
   private val collector = new SinkCollector[Flow[T]](this)(buildMerge)
 
-  private def callImpl(cond: Bool, assign: T => Unit): Flow[T] = {
+  private def putImpl(cond: Bool, assign: T => Unit): Flow[T] = {
     collector.checkOpen()
     val name = collector.nextInputName()
     val req = Component.current.dslBody.onHead {
@@ -106,19 +106,19 @@ class FlowSink[T <: Data](val dataType: HardType[T]) extends Area with SinkCalla
     collector.register(req)
   }
 
-  protected override def invoke(assign: T => Unit): Flow[T] = callImpl(True, assign)
+  protected override def invoke(assign: T => Unit): Flow[T] = putImpl(True, assign)
 
-  def call(assign: T => Unit): Flow[T] = callImpl(True, assign)
+  def put(assign: T => Unit): Flow[T] = putImpl(True, assign)
 
-  def call(cond: Bool): SinkCall[T, Flow[T]] = new SinkCall(this, collector, callImpl(cond, _))
+  def put(cond: Bool): SinkPut[T, Flow[T]] = new SinkPut(this, collector, putImpl(cond, _))
 
-  def driveFrom(src: Flow[_]): SinkCall[T, Flow[T]] = call(src.valid)
+  def driveFrom(src: Flow[_]): SinkPut[T, Flow[T]] = put(src.valid)
 
   def translateFrom[U <: Data](src: Flow[U])(assign: (T, U) => Unit): Flow[T] =
-    callImpl(src.valid, dst => assign(dst, src.payload))
+    putImpl(src.valid, dst => assign(dst, src.payload))
 
   def <<(in: Flow[T]): Flow[T] =
-    callImpl(in.valid, _ := in.payload)
+    putImpl(in.valid, _ := in.payload)
 
   def onFire(body: T => Unit): Unit = when(flow.fire) { body(flow.payload) }
 
@@ -151,12 +151,12 @@ object FlowSink {
 class StreamSink[T <: Data](
     val dataType: HardType[T],
     val arbiter: StreamArbiterFactory = StreamArbiterFactory().lowerFirst
-) extends Area with SinkCallable[T, Stream[T]] {
+) extends Area with SinkPuttable[T, Stream[T]] {
   val stream: Stream[T] = Stream(dataType)
 
   private val collector = new SinkCollector[Stream[T]](this)(buildMerge)
 
-  private def callImpl(cond: Bool, assign: T => Unit): Stream[T] = {
+  private def putImpl(cond: Bool, assign: T => Unit): Stream[T] = {
     collector.checkOpen()
     val name = collector.nextInputName()
     val req = Component.current.dslBody.onHead {
@@ -208,11 +208,11 @@ class StreamSink[T <: Data](
     collector.register(req)
   }
 
-  protected override def invoke(assign: T => Unit): Stream[T] = callImpl(True, assign)
+  protected override def invoke(assign: T => Unit): Stream[T] = putImpl(True, assign)
 
-  def call(assign: T => Unit): Stream[T] = callImpl(True, assign)
+  def put(assign: T => Unit): Stream[T] = putImpl(True, assign)
 
-  def call(cond: Bool): SinkCall[T, Stream[T]] = new SinkCall(this, collector, callImpl(cond, _))
+  def put(cond: Bool): SinkPut[T, Stream[T]] = new SinkPut(this, collector, putImpl(cond, _))
 
   /** Connects an upstream `Stream`/`Event` to this sink and populates the payload.
     *
@@ -220,8 +220,8 @@ class StreamSink[T <: Data](
     * stalled (`ready = False`) when the enclosing condition is false. Callers must
     * not deassert the enclosing condition while `valid && !ready`.
     */
-  def driveFrom(src: Stream[_]): SinkCall[T, Stream[T]] =
-    new SinkCall(this, collector, driveFromImpl(src, _))
+  def driveFrom(src: Stream[_]): SinkPut[T, Stream[T]] =
+    new SinkPut(this, collector, driveFromImpl(src, _))
 
   def translateFrom[U <: Data](src: Stream[U])(assign: (T, U) => Unit): Stream[T] =
     driveFromImpl(src, dst => assign(dst, src.payload))

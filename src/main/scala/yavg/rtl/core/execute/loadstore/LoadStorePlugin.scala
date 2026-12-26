@@ -168,7 +168,7 @@ class LoadStorePlugin(
     }
 
     val issue = new issueCtrl.Area {
-      this(slotId) := joinStream(
+      this(slotId) := get(
         slotPool.alloc,
         cond = this(pre.op) === OPType.LD,
         synchronous = true
@@ -256,7 +256,7 @@ class LoadStorePlugin(
     loadReorderInAddr := loadReorderInCtrl.down(slotId)
     loadReorderOutAddr := rspBuf.pop.payload.slotId
     val loadReorderOut = new loadReorderOutCtrl.Area {
-      val pop = joinStream(rspBuf.pop)
+      val pop = get(rspBuf.pop)
       this(RD.strb).setAll()
       for (i <- 0 until cp.threadNumPerWarp) {
         val shiftedRsp = pop.data(i) >> (this(addrOffset, i) * 8)

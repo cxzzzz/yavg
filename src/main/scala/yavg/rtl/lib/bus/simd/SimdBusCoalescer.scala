@@ -125,7 +125,7 @@ class SimdBusCoalescer(
       val cmd = this(inCmd)
       val meta = this(groupMeta)
 
-      val slotId = joinStream(tracker.slotPool.alloc)
+      val slotId = get(tracker.slotPool.alloc)
 
       val laneByteData = Vec.tabulate(inParam.laneCount)(i => cmd.data(i).subdivideIn(8 bits))
       val outWords = Vec.fill(wordsPerBeat)(Vec.fill(inWordBytes)(Bits(8 bits)))

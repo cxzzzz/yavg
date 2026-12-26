@@ -327,16 +327,16 @@ class ReadWriteCache(
         val writeMask =
           if (cpuParam.access.canMask) cmd.mask else B(cpuBeatBytes bits, default -> true)
 
-        call(writeEngine.push)(address = cmd.address, data = cmd.data, mask = writeMask)
+        put(writeEngine.push)(address = cmd.address, data = cmd.data, mask = writeMask)
 
         when(hit) {
-          call(arrays.writeData)(way = hitWay, set = addr.set, beat = beat, data = cmd.data, mask = writeMask)
-          call(arrays.recordHit)(set = addr.set, way = hitWay)
+          put(arrays.writeData)(way = hitWay, set = addr.set, beat = beat, data = cmd.data, mask = writeMask)
+          put(arrays.recordHit)(set = addr.set, way = hitWay)
         }
       } otherwise {
         when(hit) {
           rspData := MuxOH(wayHits, lookupStage.wayData)
-          call(arrays.recordHit)(set = addr.set, way = hitWay)
+          put(arrays.recordHit)(set = addr.set, way = hitWay)
         } otherwise {
           val rawHazard = writeEngine.hasInflight(addr.lineAddr)
           // Wait for any inflight posted write to the same cache line before issuing a Read Miss refill.
@@ -347,8 +347,8 @@ class ReadWriteCache(
             val victimWay =
               Mux(invalidMask =/= 0, OHToUInt(OHMasking.first(invalidMask)), arrays.selectVictim(addr.set))
 
-            call(refillEngine.cmd)(address = cmd.address, victimWay = victimWay)
-            rspData := joinStream(refillEngine.rsp, synchronous = true)
+            put(refillEngine.cmd)(address = cmd.address, victimWay = victimWay)
+            rspData := get(refillEngine.rsp, synchronous = true)
           }
         }
       }

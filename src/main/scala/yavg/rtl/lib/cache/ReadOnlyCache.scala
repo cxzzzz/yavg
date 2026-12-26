@@ -247,14 +247,14 @@ class ReadOnlyCache(
           lookupStage.wayData(w).subdivideIn(cpuDataWidth bits)(subWord)
         }
         rspData := MuxOH(wayHits, wayWords)
-        call(arrays.recordHit)(set = addr.set, way = OHToUInt(wayHits))
+        put(arrays.recordHit)(set = addr.set, way = OHToUInt(wayHits))
       } otherwise {
         val invalidMask = ~valids
         val victimWay =
           Mux(invalidMask =/= 0, OHToUInt(OHMasking.first(invalidMask)), arrays.selectVictim(addr.set))
 
-        call(refillEngine.cmd)(address = cmd.address, victimWay = victimWay)
-        rspData := joinStream(refillEngine.rsp, synchronous = true)
+        put(refillEngine.cmd)(address = cmd.address, victimWay = victimWay)
+        rspData := get(refillEngine.rsp, synchronous = true)
       }
 
       down.driveTo(io.cpu.rsp) { (rsp, _) =>

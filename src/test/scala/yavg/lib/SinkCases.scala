@@ -69,14 +69,14 @@ class SinkCases extends AnyFlatSpec with Matchers {
         regData := p.data
       }
 
-      val tap = sink.call(io.en) { p =>
+      val tap = sink.put(io.en) { p =>
         p.id := io.id
         p.data := io.data
       }
       spinal.core.assert(tap.valid === io.en)
 
       val alwaysSink = FlowSink(Packet())
-      alwaysSink.call { p =>
+      alwaysSink.put { p =>
         p.id := io.id
         p.data := io.data
       }
@@ -129,13 +129,13 @@ class SinkCases extends AnyFlatSpec with Matchers {
       when(io.sel === 1) {
         val localData = io.base + 10
         val localCond = io.gate
-        sink.call(localCond) { p =>
+        sink.put(localCond) { p =>
           p.id := 1
           p.data := localData
         }
       } elsewhen (io.sel === 2) {
         val localData = io.base + 20
-        sink.call { p =>
+        sink.put { p =>
           p.id := 2
           p.data := localData
         }
@@ -145,7 +145,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
       switch(io.sel) {
         is(3) {
           val shifted = (io.base << 1).resized
-          sink.call { p =>
+          sink.put { p =>
             p.id := 3
             p.data := shifted
           }
@@ -252,11 +252,11 @@ class SinkCases extends AnyFlatSpec with Matchers {
         val out = master Flow Packet()
       }
       val sink = FlowSink(Packet())
-      sink.call(io.en0) { p =>
+      sink.put(io.en0) { p =>
         p.id := 0
         p.data := 1
       }
-      sink.call(io.en1) { p =>
+      sink.put(io.en1) { p =>
         p.id := 1
         p.data := 2
       }
@@ -274,13 +274,13 @@ class SinkCases extends AnyFlatSpec with Matchers {
     }
   }
 
-  it should "fail elaboration if a Bundle field is left unassigned in call" in {
+  it should "fail elaboration if a Bundle field is left unassigned in put" in {
     class DutUncond extends Component {
       val io = new Bundle {
         val out = master Flow Packet()
       }
       val sink = FlowSink(Packet())
-      sink.call { p =>
+      sink.put { p =>
         p.id := 1
       }
       io.out << sink.flow
@@ -292,7 +292,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
         val out = master Flow Packet()
       }
       val sink = FlowSink(Packet())
-      sink.call(io.en) { p =>
+      sink.put(io.en) { p =>
         p.id := 1
       }
       io.out << sink.flow
@@ -314,7 +314,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
       val sink = FlowSink(Packet())
       io.out << sink.flow
       Fiber.check {
-        sink.call { p =>
+        sink.put { p =>
           p.id := 0
           p.data := 0
         }
@@ -389,7 +389,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
     }
   }
 
-  it should "support FSM call, conditional driveFrom/translateFrom (continueWhen), and << with lowerFirst" in {
+  it should "support FSM put, conditional driveFrom/translateFrom (continueWhen), and << with lowerFirst" in {
     class Dut extends Component {
       val io = new Bundle {
         val startFsm = in Bool ()
@@ -401,7 +401,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
       }
       val sink = StreamSink(Packet()) // default lowerFirst
 
-      // Caller 0: FSM using StreamSink.call directly without dummy Event
+      // Caller 0: FSM using StreamSink.put directly without dummy Event
       val fsmBusy = RegInit(False)
       val fsmDone = RegInit(False)
       fsmDone := False
@@ -409,7 +409,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
         fsmBusy := True
       }
       when(fsmBusy) {
-        val req = sink.call { p =>
+        val req = sink.put { p =>
           p.id := 0
           p.data := 0x0010
         }
@@ -649,10 +649,10 @@ class SinkCases extends AnyFlatSpec with Matchers {
   }
 
   // ---------------------------------------------------------------------------
-  // CtrlLink.call
+  // CtrlLink.put
   // ---------------------------------------------------------------------------
 
-  "CtrlLink.call" should "gate FlowSink on down.isFiring so stalls and cancels never misfire" in {
+  "CtrlLink.put" should "gate FlowSink on down.isFiring so stalls and cancels never misfire" in {
     class Dut extends Component {
       val io = new Bundle {
         val up = slave Stream UInt(16 bits)
@@ -676,7 +676,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
         val stage = new ctrl.Area {
           haltWhen(io.doHalt)
           throwWhen(io.doCancel)
-          call(sink, this(dataKey) =/= 0) { p =>
+          put(sink, this(dataKey) =/= 0) { p =>
             p.id := this(dataKey)(3 downto 0)
             p.data := this(dataKey)
           }
@@ -764,7 +764,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
         inNode.driveFrom(io.up) { (n, d) => n(dataKey) := d }
 
         val stage = new ctrl.Area {
-          call(sink, this(dataKey) =/= 0, synchronous = true) { p =>
+          put(sink, this(dataKey) =/= 0, synchronous = true) { p =>
             p.id := 1
             p.data := this(dataKey)
           }
@@ -826,7 +826,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
         val stage = new ctrl.Area {
           when(this(dataKey) =/= 0) {
             val payloadVal = this(dataKey) + 1
-            call(sink) { p => // defaults to cond = True, synchronous = false
+            put(sink) { p => // defaults to cond = True, synchronous = false
               p.id := 2
               p.data := payloadVal
             }
@@ -921,7 +921,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
         val owner = host[SinkOwnerPlugin]
         when(getFlowEn()) {
           val localData = getFlowData()
-          owner.logic.flowSink.call { p =>
+          owner.logic.flowSink.put { p =>
             p.id := 1
             p.data := localData
           }
@@ -1053,10 +1053,10 @@ class SinkCases extends AnyFlatSpec with Matchers {
   }
 
   // ---------------------------------------------------------------------------
-  // Named calls & SinkCall invariants
+  // Named puts & SinkPut invariants
   // ---------------------------------------------------------------------------
 
-  "SinkCall named calls" should "work across FlowSink, StreamSink, and CtrlLink alongside lambda calls" in {
+  "SinkPut named puts" should "work across FlowSink, StreamSink, and CtrlLink alongside lambda puts" in {
     class Dut extends Component {
       val io = new Bundle {
         val directEn = in Bool ()
@@ -1074,7 +1074,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
       when(io.directEn) {
         flowSink(id = U(1, 4 bits), data = U(0x1001, 16 bits))
       }
-      flowSink.call(io.condEn)(id = U(2, 4 bits), data = U(0x2002, 16 bits))
+      flowSink.put(io.condEn)(id = U(2, 4 bits), data = U(0x2002, 16 bits))
       streamSink.driveFrom(io.trig)(id = U(3, 4 bits), data = U(0x3003, 16 bits))
 
       val pipe = new PipelineArea {
@@ -1086,8 +1086,8 @@ class SinkCases extends AnyFlatSpec with Matchers {
 
         val stage = new ctrl.Area {
           val v = this(dataKey)
-          call(flowSink)(id = U(4, 4 bits), data = v)
-          call(streamSink, cond = v =/= 0)(id = U(5, 4 bits), data = v + 1)
+          put(flowSink)(id = U(4, 4 bits), data = v)
+          put(streamSink, cond = v =/= 0)(id = U(5, 4 bits), data = v + 1)
           ctrl.down.driveTo(io.out) { (o, _) => o := v }
         }
       }
@@ -1147,7 +1147,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
     }
   }
 
-  it should "reject invalid named calls and uninvoked or double-invoked SinkCalls during elaboration" in {
+  it should "reject invalid named puts and uninvoked or double-invoked SinkPuts during elaboration" in {
     def elaborate(body: FlowSink[Packet] => Unit): Unit = {
       class Dut extends Component {
         val io = new Bundle {
@@ -1176,16 +1176,16 @@ class SinkCases extends AnyFlatSpec with Matchers {
     intercept[Throwable] {
       elaborate(s => s(id = B(0, 4 bits), data = U(0, 16 bits)))
     }
-    // Uninvoked SinkCall
+    // Uninvoked SinkPut
     intercept[Throwable] {
       elaborate { s =>
-        s.call(True)
+        s.put(True)
       }
     }
-    // Double-invoked SinkCall
+    // Double-invoked SinkPut
     intercept[Throwable] {
       elaborate { s =>
-        val pending = s.call(True)
+        val pending = s.put(True)
         pending(id = U(0, 4 bits), data = U(0, 16 bits))
         pending(id = U(1, 4 bits), data = U(1, 16 bits))
       }

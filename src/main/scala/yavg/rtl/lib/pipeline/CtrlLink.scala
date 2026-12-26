@@ -4,42 +4,55 @@ import scala.collection.mutable
 import scala.language.reflectiveCalls
 
 import spinal.core._
-import spinal.lib.{Flow, NoData, Stream, traversableOnceBoolPimped}
+import spinal.lib.{Event, Flow, NoData, Stream, traversableOnceBoolPimped}
 import spinal.lib.misc.pipeline.{CtrlApi, Node}
 
-import yavg.rtl.lib.{FlowSink, PortCall, SinkCall, StreamSink}
+import yavg.rtl.lib.{FlowSink, PortPut, SinkPut, StreamSink}
+
+/** Shared channel-handshake primitives (`get` / `put`) mixed into both `CtrlLink.Area` and `CtrlArea`. */
+trait CtrlOps {
+  protected def ctrlTarget: CtrlLink
+
+  def get[T <: Data](in: Stream[T]): T = ctrlTarget.get(in)
+  def get[T <: Data](in: Stream[T], cond: Bool): T = ctrlTarget.get(in, cond)
+  def get[T <: Data](in: Stream[T], synchronous: Boolean): T = ctrlTarget.get(in, synchronous)
+  def get[T <: Data](in: Stream[T], cond: Bool, synchronous: Boolean): T = ctrlTarget.get(in, cond, synchronous)
+  def get[T <: Data](in: Flow[T]): T = ctrlTarget.get(in)
+  def get[T <: Data](in: Flow[T], cond: Bool): T = ctrlTarget.get(in, cond)
+  def get[T <: Data](sink: FlowSink[T]): T = ctrlTarget.get(sink)
+  def get[T <: Data](sink: FlowSink[T], cond: Bool): T = ctrlTarget.get(sink, cond)
+  def get[T <: Data](sink: StreamSink[T]): T = ctrlTarget.get(sink)
+  def get[T <: Data](sink: StreamSink[T], cond: Bool): T = ctrlTarget.get(sink, cond)
+  def get[T <: Data](sink: StreamSink[T], synchronous: Boolean): T = ctrlTarget.get(sink, synchronous)
+  def get[T <: Data](sink: StreamSink[T], cond: Bool, synchronous: Boolean): T = ctrlTarget.get(sink, cond, synchronous)
+
+  def put[T <: Data](sink: FlowSink[T]): SinkPut[T, Flow[T]] = ctrlTarget.put(sink)
+  def put[T <: Data](sink: FlowSink[T], cond: Bool): SinkPut[T, Flow[T]] = ctrlTarget.put(sink, cond)
+  def put[T <: Data](sink: StreamSink[T]): SinkPut[T, Stream[T]] = ctrlTarget.put(sink)
+  def put[T <: Data](sink: StreamSink[T], cond: Bool): SinkPut[T, Stream[T]] = ctrlTarget.put(sink, cond)
+  def put[T <: Data](sink: StreamSink[T], synchronous: Boolean): SinkPut[T, Stream[T]] =
+    ctrlTarget.put(sink, synchronous)
+  def put[T <: Data](sink: StreamSink[T], cond: Bool, synchronous: Boolean): SinkPut[T, Stream[T]] =
+    ctrlTarget.put(sink, cond, synchronous)
+  def put[T <: Data](flow: Flow[T]): PortPut[T, Flow[T]] = ctrlTarget.put(flow)
+  def put[T <: Data](flow: Flow[T], cond: Bool): PortPut[T, Flow[T]] = ctrlTarget.put(flow, cond)
+  def put[T <: Data](stream: Stream[T]): PortPut[T, Stream[T]] = ctrlTarget.put(stream)
+  def put[T <: Data](stream: Stream[T], cond: Bool): PortPut[T, Stream[T]] = ctrlTarget.put(stream, cond)
+  def put[T <: Data](stream: Stream[T], synchronous: Boolean): PortPut[T, Stream[T]] =
+    ctrlTarget.put(stream, synchronous)
+  def put[T <: Data](stream: Stream[T], cond: Bool, synchronous: Boolean): PortPut[T, Stream[T]] =
+    ctrlTarget.put(stream, cond, synchronous)
+}
 
 class CtrlLink(up: Node, down: Node)
     extends spinal.lib.misc.pipeline.CtrlLink(up, down) {
 
   override def getCtrl: CtrlLink = this
 
-  class Area(override val defaultKey: Any) extends spinal.core.Area with CtrlApi {
+  class Area(override val defaultKey: Any) extends spinal.core.Area with CtrlApi with CtrlOps {
     def this() = this(null)
     override def getCtrl: CtrlLink = CtrlLink.this
-
-    def forkStream(cond: Bool, synchronous: Boolean): Stream[NoData] = CtrlLink.this.forkStream(cond, synchronous)
-    def forkStream(): Stream[NoData] = CtrlLink.this.forkStream()
-    def forkStream(synchronous: Boolean): Stream[NoData] = CtrlLink.this.forkStream(synchronous)
-    def forkStream(cond: Bool): Stream[NoData] = CtrlLink.this.forkStream(cond)
-    def joinStream[T <: Data](in: Stream[T], cond: Bool = True, synchronous: Boolean = true): T =
-      CtrlLink.this.joinStream(in, cond, synchronous)
-    def call[T <: Data](sink: FlowSink[T]): SinkCall[T, Flow[T]] = CtrlLink.this.call(sink)
-    def call[T <: Data](sink: FlowSink[T], cond: Bool): SinkCall[T, Flow[T]] = CtrlLink.this.call(sink, cond)
-    def call[T <: Data](sink: StreamSink[T]): SinkCall[T, Stream[T]] = CtrlLink.this.call(sink)
-    def call[T <: Data](sink: StreamSink[T], cond: Bool): SinkCall[T, Stream[T]] = CtrlLink.this.call(sink, cond)
-    def call[T <: Data](sink: StreamSink[T], synchronous: Boolean): SinkCall[T, Stream[T]] =
-      CtrlLink.this.call(sink, synchronous)
-    def call[T <: Data](sink: StreamSink[T], cond: Bool, synchronous: Boolean): SinkCall[T, Stream[T]] =
-      CtrlLink.this.call(sink, cond, synchronous)
-    def call[T <: Data](flow: Flow[T]): PortCall[T, Flow[T]] = CtrlLink.this.call(flow)
-    def call[T <: Data](flow: Flow[T], cond: Bool): PortCall[T, Flow[T]] = CtrlLink.this.call(flow, cond)
-    def call[T <: Data](stream: Stream[T]): PortCall[T, Stream[T]] = CtrlLink.this.call(stream)
-    def call[T <: Data](stream: Stream[T], cond: Bool): PortCall[T, Stream[T]] = CtrlLink.this.call(stream, cond)
-    def call[T <: Data](stream: Stream[T], synchronous: Boolean): PortCall[T, Stream[T]] =
-      CtrlLink.this.call(stream, synchronous)
-    def call[T <: Data](stream: Stream[T], cond: Bool, synchronous: Boolean): PortCall[T, Stream[T]] =
-      CtrlLink.this.call(stream, cond, synchronous)
+    protected override def ctrlTarget: CtrlLink = CtrlLink.this
   }
 
   private val buildTasks = mutable.ArrayBuffer[() => Unit]()
@@ -70,8 +83,8 @@ class CtrlLink(up: Node, down: Node)
     up.isValid && down.isReady && !anyOtherHalt
   }
 
-  // Returned Stream must be connected outside when/switch; synchronous=true requires ready not to depend on valid.
-  def forkStream(cond: Bool, synchronous: Boolean): Stream[NoData] = {
+  // Returned Event must be connected outside when/switch; synchronous=true requires ready not to depend on valid.
+  private def makePutEvent(cond: Bool, synchronous: Boolean): Event = {
     val active = cond && ConditionalContext.isTrue
     val ret = component.rework { Stream(NoData()) }
     val selfHalt = registerSideHalt()
@@ -93,15 +106,10 @@ class CtrlLink(up: Node, down: Node)
     ret
   }
 
-  def forkStream(): Stream[NoData] = forkStream(True, synchronous = false)
-  def forkStream(synchronous: Boolean): Stream[NoData] = forkStream(True, synchronous)
-  def forkStream(cond: Bool): Stream[NoData] = forkStream(cond, synchronous = false)
-
-  def joinStream[T <: Data](
-      in: Stream[T],
-      cond: Bool = True,
-      synchronous: Boolean = true
-  ): T = {
+  def get[T <: Data](in: Stream[T]): T = get(in, True, true)
+  def get[T <: Data](in: Stream[T], cond: Bool): T = get(in, cond, true)
+  def get[T <: Data](in: Stream[T], synchronous: Boolean): T = get(in, True, synchronous)
+  def get[T <: Data](in: Stream[T], cond: Bool, synchronous: Boolean): T = {
     val active = cond && ConditionalContext.isTrue
     val selfHalt = registerSideHalt()
     if (synchronous) {
@@ -134,24 +142,44 @@ class CtrlLink(up: Node, down: Node)
     }
   }
 
-  def call[T <: Data](sink: FlowSink[T]): SinkCall[T, Flow[T]] = call(sink, True)
+  def get[T <: Data](in: Flow[T]): T = get(in, True)
+  def get[T <: Data](in: Flow[T], cond: Bool): T = {
+    val active = cond && ConditionalContext.isTrue
+    haltWhen(cond && !in.valid)
+    buildTasks += { () =>
+      assert(
+        !(in.valid && active && !down.isFiring),
+        s"CtrlLink ${this.getName()} dropped Flow input while blocked"
+      )
+    }
+    in.payload
+  }
 
-  def call[T <: Data](sink: FlowSink[T], cond: Bool): SinkCall[T, Flow[T]] =
-    sink.call(down.isFiring && cond)
+  def get[T <: Data](sink: FlowSink[T]): T = get(sink.flow)
+  def get[T <: Data](sink: FlowSink[T], cond: Bool): T = get(sink.flow, cond)
+  def get[T <: Data](sink: StreamSink[T]): T = get(sink.stream)
+  def get[T <: Data](sink: StreamSink[T], cond: Bool): T = get(sink.stream, cond)
+  def get[T <: Data](sink: StreamSink[T], synchronous: Boolean): T = get(sink.stream, synchronous)
+  def get[T <: Data](sink: StreamSink[T], cond: Bool, synchronous: Boolean): T =
+    get(sink.stream, cond, synchronous)
+
+  def put[T <: Data](sink: FlowSink[T]): SinkPut[T, Flow[T]] = put(sink, True)
+  def put[T <: Data](sink: FlowSink[T], cond: Bool): SinkPut[T, Flow[T]] =
+    sink.put(down.isFiring && cond)
 
   // SpinalHDL StreamArbiter (portCount > 1) has ready depending on valid;
   // use synchronous = false when the sink may have 2+ callers to avoid combinational loops.
-  def call[T <: Data](sink: StreamSink[T]): SinkCall[T, Stream[T]] = call(sink, True, false)
-  def call[T <: Data](sink: StreamSink[T], cond: Bool): SinkCall[T, Stream[T]] = call(sink, cond, false)
-  def call[T <: Data](sink: StreamSink[T], synchronous: Boolean): SinkCall[T, Stream[T]] =
-    call(sink, True, synchronous)
-  def call[T <: Data](sink: StreamSink[T], cond: Bool, synchronous: Boolean): SinkCall[T, Stream[T]] =
-    sink.driveFrom(forkStream(cond, synchronous))
+  def put[T <: Data](sink: StreamSink[T]): SinkPut[T, Stream[T]] = put(sink, True, false)
+  def put[T <: Data](sink: StreamSink[T], cond: Bool): SinkPut[T, Stream[T]] = put(sink, cond, false)
+  def put[T <: Data](sink: StreamSink[T], synchronous: Boolean): SinkPut[T, Stream[T]] =
+    put(sink, True, synchronous)
+  def put[T <: Data](sink: StreamSink[T], cond: Bool, synchronous: Boolean): SinkPut[T, Stream[T]] =
+    sink.driveFrom(makePutEvent(cond, synchronous))
 
-  // Thin stateless helpers for driving master Flow/Stream outputs (caller owns explicit setIdle()).
-  def call[T <: Data](flow: Flow[T]): PortCall[T, Flow[T]] = call(flow, True)
-  def call[T <: Data](flow: Flow[T], cond: Bool): PortCall[T, Flow[T]] =
-    new PortCall(assign => {
+  // Thin stateless helpers for driving master Flow/Stream outputs (caller owns explicit setIdle() in branches).
+  def put[T <: Data](flow: Flow[T]): PortPut[T, Flow[T]] = put(flow, True)
+  def put[T <: Data](flow: Flow[T], cond: Bool): PortPut[T, Flow[T]] =
+    new PortPut(assign => {
       when(down.isFiring && cond) {
         flow.valid := True
         assign(flow.payload)
@@ -159,17 +187,17 @@ class CtrlLink(up: Node, down: Node)
       flow
     })
 
-  def call[T <: Data](stream: Stream[T]): PortCall[T, Stream[T]] = call(stream, True, false)
-  def call[T <: Data](stream: Stream[T], cond: Bool): PortCall[T, Stream[T]] = call(stream, cond, false)
-  def call[T <: Data](stream: Stream[T], synchronous: Boolean): PortCall[T, Stream[T]] =
-    call(stream, True, synchronous)
-  def call[T <: Data](stream: Stream[T], cond: Bool, synchronous: Boolean): PortCall[T, Stream[T]] =
-    new PortCall(assign => {
-      val forked = forkStream(cond, synchronous)
-      stream.valid := forked.valid
+  def put[T <: Data](stream: Stream[T]): PortPut[T, Stream[T]] = put(stream, True, false)
+  def put[T <: Data](stream: Stream[T], cond: Bool): PortPut[T, Stream[T]] = put(stream, cond, false)
+  def put[T <: Data](stream: Stream[T], synchronous: Boolean): PortPut[T, Stream[T]] =
+    put(stream, True, synchronous)
+  def put[T <: Data](stream: Stream[T], cond: Bool, synchronous: Boolean): PortPut[T, Stream[T]] =
+    new PortPut(assign => {
+      val evt = makePutEvent(cond, synchronous)
+      stream.valid := evt.valid
       assign(stream.payload)
       component.rework {
-        forked.ready := stream.ready
+        evt.ready := stream.ready
       }
       stream
     })
