@@ -6,12 +6,13 @@ import spinal.core._
 import spinal.core.fiber.Fiber
 import spinal.core.sim._
 import spinal.lib._
+import spinal.lib.fsm._
 
-import yavg.rtl.lib.{CtrlArea, FlowSink, StreamSink}
+import yavg.rtl.lib.{CtrlArea, CtrlState, FlowSink, StreamSink}
 import yavg.rtl.lib.plugin.{FiberComponent, FiberPlugin}
 import yavg.rtl.lib.plugin.PluginHierarchy._
 
-class CtrlAreaCases extends AnyFlatSpec with Matchers {
+class CtrlBlockCases extends AnyFlatSpec with Matchers {
 
   private case class Packet() extends Bundle {
     val id = UInt(4 bits)
@@ -311,6 +312,113 @@ class CtrlAreaCases extends AnyFlatSpec with Matchers {
       dut.clockDomain.waitSampling()
       sleep(1)
       dut.io.bothFired.toBoolean shouldBe true
+    }
+  }
+
+  "CtrlState" should "silence inactive states, coordinate async multi-put and sync get/put, and reset across cycles" in {
+    class Dut extends Component {
+      val io = new Bundle {
+        val in = slave Stream UInt(16 bits)
+        val evts = Vec(master(Event), 2)
+        val out = master Stream UInt(16 bits)
+        val busy = spinal.core.out(Bool())
+      }
+
+      val fsm = new StateMachine {
+        val idle: State = makeInstantEntry()
+        val prep: State = new CtrlState {
+          io.evts.foreach(put(_)(_ => ()))
+          whenCompleted { goto(send) }
+        }
+        val send: State = new CtrlState {
+          val v = get(io.in)
+          put(io.out, synchronous = true)(_ := v + 1)
+          whenCompleted { goto(idle) }
+        }
+
+        idle.whenIsActive {
+          when(io.in.valid) { goto(prep) }
+        }
+      }
+
+      io.busy := !fsm.isActive(fsm.idle)
+    }
+
+    simConfig.compile(new Dut).doSim("ctrl_state_fsm") { dut =>
+      dut.clockDomain.forkStimulus(10)
+      dut.io.in.valid #= false
+      dut.io.in.payload #= 0
+      dut.io.evts(0).ready #= false
+      dut.io.evts(1).ready #= false
+      dut.io.out.ready #= false
+      dut.clockDomain.waitSampling()
+
+      // IDLE: inactive CtrlStates must keep all outputs silent and input blocked
+      sleep(1)
+      dut.io.busy.toBoolean shouldBe false
+      dut.io.in.ready.toBoolean shouldBe false
+      dut.io.evts(0).valid.toBoolean shouldBe false
+      dut.io.evts(1).valid.toBoolean shouldBe false
+      dut.io.out.valid.toBoolean shouldBe false
+
+      // Trigger first transaction -> IDLE -> PREP
+      dut.io.in.valid #= true
+      dut.io.in.payload #= 0x0010
+      dut.clockDomain.waitSampling()
+      sleep(1)
+      dut.io.busy.toBoolean shouldBe true
+      dut.io.in.ready.toBoolean shouldBe false
+      dut.io.evts(0).valid.toBoolean shouldBe true
+      dut.io.evts(1).valid.toBoolean shouldBe true
+      dut.io.out.valid.toBoolean shouldBe false
+
+      // Complete evts(0) only; evts(0).valid must drop while evts(1) stays valid
+      dut.io.evts(0).ready #= true
+      dut.clockDomain.waitSampling()
+      dut.io.evts(0).ready #= false
+      sleep(1)
+      dut.io.evts(0).valid.toBoolean shouldBe false
+      dut.io.evts(1).valid.toBoolean shouldBe true
+      dut.io.out.valid.toBoolean shouldBe false
+
+      // Complete evts(1) -> PREP -> SEND
+      dut.io.evts(1).ready #= true
+      dut.clockDomain.waitSampling()
+      dut.io.evts(1).ready #= false
+      sleep(1)
+      dut.io.evts(0).valid.toBoolean shouldBe false
+      dut.io.evts(1).valid.toBoolean shouldBe false
+      dut.io.out.valid.toBoolean shouldBe true
+      dut.io.out.payload.toInt shouldBe 0x0011
+      dut.io.in.ready.toBoolean shouldBe false
+
+      // Complete SEND -> IDLE
+      dut.io.out.ready #= true
+      sleep(1)
+      dut.io.in.ready.toBoolean shouldBe true
+      dut.clockDomain.waitSampling()
+      dut.io.in.valid #= false
+      dut.io.out.ready #= false
+      sleep(1)
+      dut.io.busy.toBoolean shouldBe false
+
+      // Second transaction verifies async fired flags cleared cleanly
+      dut.io.in.valid #= true
+      dut.io.in.payload #= 0x0020
+      dut.clockDomain.waitSampling()
+      sleep(1)
+      dut.io.evts(0).valid.toBoolean shouldBe true
+      dut.io.evts(1).valid.toBoolean shouldBe true
+      dut.io.evts(0).ready #= true
+      dut.io.evts(1).ready #= true
+      dut.clockDomain.waitSampling()
+      dut.io.evts(0).ready #= false
+      dut.io.evts(1).ready #= false
+      dut.io.out.ready #= true
+      sleep(1)
+      dut.io.out.valid.toBoolean shouldBe true
+      dut.io.out.payload.toInt shouldBe 0x0021
+      dut.clockDomain.waitSampling()
     }
   }
 }
