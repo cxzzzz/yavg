@@ -32,6 +32,11 @@ final class SinkCall[T <: Data, Port] private[lib] (
   }
 }
 
+final class PortCall[T <: Data, Port] private[lib] (run: (T => Unit) => Port)
+    extends SinkCallable[T, Port] {
+  protected override def invoke(assign: T => Unit): Port = run(assign)
+}
+
 private class SinkCollector[Port <: Data](owner: Area)(merge: Seq[Port] => Unit) {
   private val ownerComponent = Component.current
   private val ownerClockDomain = ClockDomain.current
