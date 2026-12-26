@@ -86,6 +86,7 @@ object TangConsoleYavgTopMain extends App {
   val report = SpinalConfig(
     defaultClockDomainFrequency = FixedFrequency(TangConsoleYavgTop.clkFreq),
     defaultConfigForClockDomains = ClockDomainConfig(resetKind = ASYNC, resetActiveLevel = LOW),
+    noRandBoot = true,
     targetDirectory = rtlDir.toString
   ).withPluginHierarchy()
     .addStandardMemBlackboxing(blackboxByteEnables)

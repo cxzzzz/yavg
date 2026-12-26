@@ -8,6 +8,7 @@
         <File path="src/top.sv" type="file.verilog" enable="1"/>
         <File path="../../build/tang_console_138k/rtl/TangConsoleYavgTop.v" type="file.verilog" enable="1"/>
         <File path="src/ram_1wrs_gowin.v" type="file.verilog" enable="1"/>
+        <File path="src/ram_1w_1rs_gowin.v" type="file.verilog" enable="1"/>
         <File path="src/gowin_pll/gowin_pll.v" type="file.verilog" enable="1"/>
         <File path="src/gowin_pll/gowin_pll_mod.v" type="file.verilog" enable="1"/>
         <File path="src/pll_init.v" type="file.verilog" enable="1"/>
