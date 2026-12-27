@@ -95,9 +95,6 @@ private[cache] class MshrRefillEngine(
 
   def hasRefill(lineAddr: UInt): Bool = lineMatchOh(lineAddr).orR
 
-  def hasInflightLine(lineAddr: UInt): Bool =
-    Vec.tabulate(waitCount)(i => waitValid(i) && layout.decodeAddr(waitEntries(i).address).lineAddr === lineAddr).asBits.orR
-
   def isWritingSet(set: UInt): Bool = writeData.valid && writeData.payload.set === set
 
   def reservedWays(set: UInt): Bits =
@@ -111,6 +108,7 @@ private[cache] class MshrRefillEngine(
     Vec.tabulate(waitCount)(i => waitValid(i) && waitEntries(i).source === source).asBits.orR
 
   val freeCmdCount: UInt = cmdFifo.io.availability
+  val hasPendingReplay: Bool = (waitValid & waitReady).orR
   val busy: Bool = mshrValid.orR || waitValid.orR
 
   mem.cmd.translateFrom(cmdFifo.io.pop) { (cmd, mshrId) =>

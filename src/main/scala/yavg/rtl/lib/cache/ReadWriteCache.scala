@@ -150,8 +150,10 @@ class ReadWriteCache(
       val tagCheckAddr = layout.decodeAddr(tagCheckCmd.address)
 
       val tagCheckRead = tagCheckCtrl.isValid && !tagCheckCmd.isWrite
+      // Conservative WAR guard: exact on active refills, stalls writes during replay drain to avoid a wait-table CAM.
       val warStall = cmd.isWrite && (
-        mshrEngine.hasInflightLine(addr.lineAddr) ||
+        mshrEngine.hasRefill(addr.lineAddr) ||
+          mshrEngine.hasPendingReplay ||
           (tagCheckRead && tagCheckAddr.lineAddr === addr.lineAddr)
       )
 
