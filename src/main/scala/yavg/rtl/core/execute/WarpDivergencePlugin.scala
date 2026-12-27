@@ -51,7 +51,7 @@ class WarpDivergencePlugin (cp:YavgCoreParam) extends ExecutePlugin {
     val inNode, outNode = new Node
     val opCtrl = CtrlLink()
 
-    inNode >> opCtrl >-> outNode >> ForkL(false) >> Seq(pre.uwsNode, pre.wbNode)
+    inNode >> opCtrl >> DecoupleL() >> outNode >> ForkL(false) >> Seq(pre.uwsNode, pre.wbNode)
 
     val op = new opCtrl.Area {
 

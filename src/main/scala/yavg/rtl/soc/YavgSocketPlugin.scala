@@ -2,9 +2,11 @@ package yavg.rtl.soc
 
 import spinal.core._
 import spinal.core.fiber.Handle
+import spinal.lib.bus.bmb.Bmb
 import yavg.{YavgCoreParam, YavgSocketMap, YavgSocketParam}
 import yavg.lib.plugin.PluginHost
 import yavg.rtl.core.YavgCore
+import yavg.rtl.lib.StreamExt._
 import yavg.rtl.lib.plugin.FiberPlugin
 import yavg.rtl.socket.{BmbSocketCtrl, YavgSocket}
 
@@ -51,7 +53,10 @@ class YavgSocketPlugin(
       )
     )
 
-    pre.memPort.connect(socket.io.mem)
+    val memDecoupled = Bmb(socket.io.mem.p)
+    memDecoupled.cmd << socket.io.mem.cmd.decouple()
+    socket.io.mem.rsp << memDecoupled.rsp
+    pre.memPort.connect(memDecoupled)
     pre.mmioPort.connect(socket.io.mmio)
     socket.io.baseDcrs << host[SocCtrlService].baseDcrs
   }

@@ -128,7 +128,9 @@ class YavgSocket(
       simdDecoders(cidx).io.input << cores(cidx).host[LoadStoreService].memIf
       // LoadStorePlugin registers memIf.cmd via m2sPipe, so SMEM only needs cmdReady isolation.
       sharedMem.io.bus << simdDecoders(cidx).io.outputs(0).removeOffset(sharedMemMap).pipelined(cmdReady = true)
-      mmioSerializers(cidx).io.input << simdDecoders(cidx).io.outputs(1).pipelined(cmdValid = true, cmdReady = true)
+      val mmioIn = simdDecoders(cidx).io.outputs(1)
+      mmioSerializers(cidx).io.input.cmd << mmioIn.cmd.decouple()
+      mmioIn.rsp << mmioSerializers(cidx).io.input.rsp
       localRemappers(cidx).io.input << simdDecoders(cidx).io.outputs(2)
       coalescers(cidx).io.input << localRemappers(cidx).io.output.pipelined(
         cmdValid = true,

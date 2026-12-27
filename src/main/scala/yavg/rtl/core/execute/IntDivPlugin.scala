@@ -57,11 +57,11 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
   }
 
   val logic = during build new Area {
-    val inNode, postNode = Node()
+    val inNode, preNode, postNode = Node()
     val divCtrl = CtrlLink()
     val wbNode = pre.wbNode
 
-    inNode >> DecoupleL() >> divCtrl >-> postNode >> wbNode
+    inNode >> DecoupleL() >> preNode >-> divCtrl >-> postNode >> wbNode
 
     private val multWidth = 32 + dp.radixBits
     private val oddIndices = (3 until dp.radix by 2).toSeq
@@ -135,7 +135,7 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
       (dividendOut, quotientOut, remOut)
     }
 
-    val preStage = new inNode.Area {
+    val preStage = new preNode.Area {
       val op = this(pre.op)
       val signedOp = op === OPType.DIV || op === OPType.REM
 

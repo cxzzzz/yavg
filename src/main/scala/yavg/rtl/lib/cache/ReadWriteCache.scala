@@ -229,7 +229,9 @@ class ReadWriteCache(
         val writeMask =
           if (cpuParam.access.canMask) cmd.mask else B(layout.beatBytes bits, default -> true)
 
-        put(writeEngine.push, synchronous = true)(address = cmd.address, data = cmd.data, mask = writeMask)
+        // Default synchronous=false decouples writeEngine.push (318-bit CE) from tagMems/hit while
+        // synchronous rspPipe still guarantees write responses never precede commit.
+        put(writeEngine.push)(address = cmd.address, data = cmd.data, mask = writeMask)
         when(hit) {
           put(arrays.writeData)(way = hitWay, set = addr.set, beat = addr.beat, data = cmd.data, mask = writeMask)
         }

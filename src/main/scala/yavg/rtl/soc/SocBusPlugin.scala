@@ -17,8 +17,6 @@ object SocBusPlugin {
     masters.foreach { m =>
       if (m.targets == Set(SocBusCategory.MEM)) {
         ic.setPipelining(m.bus)(
-          cmdValid = true,
-          cmdReady = true,
           rspValid = true,
           rspReady = true
         )

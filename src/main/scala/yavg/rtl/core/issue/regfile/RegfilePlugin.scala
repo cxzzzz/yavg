@@ -121,7 +121,12 @@ class RegfilePlugin(cp: YavgCoreParam)
     val wbArbNode, wbNode = Node()
     wbPriorities.toSeq
       .sortBy(_._2)
-      .map(_._1) >> ArbiterL(Some(StreamArbiterFactory().roundRobin.noLock)) >> wbArbNode >-> wbNode
+      .map { case (wbIn, _) =>
+        // Break wbArbNode.ready from chaining backwards through execute pipelines into Dispatch.
+        val wbIso = Node().setCompositeName(wbIn, "s2m")
+        wbIn >/> wbIso
+        wbIso
+      } >> ArbiterL(Some(StreamArbiterFactory().roundRobin.noLock)) >> wbArbNode >-> wbNode
 
     val wbCommitAll = Flow(new Bundle {
       val warpId = UInt(log2Up(cp.warpNum) bits)

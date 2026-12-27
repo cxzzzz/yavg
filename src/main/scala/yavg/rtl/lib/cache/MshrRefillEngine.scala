@@ -84,7 +84,8 @@ private[cache] class MshrRefillEngine(
 
   // Shallow register FIFO decouples mem.cmd.ready from intake, keeps 1-cycle post-alloc latency,
   // and guarantees valid&&!ready payload stability without scaling with mshrCount.
-  private val cmdFifo = new StreamFifo(UInt(mshrIdWidth bits), depth = 2, withAsyncRead = true, useVec = true)
+  private val cmdFifo =
+    new StreamFifo(UInt(mshrIdWidth bits), depth = 2, withAsyncRead = true, forFMax = true, useVec = true)
 
   // Register mem.rsp so writeData.valid is a pure register (zero comb path into frontend lookup).
   private val rspBuf = mem.rsp.m2sPipe()
