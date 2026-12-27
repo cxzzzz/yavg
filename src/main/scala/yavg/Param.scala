@@ -29,7 +29,7 @@ case class YavgSocketParam(
     coreParam: YavgCoreParam = YavgCoreParam(),
     coreNum: Int = 1,
     sharedMemSize: BigInt = 1024 KiB,
-    memDataWidth: Int = 256,
+    memDataWidth: Int = 128,
     iCacheParam: CacheParam = CacheParam(sizeBytes = 4 * 1024, lineBytes = 32, ways = 2),
     dCacheParam: CacheParam = CacheParam(sizeBytes = 16 * 1024, lineBytes = 32, ways = 2)
 ) {

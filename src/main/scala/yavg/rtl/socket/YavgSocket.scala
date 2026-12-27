@@ -109,10 +109,12 @@ class YavgSocket(
       ).setName(s"localRemapper_$cidx")
     }
 
+    val dCacheDataWidth = sp.memDataWidth min sp.dCacheParam.lineBits
+
     val coalescers = Seq.tabulate(sp.coreNum) { cidx =>
       new SimdBusCoalescer(
         inParam = simdBusParam,
-        outDataWidth = sp.dCacheParam.lineBits
+        outDataWidth = dCacheDataWidth
       ).setName(s"coalescer_$cidx")
     }
 
