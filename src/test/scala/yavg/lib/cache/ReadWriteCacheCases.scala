@@ -377,11 +377,9 @@ class ReadWriteCacheCases extends AnyFlatSpec with Matchers {
     SimConfig
       .compile(
         new ReadWriteCache(
-          param,
+          param.copy(mshrCount = mshrCount, waitCount = waitCount),
           cpuParam,
-          writeQueueDepth = writeQueueDepth,
-          mshrCount = mshrCount,
-          waitCount = waitCount
+          writeQueueDepth = writeQueueDepth
         )
       )
       .doSim(simName) { dut =>
@@ -862,12 +860,12 @@ class ReadWriteCacheCases extends AnyFlatSpec with Matchers {
   }
 
   "ReadWriteCache through BmbDownSizerBridge (256b -> 64b mem)" should "pass multi-MSHR OOO reads, masked writes, and random stress" in {
-    val param = CacheParam(sizeBytes = 512, lineBytes = 32, ways = 2)
+    val param = CacheParam(sizeBytes = 512, lineBytes = 32, ways = 2, mshrCount = 4, waitCount = 8)
     val cpuParam = makeCpuParam(dataWidth = 256, sourceCount = 8, contextWidth = 0)
     val narrowMemWidth = 64
 
     class DownsizedReadWriteCache extends Component {
-      val cache = new ReadWriteCache(param, cpuParam, writeQueueDepth = 8, mshrCount = 4, waitCount = 8)
+      val cache = new ReadWriteCache(param, cpuParam, writeQueueDepth = 8)
       val downsizedMem = cache.io.mem.resize(narrowMemWidth)
       val io = new Bundle {
         val cpu = slave(Bmb(cpuParam))
@@ -942,7 +940,7 @@ class ReadWriteCacheCases extends AnyFlatSpec with Matchers {
       val lineX = setStride
 
       SimConfig
-        .compile(new ReadWriteCache(param, cpuParam, writeQueueDepth = 4, mshrCount = 2, waitCount = 4))
+        .compile(new ReadWriteCache(param.copy(mshrCount = 2, waitCount = 4), cpuParam, writeQueueDepth = 4))
         .doSim(s"rwcache_victim_store_refill_race_$cpuWidth") { dut =>
           val cd = dut.clockDomain
           cd.forkStimulus(10)
@@ -1036,9 +1034,9 @@ class ReadWriteCacheCases extends AnyFlatSpec with Matchers {
   }
 
   "ReadWriteCache" should "trip hardware assertion on duplicate in-flight BMB source" in {
-    val param = CacheParam(sizeBytes = 256, lineBytes = 32, ways = 2)
+    val param = CacheParam(sizeBytes = 256, lineBytes = 32, ways = 2, mshrCount = 2, waitCount = 4)
     val cpuParam = makeCpuParam(dataWidth = 64, sourceCount = 4)
-    val compiled = SimConfig.compile(new ReadWriteCache(param, cpuParam, writeQueueDepth = 4, mshrCount = 2, waitCount = 4))
+    val compiled = SimConfig.compile(new ReadWriteCache(param, cpuParam, writeQueueDepth = 4))
     intercept[Throwable] {
       compiled.doSim("rwcache_dup_source_assert") { dut =>
         val cd = dut.clockDomain

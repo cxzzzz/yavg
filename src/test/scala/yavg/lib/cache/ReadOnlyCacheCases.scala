@@ -268,11 +268,9 @@ class ReadOnlyCacheCases extends AnyFlatSpec with Matchers {
     SimConfig
       .compile(
         new ReadOnlyCache(
-          param,
+          param.copy(mshrCount = mshrCount, waitCount = waitCount),
           cpuParam,
-          memDataWidth = memDataWidth,
-          mshrCount = mshrCount,
-          waitCount = waitCount
+          memDataWidth = memDataWidth
         )
       )
       .doSim(simName) { dut =>
@@ -569,9 +567,9 @@ class ReadOnlyCacheCases extends AnyFlatSpec with Matchers {
   }
 
   "ReadOnlyCache" should "trip hardware assertion on duplicate in-flight BMB source" in {
-    val param = CacheParam(sizeBytes = 256, lineBytes = 32, ways = 2)
+    val param = CacheParam(sizeBytes = 256, lineBytes = 32, ways = 2, mshrCount = 2, waitCount = 4)
     val cpuParam = makeCpuParam(sourceCount = 4)
-    val compiled = SimConfig.compile(new ReadOnlyCache(param, cpuParam, memDataWidth = 64, mshrCount = 2, waitCount = 4))
+    val compiled = SimConfig.compile(new ReadOnlyCache(param, cpuParam, memDataWidth = 64))
     intercept[Throwable] {
       compiled.doSim("icache_dup_source_assert") { dut =>
         val cd = dut.clockDomain

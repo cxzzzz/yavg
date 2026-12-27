@@ -21,7 +21,7 @@ class LoadStorePlugin(
 ) extends ExecutePlugin
     with LoadStoreService
     with BusyContributor {
-  private val loadSlotCount = rspBufSize.getOrElse(cp.warpNum max 2)
+  private val loadSlotCount = rspBufSize.getOrElse((cp.warpNum * 2) max 2)
 
   override def headNodes = Seq(logic.inNode)
   override def tailNodes = Seq[Node]()

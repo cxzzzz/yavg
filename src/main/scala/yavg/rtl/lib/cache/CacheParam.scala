@@ -6,6 +6,8 @@ case class CacheParam(
     sizeBytes: Int = 4096,
     lineBytes: Int = 32,
     ways: Int = 2,
+    mshrCount: Int = 2,
+    waitCount: Int = 4,
     replacement: ReplacementPolicyFactory = TreePlruPolicy
 ) {
   require(sizeBytes > 0 && isPow2(sizeBytes), s"Cache sizeBytes ($sizeBytes) must be a positive power of 2")
@@ -14,6 +16,11 @@ case class CacheParam(
   require(
     sizeBytes >= lineBytes * ways * 2,
     s"Cache requires at least 2 sets (sizeBytes=$sizeBytes, lineBytes=$lineBytes, ways=$ways)"
+  )
+  require(mshrCount >= 1, s"Cache mshrCount ($mshrCount) must be >= 1")
+  require(
+    waitCount >= (mshrCount max 2),
+    s"Cache waitCount ($waitCount) must be >= max(mshrCount=$mshrCount, 2)"
   )
 
   def sets: Int = sizeBytes / (lineBytes * ways)

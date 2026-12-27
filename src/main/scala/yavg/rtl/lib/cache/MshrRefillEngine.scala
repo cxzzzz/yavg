@@ -5,7 +5,7 @@ import spinal.lib._
 import spinal.lib.bus.bmb.{Bmb, BmbAccessParameter, BmbParameter, BmbSourceParameter}
 
 import yavg.rtl.lib.BundleAssign._
-import yavg.rtl.lib.{CtrlArea, FlowSink}
+import yavg.rtl.lib.{CtrlArea, FlowSink, UpDownCounter}
 
 /** Non-blocking read refill & replay engine with primary MSHR table and shared wait table.
   *
@@ -93,7 +93,10 @@ private[cache] class MshrRefillEngine(
   private def lineMatchOh(lineAddr: UInt): Bits =
     Vec.tabulate(mshrCount)(i => mshrValid(i) && mshrEntries(i).lineAddr === lineAddr).asBits
 
-  def hasActiveLine(lineAddr: UInt): Bool = lineMatchOh(lineAddr).orR
+  def hasRefill(lineAddr: UInt): Bool = lineMatchOh(lineAddr).orR
+
+  def hasInflightLine(lineAddr: UInt): Bool =
+    Vec.tabulate(waitCount)(i => waitValid(i) && layout.decodeAddr(waitEntries(i).address).lineAddr === lineAddr).asBits.orR
 
   def isWritingSet(set: UInt): Bool = writeData.valid && writeData.payload.set === set
 
@@ -104,11 +107,9 @@ private[cache] class MshrRefillEngine(
       }
       .reduce(_ | _)
 
-  def hasActiveSource(source: UInt): Bool =
+  def hasInflightSource(source: UInt): Bool =
     Vec.tabulate(waitCount)(i => waitValid(i) && waitEntries(i).source === source).asBits.orR
 
-  val freeMshrCount: UInt = CountOne(~mshrValid)
-  val freeWaitCount: UInt = CountOne(~waitValid)
   val freeCmdCount: UInt = cmdFifo.io.availability
   val busy: Bool = mshrValid.orR || waitValid.orR
 
@@ -206,16 +207,40 @@ private[cache] class MshrRefillEngine(
     }
   }
 
-  private val replayOut = new CtrlArea {
-    val readyMask = waitValid & waitReady
-    val replayId = OHToUInt(OHMasking.first(readyMask))
-    val entry = waitEntries(replayId)
+  // Pipelines waiter selection via m2sPipe while keeping waitValid set until replay.fire
+  // so waitValid remains the single source of truth for in-flight waiter membership.
+  private val replayOut = new Area {
+    case class Selected() extends Bundle {
+      val id = UInt(log2Up(waitCount) bits)
+      val req = ReplayReq()
+    }
+    val raw = Stream(Selected())
+    val piped = raw.m2sPipe()
 
-    haltWhen(!readyMask.orR)
-    put(replay, synchronous = true)(address = entry.address, source = entry.source, context = entry.context)
+    val readyMask = waitValid & waitReady & ~UIntToOh(piped.id, waitCount).andMask(piped.valid)
+    val nextId = OHToUInt(OHMasking.first(readyMask))
+    val nextEntry = waitEntries(nextId)
 
-    when(isFiring) {
-      waitValid(replayId) := False
+    raw.valid := readyMask.orR
+    raw.id := nextId
+    raw.req.assign(address = nextEntry.address, source = nextEntry.source, context = nextEntry.context)
+
+    replay.translateFrom(piped)((dst, src) => dst := src.req)
+    when(replay.fire) {
+      waitValid(piped.id) := False
     }
   }
+
+  val freeMshrCount: UpDownCounter = UpDownCounter(
+    maxValue = mshrCount,
+    initValue = mshrCount,
+    inc = refill.isFiring && refill.isLastBeat,
+    dec = intake.isFiring && !intake.isSecondary
+  )
+  val freeWaitCount: UpDownCounter = UpDownCounter(
+    maxValue = waitCount,
+    initValue = waitCount,
+    inc = replay.fire,
+    dec = intake.isFiring
+  )
 }

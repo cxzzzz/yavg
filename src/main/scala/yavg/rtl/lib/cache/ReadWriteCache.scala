@@ -19,9 +19,7 @@ import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea, PipelineEndpoint}
 class ReadWriteCache(
     val param: CacheParam,
     val cpuParam: BmbParameter,
-    val writeQueueDepth: Int = 8,
-    val mshrCount: Int = 4,
-    val waitCount: Int = 8
+    val writeQueueDepth: Int = 8
 ) extends Component {
   require(!cpuParam.access.allowBurst, "ReadWriteCache requires a single-beat CPU BMB port")
   require(
@@ -32,7 +30,8 @@ class ReadWriteCache(
   private val layout = CacheLayout(
     param, cpuParam.access.addressWidth, beatBits = cpuParam.access.dataWidth, wordBits = cpuParam.access.dataWidth
   )
-  private val mshrEngine = new MshrRefillEngine(layout, cpuParam, mshrCount, waitCount, withWriteMask = true)
+  private val mshrEngine =
+    new MshrRefillEngine(layout, cpuParam, param.mshrCount, param.waitCount, withWriteMask = true)
   private val writeSlotWidth = log2Up(writeQueueDepth)
   private val memSlotWidth = writeSlotWidth max mshrEngine.mshrIdWidth
 
@@ -46,7 +45,7 @@ class ReadWriteCache(
     .addSources(1, BmbSourceParameter(
       contextWidth = MemContext().getBitsWidth, lengthWidth = layout.offsetWidth,
       alignment = BmbParameter.BurstAlignement.LENGTH, canRead = true, canWrite = true,
-      canMask = true, maximumPendingTransaction = writeQueueDepth + mshrCount
+      canMask = true, maximumPendingTransaction = writeQueueDepth + param.mshrCount
     ))
     .toBmbParameter()
 
@@ -152,14 +151,14 @@ class ReadWriteCache(
 
       val tagCheckRead = tagCheckCtrl.isValid && !tagCheckCmd.isWrite
       val warStall = cmd.isWrite && (
-        mshrEngine.hasActiveLine(addr.lineAddr) ||
+        mshrEngine.hasInflightLine(addr.lineAddr) ||
           (tagCheckRead && tagCheckAddr.lineAddr === addr.lineAddr)
       )
 
       // Conservative local admission guarantees tagCheckStage never stalls on mshrEngine.push.
       val need = Mux(tagCheckRead, U(2), U(1))
       val needWays = Mux(tagCheckRead && tagCheckAddr.set === addr.set, U(2), U(1))
-      val knownSecondary = mshrEngine.hasActiveLine(addr.lineAddr)
+      val knownSecondary = mshrEngine.hasRefill(addr.lineAddr)
       val canAdmit = mshrEngine.freeWaitCount >= need && (knownSecondary || (
         mshrEngine.freeMshrCount >= need &&
           mshrEngine.freeCmdCount >= need &&
@@ -205,7 +204,7 @@ class ReadWriteCache(
 
       when(isValid) {
         assert(
-          !mshrEngine.hasActiveSource(cmd.source),
+          !mshrEngine.hasInflightSource(cmd.source),
           "ReadWriteCache requires at most 1 in-flight transaction per BMB source"
         )
       }

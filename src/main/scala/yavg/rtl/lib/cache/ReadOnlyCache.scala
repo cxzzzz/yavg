@@ -16,9 +16,7 @@ import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea, PipelineEndpoint}
 class ReadOnlyCache(
     val param: CacheParam,
     val cpuParam: BmbParameter,
-    val memDataWidth: Int,
-    val mshrCount: Int = 2,
-    val waitCount: Int = 4
+    val memDataWidth: Int
 ) extends Component {
   require(
     !cpuParam.access.canWrite && !cpuParam.access.allowBurst,
@@ -27,7 +25,7 @@ class ReadOnlyCache(
 
   private val layout =
     CacheLayout(param, cpuParam.access.addressWidth, beatBits = memDataWidth, wordBits = cpuParam.access.dataWidth)
-  private val mshrEngine = new MshrRefillEngine(layout, cpuParam, mshrCount, waitCount)
+  private val mshrEngine = new MshrRefillEngine(layout, cpuParam, param.mshrCount, param.waitCount)
 
   val memParam: BmbParameter = mshrEngine.memParam
 
@@ -71,7 +69,7 @@ class ReadOnlyCache(
       val tagCheckMayMiss = tagCheckCtrl.isValid
       val need = Mux(tagCheckMayMiss, U(2), U(1))
       val needWays = Mux(tagCheckMayMiss && tagCheckAddr.set === addr.set, U(2), U(1))
-      val knownSecondary = mshrEngine.hasActiveLine(addr.lineAddr)
+      val knownSecondary = mshrEngine.hasRefill(addr.lineAddr)
       val canAdmit = mshrEngine.freeWaitCount >= need && (knownSecondary || (
         mshrEngine.freeMshrCount >= need &&
           mshrEngine.freeCmdCount >= need &&
@@ -110,7 +108,7 @@ class ReadOnlyCache(
 
       when(isValid) {
         assert(
-          !mshrEngine.hasActiveSource(cur.source),
+          !mshrEngine.hasInflightSource(cur.source),
           "ReadOnlyCache requires at most 1 in-flight transaction per BMB source"
         )
       }

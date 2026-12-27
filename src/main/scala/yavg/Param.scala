@@ -30,8 +30,8 @@ case class YavgSocketParam(
     coreNum: Int = 1,
     sharedMemSize: BigInt = 1024 KiB,
     memDataWidth: Int = 128,
-    iCacheParam: CacheParam = CacheParam(sizeBytes = 4 * 1024, lineBytes = 32, ways = 2),
-    dCacheParam: CacheParam = CacheParam(sizeBytes = 16 * 1024, lineBytes = 32, ways = 2)
+    iCacheParam: CacheParam = CacheParam(sizeBytes = 4 * 1024, lineBytes = 32, ways = 2, mshrCount = 2, waitCount = 4),
+    dCacheParam: CacheParam = CacheParam(sizeBytes = 16 * 1024, lineBytes = 32, ways = 2, mshrCount = 8, waitCount = 16)
 ) {
   val totalWarpNum: Int = coreNum * coreParam.warpNum
   val totalThreadNum: Int = totalWarpNum * coreParam.threadNumPerWarp
