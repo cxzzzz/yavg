@@ -122,15 +122,10 @@ class YavgSocket(
     )
 
     for (cidx <- 0 until sp.coreNum) {
-      val fetchMem = cores(cidx).host[FetchService].memIf
-      iCaches(cidx).io.cpu.cmd << fetchMem.cmd.decouple()
-      fetchMem.rsp << iCaches(cidx).io.cpu.rsp
+      iCaches(cidx).io.cpu << cores(cidx).host[FetchService].memIf.decouple(cmd = true)
       simdDecoders(cidx).io.input << cores(cidx).host[LoadStoreService].memIf
-      // LoadStorePlugin registers memIf.cmd via m2sPipe, so SMEM only needs cmdReady isolation.
-      sharedMem.io.bus << simdDecoders(cidx).io.outputs(0).removeOffset(sharedMemMap).pipelined(cmdReady = true)
-      val mmioIn = simdDecoders(cidx).io.outputs(1)
-      mmioSerializers(cidx).io.input.cmd << mmioIn.cmd.decouple()
-      mmioIn.rsp << mmioSerializers(cidx).io.input.rsp
+      sharedMem.io.bus << simdDecoders(cidx).io.outputs(0).removeOffset(sharedMemMap).decouple(cmd = true)
+      mmioSerializers(cidx).io.input << simdDecoders(cidx).io.outputs(1).decouple(cmd = true)
       localRemappers(cidx).io.input << simdDecoders(cidx).io.outputs(2)
       coalescers(cidx).io.input << localRemappers(cidx).io.output.pipelined(
         cmdValid = true,
@@ -140,8 +135,7 @@ class YavgSocket(
       )
     }
 
-    dCache.io.cpu.cmd << coalescers.head.io.output.cmd.decouple()
-    coalescers.head.io.output.rsp << dCache.io.cpu.rsp.m2sPipe()
+    dCache.io.cpu << coalescers.head.io.output.decouple(cmd = true).pipelined(rspValid = true)
 
     // 32-bit CTRL/MMIO interconnect: routes serialized MMIO traffic between socketCtrl and external io.mmio.
     val mmioIc = BmbInterconnectGenerator()

@@ -4,6 +4,8 @@ import spinal.core._
 import spinal.lib._
 import spinal.lib.bus.misc.SizeMapping
 
+import yavg.rtl.lib.StreamExt._
+
 case class SimdBusParameter(
     addressWidth: Int,
     dataWidth: Int,
@@ -81,6 +83,13 @@ case class SimdBus(p: SimdBusParameter) extends Bundle with IMasterSlave {
     val ret = SimdBus(p)
     ret.cmd << this.cmd.pipelined(m2s = cmdValid, s2m = cmdReady)
     this.rsp << ret.rsp.pipelined(m2s = rspValid, s2m = rspReady)
+    ret
+  }
+
+  def decouple(cmd: Boolean = false, rsp: Boolean = false): SimdBus = {
+    val ret = SimdBus(p)
+    ret.cmd << (if (cmd) this.cmd.decouple() else this.cmd)
+    this.rsp << (if (rsp) ret.rsp.decouple() else ret.rsp)
     ret
   }
 }

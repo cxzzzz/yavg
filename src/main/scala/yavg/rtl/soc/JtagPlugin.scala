@@ -5,6 +5,7 @@ import spinal.lib._
 import spinal.lib.bus.bmb._
 import spinal.lib.com.jtag.Jtag
 import spinal.lib.system.debugger.{JtagBridge, SystemDebugger, SystemDebuggerConfig}
+import yavg.rtl.lib.StreamExt._
 import yavg.rtl.lib.plugin.FiberPlugin
 
 class JtagBmbDebugger(c: SystemDebuggerConfig) extends Component {
@@ -104,7 +105,7 @@ class JtagPlugin(val dbgConfig: SystemDebuggerConfig = SystemDebuggerConfig())
   val logic = during build new Area {
     val debugger = new JtagBmbDebugger(dbgConfig)
     debugger.io.jtag <> jtagIo
-    pre.masterPort.connect(debugger.io.bus)
+    pre.masterPort.connect(debugger.io.bus.decouple(cmd = true))
   }
 
   override def debugger: JtagBmbDebugger = logic.debugger

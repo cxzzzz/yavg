@@ -12,7 +12,7 @@ import yavg.rtl.core.schedule.ScheduleService
 // bitsPerCycle = radixBits * stagesPerCycle; skipChunkBits = 0 disables leading-zero skip.
 case class IntDivParam(
     radixBits: Int = 2,
-    stagesPerCycle: Int = 2,
+    stagesPerCycle: Int = 1,
     skipChunkBits: Int = 4
 ) {
   def bitsPerCycle: Int = radixBits * stagesPerCycle
