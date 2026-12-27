@@ -927,6 +927,114 @@ class ReadWriteCacheCases extends AnyFlatSpec with Matchers {
     }
   }
 
+  for (
+    (desc, param, cpuWidth) <- Seq(
+      ("burstLen=1 (256b)", CacheParam(sizeBytes = 256, lineBytes = 32, ways = 1), 256),
+      ("burstLen=4 (64b)", CacheParam(sizeBytes = 256, lineBytes = 32, ways = 1), 64)
+    )
+  ) {
+    s"ReadWriteCache ($desc)" should "keep victim store hits and concurrent refills coherent across all cycle offsets" in {
+      val cpuParam = makeCpuParam(dataWidth = cpuWidth, sourceCount = 4, contextWidth = 4)
+      val beatBytes = cpuWidth / 8
+      val fullMask = (BigInt(1) << beatBytes) - 1
+      val setStride = param.sets * param.lineBytes
+      val lineY = 0x0000
+      val lineX = setStride
+
+      SimConfig
+        .compile(new ReadWriteCache(param, cpuParam, writeQueueDepth = 4, mshrCount = 2, waitCount = 4))
+        .doSim(s"rwcache_victim_store_refill_race_$cpuWidth") { dut =>
+          val cd = dut.clockDomain
+          cd.forkStimulus(10)
+          initInputs(dut.io.cpu, dut.io.invalidate)
+
+          val backing = new ByteMem
+          val stats = new MemStats
+          attachBmbMonitors(
+            dut.io.cpu,
+            dut.io.mem,
+            param.lineBytes,
+            cd,
+            backing,
+            stats,
+            timing = BmbSimResponder.Timing.Fixed(responseDelay = 8, interBeatDelay = 0)
+          )
+          cd.waitSampling(2)
+
+          var expectedWrites = 0
+          for (delay <- 0 to 14) {
+            val valY0 = BigInt(0x11110000L + delay)
+            val valY1 = BigInt(0x22220000L + delay)
+            val valX = BigInt(0x33330000L + delay)
+            doInvalidate(dut.io.invalidate, cd)
+            backing.writeBeat(lineY, beatBytes, valY0, fullMask)
+            backing.writeBeat(lineX, beatBytes, valX, fullMask)
+
+            // Warm lineY into the only way of set 0
+            issueSingle(dut.io.cpu, cd, Req(isWrite = false, addr = lineY, source = 0, ctx = 1))._1 shouldBe valY0
+
+            // Issue read miss to lineX (maps to same set 0 / victim way 0)
+            driveCpuCmd(dut.io.cpu, Req(isWrite = false, addr = lineX, ctx = 2), src = 0)
+            cd.waitSamplingWhere(dut.io.cpu.cmd.ready.toBoolean)
+            dut.io.cpu.cmd.valid #= false
+
+            var gotX = false
+            var gotY = false
+            def checkRsp(): Unit = {
+              if (dut.io.cpu.rsp.valid.toBoolean && dut.io.cpu.rsp.ready.toBoolean) {
+                dut.io.cpu.rsp.source.toInt match {
+                  case 0 =>
+                    dut.io.cpu.rsp.data.toBigInt shouldBe valX
+                    gotX = true
+                  case 1 =>
+                    gotY = true
+                  case other =>
+                    fail(s"Unexpected response source $other at delay=$delay")
+                }
+              }
+            }
+
+            // Wait `delay` cycles so store to victim lineY collides before, on, and after refill beat 0
+            for (_ <- 0 until delay) {
+              cd.waitSampling()
+              checkRsp()
+            }
+
+            driveCpuCmd(dut.io.cpu, Req(isWrite = true, addr = lineY, data = valY1, mask = fullMask, ctx = 3), src = 1)
+            var accepted = false
+            while (!accepted) {
+              cd.waitSampling()
+              checkRsp()
+              if (dut.io.cpu.cmd.ready.toBoolean) accepted = true
+            }
+            dut.io.cpu.cmd.valid #= false
+            expectedWrites += 1
+
+            var guard = 0
+            while (!(gotX && gotY)) {
+              assert(guard < 200, s"Timed out waiting for concurrent X/Y responses at delay=$delay")
+              cd.waitSampling()
+              checkRsp()
+              guard += 1
+            }
+
+            waitWritesDrained(cd, stats, expectedWrites)
+
+            // Line X in cache must remain intact (never corrupted by victim store Y1)
+            val readsBeforeX = stats.readCmds
+            issueSingle(dut.io.cpu, cd, Req(isWrite = false, addr = lineX, source = 2, ctx = 4))._1 shouldBe valX
+            stats.readCmds shouldBe readsBeforeX
+
+            // Line Y must reflect the written value valY1
+            issueSingle(dut.io.cpu, cd, Req(isWrite = false, addr = lineY, source = 3, ctx = 5))._1 shouldBe valY1
+          }
+
+          stats.rawViolation shouldBe None
+          stats.stabilityViolation shouldBe None
+        }
+    }
+  }
+
   "ReadWriteCache" should "trip hardware assertion on duplicate in-flight BMB source" in {
     val param = CacheParam(sizeBytes = 256, lineBytes = 32, ways = 2)
     val cpuParam = makeCpuParam(dataWidth = 64, sourceCount = 4)

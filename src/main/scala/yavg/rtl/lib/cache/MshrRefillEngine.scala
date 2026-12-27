@@ -121,7 +121,8 @@ private[cache] class MshrRefillEngine(
     cmd.last := True
   }
 
-  // Streams refill beats directly into CacheArrays; on last beat installs tag and wakes waiters.
+  // Streams refill beats directly into CacheArrays; invalidates multi-beat victims on beat 0
+  // and installs tag / wakes waiters on the last beat.
   private val refill = new CtrlArea {
     val rsp = get(rspBuf)
     val mshrId = rsp.context.asUInt
@@ -130,10 +131,16 @@ private[cache] class MshrRefillEngine(
     val isLastBeat = beat === (layout.burstLen - 1)
 
     writeTag.setIdle()
+    invalidateWay.setIdle()
 
     put(writeData, synchronous = true) { w =>
       w.assignSome(way = mshr.victimWay, set = mshr.set, beat = beat, data = rsp.data)
       if (withWriteMask) w.mask.setAll()
+    }
+    if (layout.burstLen > 1) {
+      when(beat === 0) {
+        put(invalidateWay)(way = mshr.victimWay, set = mshr.set)
+      }
     }
     when(isLastBeat) {
       put(writeTag)(way = mshr.victimWay, set = mshr.set, tag = mshr.tag)
@@ -171,11 +178,9 @@ private[cache] class MshrRefillEngine(
     val freeWaitId = OHToUInt(OHMasking.first(~waitValid))
 
     cmdFifo.io.push.setIdle()
-    invalidateWay.setIdle()
 
     when(!isSecondary) {
       put(cmdFifo.io.push, synchronous = true)(_ := freeMshrId)
-      put(invalidateWay)(way = miss.victimWay, set = addr.set)
     }
 
     when(isFiring) {

@@ -118,7 +118,7 @@ class ReadWriteCache(
 
   private val rspPipe = Stream(Fragment(BmbRsp(cpuParam)))
 
-  arrays.writeData.withPriority(1) << mshrEngine.writeData
+  arrays.writeData << mshrEngine.writeData
   arrays.writeTag << mshrEngine.writeTag
   arrays.invalidateWay << mshrEngine.invalidateWay
 
@@ -231,8 +231,12 @@ class ReadWriteCache(
         // Default synchronous=false decouples writeEngine.push (318-bit CE) from tagMems/hit while
         // synchronous rspPipe still guarantees write responses never precede commit.
         put(writeEngine.push)(address = cmd.address, data = cmd.data, mask = writeMask)
+        // Store hits outrank refill writes so a same-cycle refill cannot overwrite victimWay
+        // before a pending store hit retires.
         when(hit) {
-          put(arrays.writeData)(way = hitWay, set = addr.set, beat = addr.beat, data = cmd.data, mask = writeMask)
+          put(arrays.writeData.withPriority(1))(
+            way = hitWay, set = addr.set, beat = addr.beat, data = cmd.data, mask = writeMask
+          )
         }
       } elsewhen (!hit) {
         val victimWay = arrays.selectVictim(addr.set, mshrEngine.reservedWays(addr.set))
