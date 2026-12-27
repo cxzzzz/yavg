@@ -28,7 +28,7 @@ private[cache] case class CacheWaySet(layout: CacheLayout) extends Bundle {
 private[cache] class CacheArrays(layout: CacheLayout, withMask: Boolean) extends Area {
   val invalidate = Bool()
 
-  val writeData = StreamSink(CacheDataWrite(layout, withMask), StreamArbiterFactory().lowerFirst).freeRun()
+  val writeData = StreamSink(CacheDataWrite(layout, withMask)).freeRun()
   private val dataMems = Seq.fill(layout.ways)(Mem(Bits(layout.beatBits bits), layout.sets * layout.burstLen))
 
   writeData.onFire { w =>

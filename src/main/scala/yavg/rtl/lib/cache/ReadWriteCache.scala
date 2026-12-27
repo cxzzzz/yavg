@@ -118,8 +118,7 @@ class ReadWriteCache(
 
   private val rspPipe = Stream(Fragment(BmbRsp(cpuParam)))
 
-  // Register refill writeData first so refills win lowerFirst arbitration over frontend write hits.
-  arrays.writeData << mshrEngine.writeData
+  arrays.writeData.withPriority(1) << mshrEngine.writeData
   arrays.writeTag << mshrEngine.writeTag
   arrays.invalidateWay << mshrEngine.invalidateWay
 

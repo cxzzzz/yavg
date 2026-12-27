@@ -389,7 +389,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
     }
   }
 
-  it should "support FSM put, conditional driveFrom/translateFrom (continueWhen), and << with lowerFirst" in {
+  it should "support FSM put, conditional driveFrom/translateFrom (continueWhen), and << with priority ordering" in {
     class Dut extends Component {
       val io = new Bundle {
         val startFsm = in Bool ()
@@ -399,9 +399,12 @@ class SinkCases extends AnyFlatSpec with Matchers {
         val in2 = slave Stream Packet()
         val dst = master Stream Packet()
       }
-      val sink = StreamSink(Packet()) // default lowerFirst
+      val sink = StreamSink(Packet())
 
-      // Caller 0: FSM using StreamSink.put directly without dummy Event
+      // Caller 2 (lowest priority 0, registered first to prove priority beats registration order): <<
+      sink << io.in2
+
+      // Caller 0 (highest priority 2): FSM using StreamSink.withPriority.put directly without dummy Event
       val fsmBusy = RegInit(False)
       val fsmDone = RegInit(False)
       fsmDone := False
@@ -409,7 +412,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
         fsmBusy := True
       }
       when(fsmBusy) {
-        val req = sink.put { p =>
+        val req = sink.withPriority(2).put { p =>
           p.id := 0
           p.data := 0x0010
         }
@@ -420,17 +423,14 @@ class SinkCases extends AnyFlatSpec with Matchers {
       }
       io.fsmDone := fsmDone
 
-      // Caller 1: conditional translateFrom (stalls rawIn when gate == false)
+      // Caller 1 (middle priority 1): conditional translateFrom (stalls rawIn when gate == false)
       when(io.gate) {
         val offset = U(0x0100, 16 bits)
-        sink.translateFrom(io.rawIn) { (p, d) =>
+        sink.withPriority(1).translateFrom(io.rawIn) { (p, d) =>
           p.id := 1
           p.data := d + offset
         }
       }
-
-      // Caller 2: <<
-      sink << io.in2
 
       io.dst << sink.stream
     }
@@ -495,7 +495,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
     }
   }
 
-  it should "arbitrate fairly with roundRobin and support freeRun().onFire" in {
+  it should "arbitrate fairly among equal-priority callers and support freeRun().onFire" in {
     class Dut extends Component {
       val io = new Bundle {
         val t0 = slave(Event)
@@ -504,7 +504,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
         val lastId = out UInt (4 bits)
         val lastData = out UInt (16 bits)
       }
-      val sink = StreamSink(Packet(), StreamArbiterFactory().roundRobin).freeRun()
+      val sink = StreamSink(Packet()).freeRun()
       val regFired = RegInit(False)
       val regId = Reg(UInt(4 bits)) init 0
       val regData = Reg(UInt(16 bits)) init 0
@@ -545,6 +545,127 @@ class SinkCases extends AnyFlatSpec with Matchers {
       for (i <- 1 until observed.length) {
         observed(i) should not be observed(i - 1)
       }
+    }
+  }
+
+  it should "arbitrate strictly across priority groups, round-robin within groups, and hold lock under backpressure" in {
+    class Dut extends Component {
+      val io = new Bundle {
+        val hi0 = slave Stream Packet()
+        val hi1 = slave Stream Packet()
+        val mid0 = slave Stream Packet()
+        val mid1 = slave Stream Packet()
+        val lo = slave Stream Packet()
+        val ctrlIn = slave Stream UInt(16 bits)
+        val out = master Stream Packet()
+      }
+      val sink = StreamSink(Packet())
+
+      // Deliberately register lower priorities before higher ones and include negative priority.
+      sink.withPriority(-1) << io.lo
+      sink << io.mid0
+      sink << io.mid1
+      sink.withPriority(1) << io.hi0
+      sink.withPriority(1) << io.hi1
+
+      val pipe = new PipelineArea {
+        val dataKey = Payload(UInt(16 bits))
+        val inNode = Node()
+        val ctrl = CtrlLink()
+        inNode >> ctrl
+        ctrl.down.ready := True
+        inNode.driveFrom(io.ctrlIn) { (n, d) => n(dataKey) := d }
+        val stage = new ctrl.Area {
+          put(sink.withPriority(2))(id = U(9, 4 bits), data = this(dataKey))
+        }
+      }
+      pipe.build()
+
+      io.out << sink.stream
+    }
+
+    simConfig.compile(new Dut).doSim("stream_sink_priority_groups") { dut =>
+      dut.clockDomain.forkStimulus(10)
+      def idleAll(): Unit = {
+        dut.io.hi0.valid #= false
+        dut.io.hi1.valid #= false
+        dut.io.mid0.valid #= false
+        dut.io.mid1.valid #= false
+        dut.io.lo.valid #= false
+        dut.io.ctrlIn.valid #= false
+      }
+      idleAll()
+      dut.io.hi0.id #= 1; dut.io.hi0.data #= 0x1001
+      dut.io.hi1.id #= 2; dut.io.hi1.data #= 0x1002
+      dut.io.mid0.id #= 3; dut.io.mid0.data #= 0x2003
+      dut.io.mid1.id #= 4; dut.io.mid1.data #= 0x2004
+      dut.io.lo.id #= 5; dut.io.lo.data #= 0x3005
+      dut.io.ctrlIn.payload #= 0x9009
+      dut.io.out.ready #= true
+      dut.clockDomain.waitSampling()
+
+      // 1. Highest priority CtrlLink.put (prio 2) beats everything else
+      dut.io.ctrlIn.valid #= true
+      dut.io.hi0.valid #= true
+      dut.io.mid0.valid #= true
+      dut.io.lo.valid #= true
+      sleep(1)
+      dut.io.out.valid.toBoolean shouldBe true
+      dut.io.out.id.toInt shouldBe 9
+      dut.io.out.data.toInt shouldBe 0x9009
+      dut.clockDomain.waitSampling()
+      dut.io.ctrlIn.valid #= false
+
+      // 2. Priority 1 group strictly beats prio 0 and -1, and round-robins between hi0/hi1
+      dut.io.hi0.valid #= true
+      dut.io.hi1.valid #= true
+      dut.io.mid0.valid #= true
+      dut.io.mid1.valid #= true
+      dut.io.lo.valid #= true
+      val hiSeq = mutable.ArrayBuffer[Int]()
+      for (_ <- 0 until 4) {
+        sleep(1)
+        hiSeq += dut.io.out.id.toInt
+        dut.clockDomain.waitSampling()
+      }
+      hiSeq.toSet shouldBe Set(1, 2)
+      for (i <- 1 until hiSeq.length) {
+        hiSeq(i) should not be hiSeq(i - 1)
+      }
+
+      // 3. Drop prio 1 -> prio 0 group beats prio -1 and round-robins between mid0/mid1
+      dut.io.hi0.valid #= false
+      dut.io.hi1.valid #= false
+      val midSeq = mutable.ArrayBuffer[Int]()
+      for (_ <- 0 until 4) {
+        sleep(1)
+        midSeq += dut.io.out.id.toInt
+        dut.clockDomain.waitSampling()
+      }
+      midSeq.toSet shouldBe Set(3, 4)
+      for (i <- 1 until midSeq.length) {
+        midSeq(i) should not be midSeq(i - 1)
+      }
+
+      // 4. Drop prio 0 -> prio -1 wins; verify backpressure holds payload even if prio 2 asserts mid-stall
+      dut.io.mid0.valid #= false
+      dut.io.mid1.valid #= false
+      dut.io.out.ready #= false
+      sleep(1)
+      dut.io.out.valid.toBoolean shouldBe true
+      dut.io.out.id.toInt shouldBe 5
+      dut.clockDomain.waitSampling()
+
+      dut.io.ctrlIn.valid #= true
+      sleep(1)
+      dut.io.out.id.toInt shouldBe 5 // transactionLock keeps lo stable until fired
+      dut.io.out.ready #= true
+      dut.clockDomain.waitSampling()
+
+      // After lo fires, prio 2 takes over immediately
+      sleep(1)
+      dut.io.out.id.toInt shouldBe 9
+      dut.clockDomain.waitSampling()
     }
   }
 
@@ -613,7 +734,7 @@ class SinkCases extends AnyFlatSpec with Matchers {
         val out = master Stream Packet()
       }
       val area = new ResetArea(io.softReset, cumulative = true) {
-        val sink = StreamSink(Packet(), StreamArbiterFactory().roundRobin)
+        val sink = StreamSink(Packet())
         sink.driveFrom(io.t0) { p =>
           p.id := 0
           p.data := 0x00a0
@@ -812,8 +933,8 @@ class SinkCases extends AnyFlatSpec with Matchers {
         val contender = slave Stream Packet()
         val side = master Stream Packet()
       }
-      val sink = StreamSink(Packet()) // 2 callers: contender (idx 0) + pipeline (idx 1)
-      sink << io.contender
+      val sink = StreamSink(Packet()) // 2 callers: contender (prio 1) + pipeline (prio 0)
+      sink.withPriority(1) << io.contender
       io.side << sink.stream
 
       val pipe = new PipelineArea {

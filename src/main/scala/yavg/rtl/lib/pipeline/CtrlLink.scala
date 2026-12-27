@@ -7,7 +7,7 @@ import spinal.core._
 import spinal.lib.{Event, Flow, NoData, Stream, traversableOnceBoolPimped}
 import spinal.lib.misc.pipeline.{CtrlApi, Node}
 
-import yavg.rtl.lib.{FlowSink, PortPut, SinkPut, StreamSink}
+import yavg.rtl.lib.{FlowSink, PortPut, SinkPut, StreamSink, StreamSinkPort}
 
 /** Shared channel-handshake primitives (`get` / `put`) mixed into both `CtrlLink.Area` and `CtrlArea`. */
 trait CtrlOps {
@@ -28,11 +28,11 @@ trait CtrlOps {
 
   def put[T <: Data](sink: FlowSink[T]): SinkPut[T, Flow[T]] = ctrlTarget.put(sink)
   def put[T <: Data](sink: FlowSink[T], cond: Bool): SinkPut[T, Flow[T]] = ctrlTarget.put(sink, cond)
-  def put[T <: Data](sink: StreamSink[T]): SinkPut[T, Stream[T]] = ctrlTarget.put(sink)
-  def put[T <: Data](sink: StreamSink[T], cond: Bool): SinkPut[T, Stream[T]] = ctrlTarget.put(sink, cond)
-  def put[T <: Data](sink: StreamSink[T], synchronous: Boolean): SinkPut[T, Stream[T]] =
+  def put[T <: Data](sink: StreamSinkPort[T]): SinkPut[T, Stream[T]] = ctrlTarget.put(sink)
+  def put[T <: Data](sink: StreamSinkPort[T], cond: Bool): SinkPut[T, Stream[T]] = ctrlTarget.put(sink, cond)
+  def put[T <: Data](sink: StreamSinkPort[T], synchronous: Boolean): SinkPut[T, Stream[T]] =
     ctrlTarget.put(sink, synchronous)
-  def put[T <: Data](sink: StreamSink[T], cond: Bool, synchronous: Boolean): SinkPut[T, Stream[T]] =
+  def put[T <: Data](sink: StreamSinkPort[T], cond: Bool, synchronous: Boolean): SinkPut[T, Stream[T]] =
     ctrlTarget.put(sink, cond, synchronous)
   def put[T <: Data](flow: Flow[T]): PortPut[T, Flow[T]] = ctrlTarget.put(flow)
   def put[T <: Data](flow: Flow[T], cond: Bool): PortPut[T, Flow[T]] = ctrlTarget.put(flow, cond)
@@ -169,11 +169,11 @@ class CtrlLink(up: Node, down: Node)
 
   // SpinalHDL StreamArbiter (portCount > 1) has ready depending on valid;
   // use synchronous = false when the sink may have 2+ callers to avoid combinational loops.
-  def put[T <: Data](sink: StreamSink[T]): SinkPut[T, Stream[T]] = put(sink, True, false)
-  def put[T <: Data](sink: StreamSink[T], cond: Bool): SinkPut[T, Stream[T]] = put(sink, cond, false)
-  def put[T <: Data](sink: StreamSink[T], synchronous: Boolean): SinkPut[T, Stream[T]] =
+  def put[T <: Data](sink: StreamSinkPort[T]): SinkPut[T, Stream[T]] = put(sink, True, false)
+  def put[T <: Data](sink: StreamSinkPort[T], cond: Bool): SinkPut[T, Stream[T]] = put(sink, cond, false)
+  def put[T <: Data](sink: StreamSinkPort[T], synchronous: Boolean): SinkPut[T, Stream[T]] =
     put(sink, True, synchronous)
-  def put[T <: Data](sink: StreamSink[T], cond: Bool, synchronous: Boolean): SinkPut[T, Stream[T]] =
+  def put[T <: Data](sink: StreamSinkPort[T], cond: Bool, synchronous: Boolean): SinkPut[T, Stream[T]] =
     sink.driveFrom(makePutEvent(cond, synchronous))
 
   // Thin stateless helpers for driving master Flow/Stream outputs (caller owns explicit setIdle() in branches).
