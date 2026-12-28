@@ -16,7 +16,14 @@ module top(
     Gowin_PLL u_pll(
         .clkin(clk),
         .init_clk(clk),
-        .clkout0(yavg_clk)
+        .enclk0(1'b0),
+        .enclk1(1'b1),
+        .enclk2(1'b0),
+        .clkout0(),
+        .clkout1(yavg_clk),
+        .clkout2(),
+        .lock(),
+        .reset(!resetn)
     );
 
     always @(posedge yavg_clk or negedge resetn) begin

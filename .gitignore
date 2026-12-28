@@ -66,6 +66,10 @@ __pycache__/
 # Local editor/temp files
 *.swp
 
-# Gowin PLL implementation generated locally from gowin_pll.mod
+# Gowin IP implementations generated locally from .mod / .ipc
 fpga/tang_console_138k/src/gowin_pll/gowin_pll_mod.v
 fpga/tang_console_138k/src/gowin_pll/*_tmp.v
+fpga/tang_console_138k/src/ddr3_memory_interface/ddr3_memory_interface.v
+fpga/tang_console_138k/src/ddr3_memory_interface/ddr3_memory_interface.vo
+fpga/tang_console_138k/src/ddr3_memory_interface/*_tmp.v
+fpga/tang_console_138k/src/ddr3_memory_interface/temp/

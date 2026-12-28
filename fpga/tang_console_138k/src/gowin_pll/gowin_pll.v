@@ -1,22 +1,38 @@
 module Gowin_PLL(
     clkin,
     init_clk,
-    clkout0
+    enclk0,
+    enclk1,
+    enclk2,
+    clkout0,
+    clkout1,
+    clkout2,
+    lock,
+    reset
 );
-
 
 input clkin;
 input init_clk;
+input enclk0;
+input enclk1;
+input enclk2;
 output clkout0;
-wire lock;
+output clkout1;
+output clkout2;
+output lock;
+input reset;
 wire [5:0] icpsel;
 wire [2:0] lpfres;
 wire pll_lock;
 wire pll_rst;
 
-
-    Gowin_PLL_MOD u_pll(
+    Gowin_PLL_MOD u_pll_mod(
+        .enclk0(enclk0),
+        .enclk1(enclk1),
+        .enclk2(enclk2),
         .clkout0(clkout0),
+        .clkout1(clkout1),
+        .clkout2(clkout2),
         .lock(pll_lock),
         .clkin(clkin),
         .reset(pll_rst),
@@ -25,10 +41,9 @@ wire pll_rst;
         .lpfcap(2'b00)
     );
 
-
     PLL_INIT u_pll_init(
         .CLKIN(init_clk),
-        .I_RST(1'b0),
+        .I_RST(reset),
         .O_RST(pll_rst),
         .PLLLOCK(pll_lock),
         .O_LOCK(lock),
@@ -36,7 +51,6 @@ wire pll_rst;
         .LPFRES(lpfres)
     );
     defparam u_pll_init.CLK_PERIOD = 20;
-    defparam u_pll_init.MULTI_FAC = 13;
-
+    defparam u_pll_init.MULTI_FAC = 16;
 
 endmodule
