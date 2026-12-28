@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "yavg-host"
+version = "0.1.0"
+description = "Host JTAG loader and runtime control CLI for YAVG FPGA bring-up"
+requires-python = ">=3.10"
+dependencies = [
+    "pyelftools>=0.31",
+    "pyftdi>=0.55",
+    "pyserial>=3.5",
+]
+
+[project.scripts]
+yavg-host = "yavg_host.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/yavg_host"]
