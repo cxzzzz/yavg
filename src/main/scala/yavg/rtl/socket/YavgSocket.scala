@@ -127,17 +127,12 @@ class YavgSocket(
       iCaches(cidx).io.cpu << cores(cidx).host[FetchService].memIf.decouple(cmd = true)
       simdDecoders(cidx).io.input << cores(cidx).host[LoadStoreService].memIf
       sharedMem.io.bus << simdDecoders(cidx).io.outputs(0).removeOffset(sharedMemMap).decouple(cmd = true)
-      mmioSerializers(cidx).io.input << simdDecoders(cidx).io.outputs(1).decouple(cmd = true)
+      mmioSerializers(cidx).io.input << simdDecoders(cidx).io.outputs(1).decouple(cmd = true, rsp = true)
       localRemappers(cidx).io.input << simdDecoders(cidx).io.outputs(2)
-      coalescers(cidx).io.input << localRemappers(cidx).io.output.pipelined(
-        cmdValid = true,
-        cmdReady = true,
-        rspValid = true,
-        rspReady = true
-      )
+      coalescers(cidx).io.input << localRemappers(cidx).io.output.decouple(cmd = true, rsp = true)
     }
 
-    dCache.io.cpu << coalescers.head.io.output.decouple(cmd = true).pipelined(rspValid = true)
+    dCache.io.cpu << coalescers.head.io.output.decouple(cmd = true, rsp = true)
 
     // 32-bit CTRL/MMIO interconnect: routes serialized MMIO traffic between socketCtrl and external io.mmio.
     val mmioIc = BmbInterconnectGenerator()
