@@ -94,18 +94,12 @@ class BmbToGowinDdr3App(
   }
   assert(!rdOverflow, "BmbToGowinDdr3App rdDataFifo overflow")
 
-  // Decouple DDR3 cmd and write channels so `issue` can fire all outputs atomically (synchronous = true)
-  // without combinational valid->ready coupling to the encrypted Gowin DDR3 IP.
-  val ddrCmd = Stream(GowinDdr3Cmd(ddrCfg))
-  val ddrWrite = Stream(Fragment(GowinDdr3WriteData(ddrCfg)))
-  io.ddr.cmd << ddrCmd.decouple()
-  io.ddr.write << ddrWrite.decouple()
-
   val cmdArea = new PipelineArea {
     val issueCtrl = CtrlLink()
     val IN_CMD = Payload(Fragment(BmbCmd(bmbParam)))
 
-    issueCtrl.up.driveFrom(io.bmb.cmd) { (node, cmd) =>
+    // Cut timing path between upstream BmbCcFifo/BmbUpSizer and DDR3 ready / rspMetaFifo.
+    issueCtrl.up.driveFrom(io.bmb.cmd.decouple()) { (node, cmd) =>
       node(IN_CMD) := cmd
     }
     issueCtrl.down.ready := True
@@ -118,27 +112,26 @@ class BmbToGowinDdr3App(
       val beatIdx = Reg(UInt(beatsMinusOne.getWidth bits)) init 0
       val isLastBeat = isWrite ? bmbCmd.last | (beatIdx === beatsMinusOne)
 
-      ddrWrite.setIdle()
       rspMetaFifo.io.push.setIdle()
 
-      haltWhen(!io.ddr.calibDone)
+      // Gowin DDR3 requires write cmd_en and wr_data_en to assert together only when both are ready.
+      val ddrReady = io.ddr.cmd.ready && (!isWrite || io.ddr.write.ready)
+      haltWhen(!io.ddr.calibDone || !ddrReady)
       // Read bursts arrive as a single BMB cmd; replicate it in-place until every beat is issued.
       duplicateWhen(!isWrite && !isLastBeat)
 
       val wordIdx = bmbCmd.address(access.addressWidth - 1 downto wordShift) + beatIdx.resized
-      put(ddrCmd, synchronous = true)(
-        opcode = isWrite ? GowinDdr3Cmd.Opcode.WRITE | GowinDdr3Cmd.Opcode.READ,
-        address = (wordIdx << ddrCfg.addrShift).resized,
-        burst = False
-      )
-      when(isWrite) {
-        put(ddrWrite, synchronous = true) { w =>
-          w.fragment.data := (if (access.canWrite) bmbCmd.data else B(0, ddrCfg.dataWidth bits))
-          // Gowin wr_data_mask is active-high mask (1 = masked), opposite of BMB active-high byte enable.
-          w.fragment.mask := (if (access.canWrite && access.canMask) ~bmbCmd.mask else B(0, ddrCfg.maskWidth bits))
-          w.last := True
-        }
-      }
+      io.ddr.cmd.valid := down.isFiring
+      io.ddr.cmd.opcode := isWrite ? GowinDdr3Cmd.Opcode.WRITE | GowinDdr3Cmd.Opcode.READ
+      io.ddr.cmd.address := (wordIdx << ddrCfg.addrShift).resized
+      io.ddr.cmd.burst := False
+
+      io.ddr.write.valid := down.isFiring && isWrite
+      io.ddr.write.fragment.data := (if (access.canWrite) bmbCmd.data else B(0, ddrCfg.dataWidth bits))
+      // Gowin wr_data_mask is active-high mask (1 = masked), opposite of BMB active-high byte enable.
+      io.ddr.write.fragment.mask := (if (access.canWrite && access.canMask) ~bmbCmd.mask else B(0, ddrCfg.maskWidth bits))
+      io.ddr.write.last := True
+
       when(!isWrite || bmbCmd.last) {
         put(rspMetaFifo.io.push, synchronous = true)(
           isWrite = isWrite,
@@ -149,7 +142,7 @@ class BmbToGowinDdr3App(
       }
 
       when(down.isFiring) {
-        beatIdx := isLastBeat ? U(0) | (beatIdx + 1)
+        beatIdx := (isLastBeat ? U(0) | (beatIdx + 1)).resized
       }
     }
 

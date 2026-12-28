@@ -153,4 +153,6 @@ class BmbMemPortPlugin(
     p.connect(extBus)
     p.setSimBackend(SocSlaveSimBackend.ExternalBmb(() => extBus))
   }
+
+  def bus: Bmb = logic.extBus
 }
