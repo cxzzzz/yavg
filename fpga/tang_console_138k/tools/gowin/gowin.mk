@@ -6,6 +6,7 @@ BUILD_TCL ?= $(GOWIN_TOOLS_DIR)/build-project.tcl
 
 GOWIN_SH ?= gw_sh
 PROGRAMMER_CLI ?= programmer_cli
+QT_QPA_PLATFORM ?= offscreen
 
 DEVICE ?= GW5AST-138B
 FREQ ?= 2.5MHz
@@ -15,6 +16,7 @@ LOCATION ?=
 
 export LOCATION
 export PROGRAMMER_CLI
+export QT_QPA_PLATFORM
 
 .PHONY: all build synth program-sram scan scan-cables clean
 
@@ -27,9 +29,6 @@ synth:
 	$(GOWIN_SH) $(BUILD_TCL) $(GPRJ) syn
 
 program-sram:
-	@if [ -x "$(TARGET_DIR)/tools/program/ftdi-mode.sh" ]; then \
-		"$(TARGET_DIR)/tools/program/ftdi-mode.sh" status; \
-	fi
 	$(TARGET_DIR)/tools/program/program-sram.sh $(FS) $(DEVICE) $(FREQ) $(CABLE_INDEX)
 
 scan scan-cables:

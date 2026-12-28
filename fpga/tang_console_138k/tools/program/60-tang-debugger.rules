@@ -1,0 +1,6 @@
+# Sipeed USB Debugger (BL616 FT2232 0403:6010):
+# - Interface 00 (Channel A): unbind ftdi_sio for JTAG (programmer_cli / openFPGALoader)
+# - Interface 01 (Channel B): keep ftdi_sio bound for UART (/dev/tang_uart)
+SUBSYSTEM=="usb", ATTR{idVendor}=="0403", ATTR{idProduct}=="6010", ATTR{manufacturer}=="SIPEED", MODE="0666"
+ACTION=="add|bind|change", SUBSYSTEM=="usb", DRIVER=="ftdi_sio", ATTR{bInterfaceNumber}=="00", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6010", ATTRS{manufacturer}=="SIPEED", RUN+="/bin/sh -c 'echo -n $kernel > /sys/bus/usb/drivers/ftdi_sio/unbind'"
+SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="0403", ENV{ID_MODEL_ID}=="6010", ENV{ID_VENDOR}=="SIPEED", ENV{ID_USB_INTERFACE_NUM}=="01", MODE="0666", SYMLINK+="tang_uart"

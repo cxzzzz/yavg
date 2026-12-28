@@ -11,7 +11,7 @@ dedicated UART (`rxp`/`txp`) for kernel `printf` output.
 
 - Board: Tang 138K Console 32001C
 - FPGA device: `GW5AST-138B`, `GW5AST-LV138PG484AC1/I0`
-- Clock: `clk` on `V22`, 50 MHz input; `src/top.sv` uses Gowin PLL IP to drive YAVG at 6 MHz
+- Clock: `clk` on `V22`, 50 MHz input; `src/top.sv` uses Gowin PLL IP to drive YAVG at 10 MHz
 - Reset: `resetn` on `AA13`, USER_BUTTON0 / EX_KEY.0, active low
 - UART: `txp` on `U15`, `rxp` on `V14`, 115200 8N1
 - JTAG: `jtag_tms`, `jtag_tdi`, `jtag_tdo`, `jtag_tck` (bind physical header pins in `constraints/tang_console_138k.cst` before board download)
@@ -65,12 +65,6 @@ The Makefile runs:
 gw_sh tools/gowin/build-project.tcl yavg_tang_console.gprj
 ```
 
-For the initial downclocked build, constrain Gowin synthesis to the YAVG clock:
-
-```bash
-make build GOWIN_GLOBAL_FREQ=6
-```
-
 The generated SRAM bitstream is expected at:
 
 ```text
@@ -81,6 +75,25 @@ If `gw_sh` is not on `PATH`, override it:
 
 ```bash
 make build GOWIN_SH=/path/to/gw_sh
+```
+
+## Host USB Setup (Linux)
+
+The Tang Console onboard BL616 exposes two FT2232 (`0403:6010`) interfaces:
+Interface `00` (Channel A) is JTAG and Interface `01` (Channel B) is UART.
+Install the provided udev rule once so JTAG and UART work simultaneously
+without switching modes:
+
+```bash
+sudo cp tools/program/60-tang-debugger.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+sudo udevadm trigger --subsystem-match=usb --subsystem-match=tty
+```
+
+Open the board UART (`/dev/tang_uart`, 115200 8N1):
+
+```bash
+make uart
 ```
 
 ## Program FPGA SRAM
