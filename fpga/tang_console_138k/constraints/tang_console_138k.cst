@@ -1,6 +1,6 @@
-// Minimal Tang 138K Console constraints for TangConsoleYavgTop.
-// Derived from the board 32001C schematic reference. In particular, rxp is V14;
-// Y14 is PA_EN on this Console revision.
+// Tang Console 138K (32001C / GW5AST-LV138PG484AC1/I0) constraints for TangConsoleYavgTop.
+// Note: GW_JTAG pad ports (tck_pad_i/tms_pad_i/tdi_pad_i/tdo_pad_o) are intentionally left
+// unconstrained so Gowin PnR binds them to the dedicated JTAG configuration pins.
 
 IO_LOC  "clk" V22;
 IO_PORT "clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE BANK_VCCIO=3.3;
@@ -13,3 +13,8 @@ IO_PORT "txp" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
 
 IO_LOC  "rxp" V14;
 IO_PORT "rxp" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+
+IO_LOC  "led" V13;
+IO_PORT "led" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=4 BANK_VCCIO=3.3;
+
+INS_LOC "u_pll/u_pll_mod/PLL_inst" PLL_L[0];

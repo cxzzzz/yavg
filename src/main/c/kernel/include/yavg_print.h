@@ -15,10 +15,10 @@ union uart_frame_t {
 };
 
 struct uart_ctrl_t {
-    volatile uint32_t write_data;           // wo
-    volatile uint32_t write_fifo_available; // ro
-    volatile uint32_t clock_divider;        // wo
-    uart_frame_t frame;                     // wo
+    volatile uint32_t write_data; // wo
+    volatile uint32_t status;     // ro: bits[23:16] = tx fifo available, bit[15] = tx busy
+    volatile uint32_t clock_divider; // wo
+    uart_frame_t frame;           // wo
 };
 
 int putchar(char c);

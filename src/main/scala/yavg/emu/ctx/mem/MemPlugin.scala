@@ -21,7 +21,7 @@ class UartModel(sizeMapping: SizeMapping) extends MmioModel(sizeMapping) {
     assert(addr % 4 == 0)
     val offset = (addr - sizeMapping.base).toInt
     offset match {
-      case 4 => 1 // write_fifo_available
+      case 4 => 32 << 16 // bits[23:16] = txFifoAvailable (matches SpinalHDL BmbUartCtrl)
       case 8 => 0
       case _ => 0
     }

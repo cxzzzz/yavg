@@ -2,6 +2,7 @@ package yavg.rtl.board.gowin
 
 import spinal.core._
 import spinal.lib._
+import spinal.lib.com.jtag.{Jtag, JtagTapInstructionCtrl}
 
 /** Physical pin bundle for a Gowin DDR3 Memory Interface (default: 32-bit DQ, 1 GiB). */
 case class GowinDdr3Pins(
@@ -115,5 +116,57 @@ class GowinDdr3(
     io.pins.dq.setName("IO_ddr_dq")
     io.pins.dqs.setName("IO_ddr_dqs")
     io.pins.dqs_n.setName("IO_ddr_dqs_n")
+  }
+}
+
+/** Gowin internal JTAG TAP primitive (`GW_JTAG`) exposing USER1 (`ER1`, IR=0x42) and USER2 (`ER2`, IR=0x43). */
+class GowinJtag extends BlackBox {
+  setBlackBoxName("GW_JTAG")
+  noIoPrefix()
+
+  val io = new Bundle {
+    val pads = slave(Jtag())
+    val tck_o = out Bool ()
+    val tdi_o = out Bool ()
+    val test_logic_reset_o = out Bool ()
+    val run_test_idle_er1_o = out Bool ()
+    val run_test_idle_er2_o = out Bool ()
+    val shift_dr_capture_dr_o = out Bool ()
+    val pause_dr_o = out Bool ()
+    val update_dr_o = out Bool ()
+    val enable_er1_o = out Bool ()
+    val enable_er2_o = out Bool ()
+    val tdo_er1_i = in Bool ()
+    val tdo_er2_i = in Bool ()
+  }
+
+  addPrePopTask { () =>
+    io.pads.tck.setName("tck_pad_i")
+    io.pads.tms.setName("tms_pad_i")
+    io.pads.tdi.setName("tdi_pad_i")
+    io.pads.tdo.setName("tdo_pad_o")
+  }
+
+  /** Adapt `ER1` (chain=1, IR=0x42) or `ER2` (chain=2, IR=0x43) to a SpinalHDL [[JtagTapInstructionCtrl]]. */
+  def toJtagTapInstructionCtrl(chain: Int = 1): (Bool, JtagTapInstructionCtrl) = {
+    require(chain == 1 || chain == 2, s"GowinJtag chain must be 1 (ER1) or 2 (ER2), got $chain")
+
+    val ctrl = JtagTapInstructionCtrl()
+    val enable = if (chain == 1) io.enable_er1_o else io.enable_er2_o
+    io.tdo_er1_i := (if (chain == 1) ctrl.tdo else False)
+    io.tdo_er2_i := (if (chain == 2) ctrl.tdo else False)
+
+    ClockDomain(io.tck_o) on new Area {
+      val shiftCaptureD = RegNext(io.shift_dr_capture_dr_o)
+      ctrl.tdi := io.tdi_o
+      ctrl.enable := enable
+      ctrl.capture := enable && !shiftCaptureD && io.shift_dr_capture_dr_o
+      ctrl.shift := enable && shiftCaptureD && io.shift_dr_capture_dr_o
+      ctrl.update := enable && io.update_dr_o
+      // GW_JTAG test_logic_reset_o stays stuck high on Gowin silicon; tie reset inactive.
+      ctrl.reset := False
+    }
+
+    (io.tck_o, ctrl)
   }
 }

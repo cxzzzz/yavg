@@ -5,7 +5,7 @@
 uart_ctrl_t* uart = (uart_ctrl_t*)UART_BASE_ADDR;
 
 int putchar(char c) {
-    // while (uart->write_fifo_available == 0);
+    while (((uart->status >> 16) & 0xFF) == 0);
     uart->write_data = c;
     return (int)c;
 }

@@ -3,15 +3,22 @@ package yavg.rtl.soc
 import spinal.core._
 import spinal.lib._
 import spinal.lib.bus.bmb._
-import spinal.lib.com.jtag.Jtag
-import spinal.lib.system.debugger.{JtagBridge, SystemDebugger, SystemDebuggerConfig}
+import spinal.lib.com.jtag.{Jtag, JtagTapInstructionCtrl}
+import spinal.lib.system.debugger.{
+  JtagBridge,
+  JtagBridgeNoTap,
+  SystemDebugger,
+  SystemDebuggerConfig,
+  SystemDebuggerRemoteBus
+}
 import yavg.rtl.lib.StreamExt._
 import yavg.rtl.lib.plugin.FiberPlugin
 
-class JtagBmbDebugger(c: SystemDebuggerConfig) extends Component {
-  require(c.memDataWidth == 32, "JtagBmbDebugger only supports 32-bit data width")
+/** Bridges a transport-agnostic [[SystemDebuggerRemoteBus]] onto a 32-bit BMB master port. */
+class BmbSystemDebugger(c: SystemDebuggerConfig) extends Component {
+  require(c.memDataWidth == 32, "BmbSystemDebugger only supports 32-bit data width")
 
-  private case class Context() extends Bundle {
+  case class Context() extends Bundle {
     val isWrite = Bool()
     val byteOff = UInt(2 bits)
   }
@@ -29,27 +36,24 @@ class JtagBmbDebugger(c: SystemDebuggerConfig) extends Component {
     .toBmbParameter()
 
   val io = new Bundle {
-    val jtag = slave(Jtag())
+    val remote = slave(SystemDebuggerRemoteBus(c))
     val bus = master(Bmb(bmbParam))
   }
 
-  val jtagBridge = new JtagBridge(c)
-  jtagBridge.io.jtag <> io.jtag
-
   val debugger = new SystemDebugger(c)
-  debugger.io.remote <> jtagBridge.io.remote
+  debugger.io.remote <> io.remote
 
-  private val mem = debugger.io.mem
-  private val wordIdx = UInt(c.memAddressWidth - 2 bits)
-  private val byteOff = UInt(2 bits)
+  val mem = debugger.io.mem
+  val wordIdx = UInt(c.memAddressWidth - 2 bits)
+  val byteOff = UInt(2 bits)
   (wordIdx, byteOff) := mem.cmd.address
 
-  private val cmdCtx = Context()
+  val cmdCtx = Context()
   cmdCtx.isWrite := mem.cmd.wr
   cmdCtx.byteOff := byteOff
 
-  // Enforce maximumPendingTransaction = 1 and completion ordering across consecutive JTAG ops under stalls.
-  private val pending = RegInit(False)
+  // Enforce maximumPendingTransaction = 1 and completion ordering across consecutive ops under stalls.
+  val pending = RegInit(False)
   pending.setWhen(io.bus.cmd.fire)
   pending.clearWhen(io.bus.rsp.fire)
 
@@ -71,24 +75,33 @@ class JtagBmbDebugger(c: SystemDebuggerConfig) extends Component {
   io.bus.cmd.context := cmdCtx.asBits
   io.bus.cmd.last := True
 
-  private val busRsp = io.bus.rsp.freeRun()
-  private val rspCtx = busRsp.context.as(Context())
+  val busRsp = io.bus.rsp.freeRun()
+  val rspCtx = busRsp.context.as(Context())
   // SystemDebuggerDriver does not consume remote.rsp on writes, so swallow BMB write acks.
   mem.rsp.valid := busRsp.valid && !rspCtx.isWrite
   mem.rsp.payload := busRsp.data >> (rspCtx.byteOff @@ U(0, 3 bits))
 
   when(busRsp.fire) {
-    assert(busRsp.isSuccess, "JtagBmbDebugger BMB decode/access error")
+    assert(busRsp.isSuccess, "BmbSystemDebugger BMB decode/access error")
   }
+}
+
+trait SystemDebuggerService {
+  def debugger: SystemDebugger
 }
 
 trait JtagService {
   def jtagIo: Jtag
-  def debugger: JtagBmbDebugger
 }
 
-class JtagPlugin(val dbgConfig: SystemDebuggerConfig = SystemDebuggerConfig())
-    extends FiberPlugin with JtagService {
+trait JtagInstructionService {
+  def jtagTckIo: Bool
+  def jtagCtrlIo: JtagTapInstructionCtrl
+}
+
+abstract class SystemDebuggerPlugin(
+    val dbgConfig: SystemDebuggerConfig = SystemDebuggerConfig()
+) extends FiberPlugin with SystemDebuggerService {
 
   override def isolateComponent: Boolean = false
 
@@ -98,15 +111,50 @@ class JtagPlugin(val dbgConfig: SystemDebuggerConfig = SystemDebuggerConfig())
     )
   }
 
+  protected def buildRemote(): SystemDebuggerRemoteBus
+
+  val logic = during build new Area {
+    val bmbDebugger = new BmbSystemDebugger(dbgConfig)
+    bmbDebugger.io.remote <> buildRemote()
+    pre.masterPort.connect(bmbDebugger.io.bus.decouple(cmd = true))
+  }
+
+  override def debugger: SystemDebugger = logic.bmbDebugger.debugger
+}
+
+/** 4-wire JTAG debugger plugin with an internal soft TAP (`JtagBridge`). */
+class JtagPlugin(
+    dbgConfig: SystemDebuggerConfig = SystemDebuggerConfig()
+) extends SystemDebuggerPlugin(dbgConfig) with JtagService {
+
   lazy val jtagIo: Jtag = host.rework {
     slave(Jtag()).setWeakName("io_jtag")
   }
 
-  val logic = during build new Area {
-    val debugger = new JtagBmbDebugger(dbgConfig)
-    debugger.io.jtag <> jtagIo
-    pre.masterPort.connect(debugger.io.bus.decouple(cmd = true))
+  override protected def buildRemote(): SystemDebuggerRemoteBus = {
+    val jtagBridge = new JtagBridge(dbgConfig)
+    jtagBridge.io.jtag <> jtagIo
+    jtagBridge.io.remote
+  }
+}
+
+/** Tunneled JTAG debugger plugin (`JtagBridgeNoTap`) for vendor hard TAPs (GW_JTAG, BSCANE2, etc.). */
+class JtagInstructionPlugin(
+    dbgConfig: SystemDebuggerConfig = SystemDebuggerConfig(),
+    val ignoreWidth: Int = 0
+) extends SystemDebuggerPlugin(dbgConfig) with JtagInstructionService {
+
+  lazy val jtagCtrlIo: JtagTapInstructionCtrl = host.rework {
+    slave(JtagTapInstructionCtrl()).setWeakName("io_jtagCtrl")
   }
 
-  override def debugger: JtagBmbDebugger = logic.debugger
+  lazy val jtagTckIo: Bool = host.rework {
+    (in Bool ()).setWeakName("io_jtagTck")
+  }
+
+  override protected def buildRemote(): SystemDebuggerRemoteBus = {
+    val jtagBridge = new JtagBridgeNoTap(dbgConfig, ClockDomain(jtagTckIo), ignoreWidth)
+    jtagBridge.io.ctrl <> jtagCtrlIo
+    jtagBridge.io.remote
+  }
 }

@@ -14,6 +14,7 @@ import yavg.rtl.soc.{
   SocCtrlService,
   SocPlatformConfig,
   SocSlavePort,
+  SystemDebuggerService,
   UartService,
   YavgSoc,
   YavgSocketService
@@ -111,18 +112,19 @@ case class SocTarget(
 
   override def patchDut(dut: YavgSoc): Unit = {
     SocSimLoader.patch(dut)
-    dut.host[JtagService].debugger.debugger.dispatcher.headerShifter.simPublic()
+    dut.host[SystemDebuggerService].debugger.dispatcher.headerShifter.simPublic()
   }
 
   override def open(dut: YavgSoc): TargetHandle = new TargetHandle {
     private val cd = dut.clockDomain
+    private val dbgSvc = dut.host[SystemDebuggerService]
     private val jtagSvc = dut.host[JtagService]
     private val dbgDriver = new SystemDebuggerDriver(JtagDriver(jtagSvc.jtagIo, clkFreq.toTime * 4))
     private var extMems: Map[SocSlavePort, MemPlugin] = Map.empty
 
     override def reset(): Unit = {
       // Prevent a FlowCCUnsafeByToggle boot transient from matching mem-cmd header 0x00
-      jtagSvc.debugger.debugger.dispatcher.headerShifter #= 0xff
+      dbgSvc.debugger.dispatcher.headerShifter #= 0xff
       cd.forkStimulus(clockPeriod)
       extMems = SocSimLoader.attachExternalMemories(dut, cd, extMemTiming)
       cd.waitSampling(5)
