@@ -40,7 +40,8 @@ class BitmapWarpScoreboardPlugin(registerNum: Int)
   val logic = during build new Area {
     val inNode, outNode = Node()
     val checkHazardCtrl = CtrlLink()
-    inNode >> checkHazardCtrl >-> outNode
+    // Isolate InstrBuffer popPtr fanout (entry) and 8-way ArbiterL ready (exit) from inUse CE.
+    inNode >-> checkHazardCtrl >> DecoupleL() >> outNode
 
     val inUse = Reg(Bits(registerNum bits)) init 0
     val checkHazard = new checkHazardCtrl.Area {

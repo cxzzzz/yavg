@@ -41,11 +41,12 @@ class InstrBufferPlugin(cp: YavgCoreParam, override val depth: Int = 2)
     val outNodes =
       Seq.tabulate(cp.warpNum)(w => Node().setPartialName(s"out_$w"))
     val fifoGen = (d: Int, t: HardType[Bits]) =>
-      new StreamFifo(t, d, withAsyncRead = true, withBypass = false, useVec = d <= 8)
+      new StreamFifo(t, d, withAsyncRead = true, withBypass = false, forFMax = true, useVec = d <= 8)
 
     for (w <- 0 until cp.warpNum) {
       inNodes(w) >> FifoL(depth, Some(fifoGen)) >> outNodes(w)
-      pre.popFireMask(w) := outNodes(w).isFiring
+      // Delay credit return by 1 cycle to decouple SchedulePlugin from scoreboard hazard logic.
+      pre.popFireMask(w) := RegNext(outNodes(w).isFiring) init False
     }
   }
 }

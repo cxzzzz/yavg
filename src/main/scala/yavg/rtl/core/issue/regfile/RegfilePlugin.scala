@@ -122,9 +122,9 @@ class RegfilePlugin(cp: YavgCoreParam)
     wbPriorities.toSeq
       .sortBy(_._2)
       .map { case (wbIn, _) =>
-        // Break wbArbNode.ready from chaining backwards through execute pipelines into Dispatch.
-        val wbIso = Node().setCompositeName(wbIn, "s2m")
-        wbIn >/> wbIso
+        // Decouple both valid (RD_addr===0 throwWhen) and ready around the multi-port writeback arbiter.
+        val wbIso = Node().setCompositeName(wbIn, "decouple")
+        wbIn >> DecoupleL() >> wbIso
         wbIso
       } >> ArbiterL(Some(StreamArbiterFactory().roundRobin.noLock)) >> wbArbNode >-> wbNode
 

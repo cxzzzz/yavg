@@ -10,6 +10,7 @@ import yavg.rtl.core.BusyContributor
 import yavg.rtl.core.execute.ExecutePlugin
 import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
+import yavg.rtl.lib.StreamExt._
 import yavg.rtl.lib.{SlotPool, UpDownCounter}
 import yavg.rtl.lib.bus.simd.{SimdBus, SimdBusCmd, SimdBusParameter}
 import yavg.rtl.lib.pipeline.CtrlLink
@@ -78,7 +79,7 @@ class LoadStorePlugin(
 
   val logic = during build new Area {
 
-    val inNode, reqNode = Node()
+    val inNode, fenceOutNode, issuePipeNode, reqNode = Node()
     val fenceCtrl, issueCtrl, loadReorderInCtrl, loadReorderOutCtrl = CtrlLink()
     val loadReorderInAddr, loadReorderOutAddr = UInt(slotIdWidth bits)
 
@@ -89,9 +90,9 @@ class LoadStorePlugin(
       issueCtrl,
       fenceCtrl
     )
-    fenceCtrl >> pre.fenceRwNode
+    fenceCtrl >-> fenceOutNode >> pre.fenceRwNode
 
-    issueCtrl >> ForkL(true) >> Seq(loadReorderInCtrl, reqNode)
+    issueCtrl >-> issuePipeNode >> ForkL(true) >> Seq(loadReorderInCtrl, reqNode)
     loadReorderInCtrl >> ReorderL(loadSlotCount)(
       loadReorderInAddr,
       loadReorderOutAddr
@@ -135,14 +136,19 @@ class LoadStorePlugin(
         val data = Vec.fill(cp.threadNumPerWarp) { Bits(cp.xlen bits) }
       }
 
-      val pop = Stream(PopPayload())
-      val firstReadySlot = OHToUInt(OHMasking.first(slotReady))
-      pop.valid := slotReady.asBits.orR
-      pop.payload.slotId := firstReadySlot
-      pop.payload.data := data(firstReadySlot)
+      // Pipeline ready-slot pop via m2sPipe while keeping laneValid set until pop.fire
+      // so laneValid and slotPool.free share a single cleanup point (matching MshrRefillEngine.replayOut).
+      val rawPop = Stream(PopPayload())
+      val pop = rawPop.m2sPipe()
+      val selectable = slotReady.asBits & ~UIntToOh(pop.payload.slotId, loadSlotCount).andMask(pop.valid)
+      val firstReadySlot = OHToUInt(OHMasking.first(selectable))
+      rawPop.valid := selectable.orR
+      rawPop.payload.slotId := firstReadySlot
+      rawPop.payload.data := data(firstReadySlot)
+
       when(pop.fire) {
-        slotPool.free(firstReadySlot)
-        laneValid(firstReadySlot).foreach(_ := False)
+        laneValid(pop.payload.slotId).foreach(_ := False)
+        slotPool.free(pop.payload.slotId)
       }
     }
 
@@ -209,8 +215,8 @@ class LoadStorePlugin(
         this.ready := True
       }
 
-      // Register memIf.cmd so valid never depends combinationally on ready (ForkL(true) drives valid from ready).
-      memIf.cmd << reqStream.m2sPipe()
+      // Full decouple isolates both forward address decode and backward socket ready from Dispatch/Regfile.
+      memIf.cmd << reqStream.decouple()
 
       when(this.isFiring && isLoad) {
         for (i <- 0 until cp.threadNumPerWarp) {

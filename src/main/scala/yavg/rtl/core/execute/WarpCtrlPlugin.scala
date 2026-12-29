@@ -35,12 +35,11 @@ class WarpCtrlPlugin (cp:YavgCoreParam) extends ExecutePlugin  {
   val logic = during build new Area{
 
     val inNode, opNode, opPipeNode = new Node()
-    val wspawnCtrlNode, wspawnOutNode, defaultOutNode = new Node()
+    val wspawnCtrlNode, wspawnOutNode, wspawnPipeNode, defaultOutNode, defaultPipeNode = new Node()
 
-
-    inNode >> opNode >-> opPipeNode >>DemuxL((opPipeNode(pre.op) === OPType.WSPAWN).asUInt)>> Seq(defaultOutNode, wspawnCtrlNode)
-    defaultOutNode >>ForkL(synchronous = true)>> Seq(pre.defaultUwsNode, pre.defaultRwNode)
-    wspawnCtrlNode >>CtrlL()>> wspawnOutNode  >>ForkL(synchronous = true)>> Seq(pre.wspawnUwsNode, pre.wspawnRwNode)
+    inNode >> opNode >-> opPipeNode >> DemuxL((opPipeNode(pre.op) === OPType.WSPAWN).asUInt) >> Seq(defaultOutNode, wspawnCtrlNode)
+    defaultOutNode >-> defaultPipeNode >> ForkL(synchronous = true) >> Seq(pre.defaultUwsNode, pre.defaultRwNode)
+    wspawnCtrlNode >> CtrlL() >> wspawnOutNode >-> wspawnPipeNode >> ForkL(synchronous = true) >> Seq(pre.wspawnUwsNode, pre.wspawnRwNode)
 
     val rs1Value, rs2Value = Payload(Bits(cp.xlen bits))
 

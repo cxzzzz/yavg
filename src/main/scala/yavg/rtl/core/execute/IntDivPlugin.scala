@@ -57,17 +57,18 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
   }
 
   val logic = during build new Area {
-    val inNode, preNode, postNode = Node()
+    val inNode, absNode, skipNode, postNode = Node()
     val divCtrl = CtrlLink()
     val wbNode = pre.wbNode
 
-    inNode >> DecoupleL() >> preNode >-> divCtrl >-> postNode >> wbNode
+    inNode >> DecoupleL() >> absNode >-> skipNode >-> divCtrl >-> postNode >> wbNode
 
     private val multWidth = 32 + dp.radixBits
     private val oddIndices = (3 until dp.radix by 2).toSeq
     private val maxIters = cp.xlen / dp.bitsPerCycle
     private val iterWidth = log2Up(maxIters + 1)
 
+    val absDividend = Payload(UInt(32 bits))
     val absDivisor = Payload(UInt(32 bits))
     val oddMults =
       if (oddIndices.nonEmpty)
@@ -135,12 +136,9 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
       (dividendOut, quotientOut, remOut)
     }
 
-    val preStage = new preNode.Area {
+    val absStage = new absNode.Area {
       val op = this(pre.op)
       val signedOp = op === OPType.DIV || op === OPType.REM
-
-      val laneAbsDiv = Vec.fill(cp.threadNumPerWarp)(UInt(32 bits))
-      val laneDivZero = Vec.fill(cp.threadNumPerWarp)(Bool())
 
       for (i <- 0 until cp.threadNumPerWarp) {
         val rs1 = this(RS1.value, i)
@@ -155,9 +153,7 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
         val absD1 = Mux(signedOp && rs1Neg, U(0, 32 bits) - rs1U, rs1U)
         val absD2 = Mux(signedOp && rs2Neg, U(0, 32 bits) - rs2U, rs2U)
 
-        laneAbsDiv(i) := absD1
-        laneDivZero(i) := dz
-
+        this(absDividend, i) := absD1
         this(absDivisor, i) := absD2
         // Preserve raw rs1 in initRemainder for divByZero lanes so REM/REMU
         // can return rs1 without carrying 128-bit RS1 across pipeline stages.
@@ -181,10 +177,12 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
           }
         }
       }
+    }
 
+    val skipStage = new skipNode.Area {
       if (dp.skipChunkBits == 0) {
         for (i <- 0 until cp.threadNumPerWarp) {
-          this(initDividend, i) := laneAbsDiv(i)
+          this(initDividend, i) := this(absDividend, i)
         }
         this(initIters) := U(maxIters, iterWidth bits)
       } else {
@@ -193,8 +191,8 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
         val chunkNonZero = Vec.tabulate(numChunks) { c =>
           (0 until cp.threadNumPerWarp)
             .map { i =>
-              this(cp.threadMask)(i) && !laneDivZero(i) &&
-                laneAbsDiv(i)(c * dp.skipChunkBits, dp.skipChunkBits bits).orR
+              this(cp.threadMask)(i) && !this(divByZero, i) &&
+                this(absDividend, i)(c * dp.skipChunkBits, dp.skipChunkBits bits).orR
             }
             .reduce(_ || _)
         }
@@ -210,7 +208,7 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
             topChunkOh,
             (0 until numChunks).map { c =>
               val skipBits = (numChunks - 1 - c) * dp.skipChunkBits
-              (laneAbsDiv(i) << skipBits).resize(32)
+              (this(absDividend, i) << skipBits).resize(32)
             },
             bypassIfSingle = false
           )
@@ -222,8 +220,8 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
       val running = RegInit(False)
       val remIters = Reg(UInt(iterWidth bits)) init 0
       val workDividend = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)))
-      val workQuotient = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)))
-      val workRemainder = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)))
+      val workQuotient = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)) init 0)
+      val workRemainder = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)) init 0)
 
       val curIters = Mux(running, remIters, this(initIters))
       val zeroIter = curIters === 0
@@ -231,8 +229,9 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
 
       for (i <- 0 until cp.threadNumPerWarp) {
         val curDiv = Mux(running, workDividend(i), this(initDividend, i))
-        val curQuot = workQuotient(i).andMask(running)
-        val curRem = workRemainder(i).andMask(running)
+        // workQuotient/workRemainder are cleared on reset and down.isFiring, avoiding running-gated muxes before subtractors.
+        val curQuot = workQuotient(i)
+        val curRem = workRemainder(i)
         val mults = reconstructMults(
           this(absDivisor, i),
           oddMults.map(p => this(p, i))
@@ -269,6 +268,8 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
         } otherwise {
           when(down.isFiring) {
             running := False
+            workQuotient.foreach(_ := 0)
+            workRemainder.foreach(_ := 0)
           }
         }
       }
