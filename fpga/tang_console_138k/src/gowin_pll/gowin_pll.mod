@@ -44,7 +44,7 @@
 -en_clkout1 true
 -clkout1_bypass false
 -dyn_odiv1_sel false
--odiv1_sel 16
+-odiv1_sel 10
 -dyn_dt1_sel false
 -clkout1_dt_dir 1
 -clkout1_dt_step 0

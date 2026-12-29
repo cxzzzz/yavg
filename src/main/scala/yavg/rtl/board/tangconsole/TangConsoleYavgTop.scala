@@ -117,7 +117,7 @@ class TangConsoleYavgTop(coreGen: YavgCoreParam => YavgCore = YavgCore.default) 
 }
 
 object TangConsoleYavgTop {
-  val clkFreq: HertzNumber = 50 MHz
+  val clkFreq: HertzNumber = 80 MHz
   val ddrClkFreq: HertzNumber = 100 MHz
 
   def soc(coreGen: YavgCoreParam => YavgCore = YavgCore.default): YavgSoc = {

@@ -197,19 +197,22 @@ class BmbToGowinDdr3Bridge(
     val inWidth = inputParam.access.dataWidth
     val ddrWidth = ddrCfg.dataWidth
 
+    // Register ccFifo BSRAM read output before BmbUpSizerBridge to give 100 MHz ddr_clk clean margin.
+    val ccOut = ccFifo.io.output.pipelined(cmdValid = true)
+
     val adapted: Bmb =
       if (inWidth < ddrWidth) {
         val outParam = BmbUpSizerBridge.outputParameterFrom(inputParam.access, ddrWidth).toBmbParameter()
         val up = BmbUpSizerBridge(inputParam, outParam)
-        up.io.input << ccFifo.io.output
+        up.io.input << ccOut
         up.io.output
       } else if (inWidth > ddrWidth) {
         val outParam = BmbDownSizerBridge.outputParameterFrom(inputParam.access, ddrWidth).toBmbParameter()
         val down = BmbDownSizerBridge(inputParam, outParam)
-        down.io.input << ccFifo.io.output
+        down.io.input << ccOut
         down.io.output
       } else {
-        ccFifo.io.output
+        ccOut
       }
 
     val app = new BmbToGowinDdr3App(adapted.p, ddrCfg, pendingDepth = pendingDepth)
