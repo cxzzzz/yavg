@@ -22,8 +22,11 @@ ifeq ($(TARGET),core)
 else ifeq ($(TARGET),soc)
   SIM_SUITE := yavg.soc.SocCases
   SIM_WS    := simWorkspace/YavgSoc
+else ifeq ($(TARGET),tang)
+  SIM_SUITE := yavg.board.TangConsoleCases
+  SIM_WS    := simWorkspace/TangConsoleSimTop
 else
-  $(error Unsupported TARGET='$(TARGET)' (expected: core or soc))
+  $(error Unsupported TARGET='$(TARGET)' (expected: core, soc, or tang))
 endif
 
 KERNEL_DIRS := $(sort $(patsubst $(KERNEL_DIR)/%/,%,$(dir $(wildcard $(KERNEL_DIR)/*/*.cpp $(KERNEL_DIR)/*/*.S))))
@@ -42,7 +45,7 @@ help:
 	@echo "  make build-kernel-<name>         Build one C/C++ kernel (e.g. vector_add)"
 	@echo "  make dis-kernels                 Disassemble all compiled kernels (.dis)"
 	@echo ""
-	@echo "Simulation & profiling (TARGET=core|soc, WINDOW=kernel|active|full):"
+	@echo "Simulation & profiling (TARGET=core|soc|tang, WINDOW=kernel|active|full):"
 	@echo "  make test                        Run full ScalaTest suite (kernels auto-built per workspace)"
 	@echo "  make sim                         Run all kernel RTL simulations"
 	@echo "  make sim-<name>                  Run one kernel simulation (e.g. vectorAdd)"

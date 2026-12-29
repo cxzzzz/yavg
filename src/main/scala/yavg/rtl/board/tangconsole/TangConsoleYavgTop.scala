@@ -108,11 +108,10 @@ class TangConsoleYavgTop(coreGen: YavgCoreParam => YavgCore = YavgCore.default) 
     bridge
   }
 
-  val heartbeat = yavgCd on new Area {
+  // Active-low onboard LED: off during calibration, steady on once DDR3 init_calib_complete asserts.
+  val statusLed = yavgCd on new Area {
     val calibDone = BufferCC(u_ddr3.io.app.calibDone, init = False)
-    val cnt = Reg(UInt(25 bits)) init 0
-    cnt := cnt + 1
-    io.led := calibDone && cnt.msb
+    io.led := !calibDone
   }
 }
 

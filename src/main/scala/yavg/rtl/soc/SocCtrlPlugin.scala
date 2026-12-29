@@ -7,10 +7,21 @@ import yavg.rtl.core.schedule.BaseDcrs
 import yavg.rtl.lib.plugin.FiberPlugin
 
 trait SocCtrlService {
-  val ctrlOffset: Int = 0x00
-  val statusOffset: Int = 0x04
-  val startPcOffset: Int = 0x08
-  val startArgOffset: Int = 0x0c
+  private var nextRegOffset = 0
+  private def allocReg(words: Int = 1): Int = {
+    val off = nextRegOffset
+    nextRegOffset += words * 4
+    off
+  }
+
+  val ctrlOffset: Int = allocReg()
+  val statusOffset: Int = allocReg()
+  val startPcOffset: Int = allocReg()
+  val startArgOffset: Int = allocReg()
+  val kernelCyclesLoOffset: Int = allocReg()
+  val kernelCyclesHiOffset: Int = allocReg()
+
+  def regSpaceBytes: Int = nextRegOffset
 
   def baseAddr: BigInt
   def baseDcrs: Stream[BaseDcrs]
@@ -24,7 +35,7 @@ class SocCtrlPlugin(xlen: Int = 32)
   override protected def defaultHeaderPrefix: Option[String] = Some("SOC_CTRL")
 
   val pre = during setup new Area {
-    val addressWidth = 4
+    val addressWidth = log2Up(regSpaceBytes)
     val cap = BmbSlaveFactory.getBmbCapabilities(
       accessSource = BmbAccessCapabilities(
         addressWidth = addressWidth,
@@ -63,6 +74,15 @@ class SocCtrlPlugin(xlen: Int = 32)
     baseDcrs.payload.startupArg.setAsReg() init 0
     busCtrl.readAndWriteMultiWord(baseDcrs.payload.startupPC, address = startPcOffset)
     busCtrl.readAndWriteMultiWord(baseDcrs.payload.startupArg, address = startArgOffset)
+
+    val kernelCycles = Reg(UInt(64 bits)) init 0
+    when(baseDcrs.fire) {
+      kernelCycles := 0
+    } elsewhen (!baseDcrs.ready) {
+      kernelCycles := kernelCycles + 1
+    }
+    busCtrl.read(kernelCycles(31 downto 0), address = kernelCyclesLoOffset)
+    busCtrl.read(kernelCycles(63 downto 32), address = kernelCyclesHiOffset)
   }
 
   override def baseAddr: BigInt = pre.port.mapping.get.base
@@ -72,6 +92,8 @@ class SocCtrlPlugin(xlen: Int = 32)
     "CTRL_OFFSET" -> ctrlOffset,
     "STATUS_OFFSET" -> statusOffset,
     "START_PC_OFFSET" -> startPcOffset,
-    "START_ARG_OFFSET" -> startArgOffset
+    "START_ARG_OFFSET" -> startArgOffset,
+    "KERNEL_CYCLES_LO_OFFSET" -> kernelCyclesLoOffset,
+    "KERNEL_CYCLES_HI_OFFSET" -> kernelCyclesHiOffset
   )
 }

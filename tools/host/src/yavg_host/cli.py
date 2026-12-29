@@ -202,6 +202,15 @@ def cmd_run(args: argparse.Namespace) -> int:
         if not saw_done:
             print(f"\nTimeout after {args.timeout}s waiting for kernel completion", file=sys.stderr)
             return 1
+
+        if plat.kernel_cycles_lo_addr is not None and plat.kernel_cycles_hi_addr is not None:
+            cyc_lo = client.read_mem(plat.kernel_cycles_lo_addr, 4)
+            cyc_hi = client.read_mem(plat.kernel_cycles_hi_addr, 4)
+            cycles = (cyc_hi << 32) | cyc_lo
+            print(
+                f"Kernel cycles: {cycles} ({cycles / 50e3:.3f} ms @ 50 MHz)",
+                file=sys.stderr,
+            )
         return 0
     finally:
         client.transport.close()

@@ -28,7 +28,7 @@ object SocTarget {
     case object Jtag extends LoadMode
   }
 
-  private object UartDecoder {
+  private[runner] object UartDecoder {
     sealed trait Parity
     object Parity {
       case object None extends Parity

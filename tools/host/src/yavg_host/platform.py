@@ -14,6 +14,8 @@ class PlatformInfo:
     status_offset: int
     start_pc_offset: int
     start_arg_offset: int
+    kernel_cycles_lo_offset: int | None
+    kernel_cycles_hi_offset: int | None
     defines: dict[str, int]
 
     @property
@@ -31,6 +33,14 @@ class PlatformInfo:
     @property
     def start_arg_addr(self) -> int:
         return self.soc_ctrl_base + self.start_arg_offset
+
+    @property
+    def kernel_cycles_lo_addr(self) -> int | None:
+        return None if self.kernel_cycles_lo_offset is None else self.soc_ctrl_base + self.kernel_cycles_lo_offset
+
+    @property
+    def kernel_cycles_hi_addr(self) -> int | None:
+        return None if self.kernel_cycles_hi_offset is None else self.soc_ctrl_base + self.kernel_cycles_hi_offset
 
 
 @dataclass(frozen=True)
@@ -64,6 +74,8 @@ def parse_platform_header(header_path: Path) -> PlatformInfo:
         status_offset=req("SOC_CTRL_STATUS_OFFSET"),
         start_pc_offset=req("SOC_CTRL_START_PC_OFFSET"),
         start_arg_offset=req("SOC_CTRL_START_ARG_OFFSET"),
+        kernel_cycles_lo_offset=defines.get("SOC_CTRL_KERNEL_CYCLES_LO_OFFSET"),
+        kernel_cycles_hi_offset=defines.get("SOC_CTRL_KERNEL_CYCLES_HI_OFFSET"),
         defines=defines,
     )
 
