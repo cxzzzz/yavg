@@ -115,9 +115,8 @@ class ReadWriteCache(
     def busy: Bool = !slotPool.isEmpty
   }
 
-  private val rspPipe = Stream(Fragment(BmbRsp(cpuParam)))
+  val rspPipe = Stream(Fragment(BmbRsp(cpuParam)))
 
-  arrays.writeData << mshrEngine.writeData
   arrays.writeTag << mshrEngine.writeTag
   arrays.invalidateWay << mshrEngine.invalidateWay
 
@@ -225,6 +224,14 @@ class ReadWriteCache(
         put(arrays.recordHit)(set = addr.set, way = hitWay)
       }
 
+      // Track first cycle of a store in tagCheckStage so mshrEngine conservatively yields dataMems write port
+      // using pure FFs (disconnecting tagMems -> hit from mshrEngine.writeData.ready -> writeTag -> validBits).
+      val storeDone = RegInit(False)
+      val storeFirstCycle = !storeDone
+      storeDone
+        .setWhen(isValid && cmd.isWrite)
+        .clearWhen(up.isMoving || down.isMoving || up.isCancel)
+
       when(cmd.isWrite) {
         val writeMask =
           if (cpuParam.access.canMask) cmd.mask else B(layout.beatBytes bits, default -> true)
@@ -232,13 +239,10 @@ class ReadWriteCache(
         // Default synchronous=false decouples writeEngine.push (318-bit CE) from tagMems/hit while
         // synchronous rspPipe still guarantees write responses never precede commit.
         put(writeEngine.push)(address = cmd.address, data = cmd.data, mask = writeMask)
-        // Store hits outrank refill writes so a same-cycle refill cannot overwrite victimWay
-        // before a pending store hit retires.
-        when(hit) {
-          put(arrays.writeData.withPriority(1))(
-            way = hitWay, set = addr.set, beat = addr.beat, data = cmd.data, mask = writeMask
-          )
-        }
+        // Store hit writes on storeFirstCycle while mshrEngine.writeData is halted (mutually exclusive via FlowSink).
+        arrays.writeData.put(isValid && hit && storeFirstCycle)(
+          way = hitWay, set = addr.set, beat = addr.beat, data = cmd.data, mask = writeMask
+        )
       } elsewhen (!hit) {
         val victimWay = arrays.selectVictim(addr.set, mshrEngine.reservedWays(addr.set))
         put(mshrEngine.push)(address = cmd.address, victimWay = victimWay, source = cmd.source, context = cmd.context)
@@ -247,8 +251,14 @@ class ReadWriteCache(
   }
 
   // Bottom bus wiring: drain-before-invalidate + adapt mshrEngine.mem and arbitrate with writeEngine.
-  private val cacheIdle = !frontend.tagCheckCtrl.isValid && !mshrEngine.busy && !writeEngine.busy
-  io.invalidate.ready := cacheIdle
+  val storeReserveWrite =
+    frontend.tagCheckCtrl.isValid && frontend.tagCheckStage.cmd.isWrite && frontend.tagCheckStage.storeFirstCycle
+  arrays.writeData << mshrEngine.writeData.haltWhen(storeReserveWrite).toFlow
+
+  val cacheIdle = !frontend.tagCheckCtrl.isValid && !mshrEngine.busy && !writeEngine.busy
+  // Register invalidate.ready (gated by valid && !ready) to keep mshrEngine.busy off 1024-bit validBits reset fanout.
+  io.invalidate.ready.setAsReg() init False
+  io.invalidate.ready := io.invalidate.valid && cacheIdle && !io.invalidate.ready
   arrays.invalidate := io.invalidate.fire
 
   private val refillMemCmd = Stream(Fragment(BmbCmd(memParam)))
@@ -274,7 +284,7 @@ class ReadWriteCache(
   }
   writeEngine.mem.rsp << memRspDemux(1)
 
-  io.cpu.rsp << rspPipe.s2mPipe()
+  io.cpu.rsp << rspPipe.m2sPipe()
 
   frontend.build()
 
@@ -285,7 +295,7 @@ class ReadWriteCache(
   )
   assert(
     !(frontend.lookupCtrl.down.isFiring && !frontend.lookupStage.cmd.isWrite &&
-      arrays.writeData.stream.fire && frontend.lookupStage.addr.set === arrays.writeData.stream.payload.set),
+      arrays.writeData.flow.fire && frontend.lookupStage.addr.set === arrays.writeData.flow.payload.set),
     "ReadWriteCache read lookup must not overlap same-set dataMems writes"
   )
 }

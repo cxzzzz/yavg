@@ -78,6 +78,14 @@ class MultiBankMem(
         }
       }
 
+      // Precompute pairwise row equality in parallel with winner selection to avoid MuxOH -> comparator in series.
+      val rowEq = Array.ofDim[Bool](busParam.laneCount, busParam.laneCount)
+      for (i <- 0 until busParam.laneCount; j <- i until busParam.laneCount) {
+        val eq = if (i == j) True else rowIdxs(i) === rowIdxs(j)
+        rowEq(i)(j) = eq
+        rowEq(j)(i) = eq
+      }
+
       val bankMatched = Vec.tabulate(bankNum) { b =>
         val reqMask = Vec.tabulate(p.laneCount) { i =>
           activeMask(i) && (bankIdxs(i) === b)
@@ -85,7 +93,9 @@ class MultiBankMem(
         val bankActive = reqMask.orR
         val winnerOh = OHMasking.first(reqMask)
         val bankRow = MuxOH(winnerOh, rowIdxs)
-        val readMatched = Vec.tabulate(p.laneCount)(i => reqMask(i) && (rowIdxs(i) === bankRow)).asBits
+        val readMatched = Vec.tabulate(p.laneCount) { i =>
+          reqMask(i) && MuxOH(winnerOh, Vec.tabulate(p.laneCount)(j => rowEq(i)(j)))
+        }.asBits
         val matched = Mux(cmd.isWrite, winnerOh, readMatched)
 
         banks(b).write(

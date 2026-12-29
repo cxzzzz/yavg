@@ -3,7 +3,7 @@ package yavg.rtl.lib.cache
 import spinal.core._
 import spinal.lib._
 
-import yavg.rtl.lib.{FlowSink, StreamSink}
+import yavg.rtl.lib.FlowSink
 
 private[cache] case class CacheDataWrite(layout: CacheLayout, withMask: Boolean = false) extends Bundle {
   val way = UInt(layout.wayWidth bits)
@@ -28,7 +28,7 @@ private[cache] case class CacheWaySet(layout: CacheLayout) extends Bundle {
 private[cache] class CacheArrays(layout: CacheLayout, withMask: Boolean) extends Area {
   val invalidate = Bool()
 
-  val writeData = StreamSink(CacheDataWrite(layout, withMask)).freeRun()
+  val writeData = FlowSink(CacheDataWrite(layout, withMask))
   private val dataMems = Seq.fill(layout.ways)(Mem(Bits(layout.beatBits bits), layout.sets * layout.burstLen))
 
   writeData.onFire { w =>
@@ -64,8 +64,10 @@ private[cache] class CacheArrays(layout: CacheLayout, withMask: Boolean) extends
     validBits(invalidateWay.way)(invalidateWay.set) := False
   }
 
-  recordHit.onFire { h =>
-    repl.recordHit(h.set, h.way)
+  // Stage recordHit by 1 cycle to cut tagMems -> PLRU state array paths without per-policy forwarding.
+  val recordHitPiped = recordHit.flow.stage()
+  when(recordHitPiped.fire) {
+    repl.recordHit(recordHitPiped.set, recordHitPiped.way)
   }
 
   private def readValids(set: UInt): Bits =

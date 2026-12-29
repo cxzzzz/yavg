@@ -164,6 +164,13 @@ private[cache] class MshrRefillEngine(
     }
   }
 
+  // Frontend admission guarantees cmdFifo has space whenever push fires; wrap as Flow + overflow assert
+  // so CtrlArea.isFiring does not gate waitEntries/mshrEntries CEs on lineMatchOh -> cmdFifo.ready.
+  val cmdPush = Flow(UInt(mshrIdWidth bits))
+  val cmdOverflow = Bool()
+  cmdFifo.io.push << cmdPush.toStream(cmdOverflow)
+  assert(!cmdOverflow, "MshrRefillEngine cmdFifo overflow")
+
   // Miss intake: merges secondary misses into active MSHR (even mid-refill) or allocates a new MSHR.
   private val intake = new CtrlArea {
     val miss = get(push)
@@ -176,10 +183,9 @@ private[cache] class MshrRefillEngine(
     val freeMshrId = OHToUInt(OHMasking.first(~mshrValid))
     val freeWaitId = OHToUInt(OHMasking.first(~waitValid))
 
-    cmdFifo.io.push.setIdle()
-
+    cmdPush.setIdle()
     when(!isSecondary) {
-      put(cmdFifo.io.push, synchronous = true)(_ := freeMshrId)
+      put(cmdPush)(_ := freeMshrId)
     }
 
     when(isFiring) {

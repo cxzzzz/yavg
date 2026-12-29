@@ -126,7 +126,7 @@ class YavgSocket(
     for (cidx <- 0 until sp.coreNum) {
       iCaches(cidx).io.cpu << cores(cidx).host[FetchService].memIf.decouple(cmd = true)
       simdDecoders(cidx).io.input << cores(cidx).host[LoadStoreService].memIf
-      sharedMem.io.bus << simdDecoders(cidx).io.outputs(0).removeOffset(sharedMemMap).decouple(cmd = true)
+      sharedMem.io.bus << simdDecoders(cidx).io.outputs(0).removeOffset(sharedMemMap).decouple(cmd = true, rsp = true)
       mmioSerializers(cidx).io.input << simdDecoders(cidx).io.outputs(1).decouple(cmd = true, rsp = true)
       localRemappers(cidx).io.input << simdDecoders(cidx).io.outputs(2)
       coalescers(cidx).io.input << localRemappers(cidx).io.output.decouple(cmd = true, rsp = true)
@@ -160,7 +160,7 @@ class YavgSocket(
     )
 
     for (cidx <- 0 until sp.coreNum) {
-      val serBus = Handle(mmioSerializers(cidx).io.output)
+      val serBus = Handle(mmioSerializers(cidx).io.output.decouple(cmd = true))
       mmioIc.addMaster(
         accessRequirements = Handle(mmioSerializers(cidx).outParam.access),
         bus = serBus

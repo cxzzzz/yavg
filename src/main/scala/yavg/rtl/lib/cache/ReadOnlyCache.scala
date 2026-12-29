@@ -38,7 +38,7 @@ class ReadOnlyCache(
   private val arrays = new CacheArrays(layout, withMask = false)
   private val rspPipe = Stream(Fragment(BmbRsp(cpuParam)))
 
-  arrays.writeData << mshrEngine.writeData
+  arrays.writeData << mshrEngine.writeData.toFlow
   arrays.writeTag << mshrEngine.writeTag
   arrays.invalidateWay << mshrEngine.invalidateWay
 

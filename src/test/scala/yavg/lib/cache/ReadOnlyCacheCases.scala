@@ -387,14 +387,20 @@ class ReadOnlyCacheCases extends AnyFlatSpec with Matchers {
         // 5. Same-set concurrent misses (verifies reservedWays avoids victimWay collision)
         resp.timing = BmbSimResponder.Timing.Fixed(responseDelay = 12, interBeatDelay = 1)
         doInvalidate(dut.io.invalidate, cd)
-        val sameSetReqs = (0 to param.ways).map(w => (w * setStride + ((w * 4) % param.lineBytes), w & 0xf, w & 0xf))
+        val sameSetReqs = (0 until param.ways).map(w => (w * setStride + ((w * 4) % param.lineBytes), w & 0xf, w & 0xf))
         runStream(dut, sameSetReqs, mem)
         val cmdsAfterSameSet = resp.cmdCount
-        for (w <- 1 to param.ways) {
+        for (w <- 0 until param.ways) {
           val addr = w * setStride + ((w * 4) % param.lineBytes)
           issueSingle(dut, addr, w & 0xf, 0)._1 shouldBe readWordFromMem(mem, addr)
         }
         resp.cmdCount shouldBe cmdsAfterSameSet
+
+        val extraSetAddr = param.ways * setStride + ((param.ways * 4) % param.lineBytes)
+        issueSingle(dut, extraSetAddr, 0, 0)._1 shouldBe readWordFromMem(mem, extraSetAddr)
+        resp.cmdCount shouldBe (cmdsAfterSameSet + 1)
+        issueSingle(dut, extraSetAddr, 1, 0)._1 shouldBe readWordFromMem(mem, extraSetAddr)
+        resp.cmdCount shouldBe (cmdsAfterSameSet + 1)
 
         // 6. Drain-before-Invalidate: in-flight MSHR drains & replays old data while new cmd is held off until invalidate fires
         resp.timing = BmbSimResponder.Timing.Fixed(responseDelay = 16)

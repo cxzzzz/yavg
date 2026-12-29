@@ -32,9 +32,9 @@ class SimdBusDecoder(
   }
 
   private val cmdArea = new PipelineArea {
-    val inNode = Node()
+    val inNode, forkNode = Node()
     val outCtrls = Seq.fill(mappings.size)(CtrlLink())
-    inNode >> ForkL(synchronous = false) >> outCtrls
+    inNode >-> forkNode >> ForkL(synchronous = false) >> outCtrls
 
     val inCmd = Payload(SimdBusCmd(p))
     val hitMask = Seq.fill(mappings.size)(Payload(Bits(p.laneCount bits)))
@@ -92,6 +92,6 @@ class SimdBusDecoder(
   }
 
   private val rspArea = new Area {
-    io.input.rsp << StreamArbiterFactory().roundRobin.on(io.outputs.map(_.rsp))
+    io.input.rsp << StreamArbiterFactory().roundRobin.on(io.outputs.map(_.rsp)).m2sPipe()
   }
 }

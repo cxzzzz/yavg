@@ -572,17 +572,25 @@ class ReadWriteCacheCases extends AnyFlatSpec with Matchers {
 
         // 8. Same-set concurrent misses (verifies reservedWays avoids victimWay collision)
         doInvalidate(dut.io.invalidate, cd)
-        val sameSetReqs = (0 to param.ways).map { w =>
+        val sameSetFillReqs = (0 until param.ways).map { w =>
           Req(isWrite = false, addr = w * setStride + ((w % beatsPerLine) * beatBytes), source = w & 0x7, ctx = w & 0xf)
         }
-        runStream(dut.io.cpu, cd, sameSetReqs, golden)
+        runStream(dut.io.cpu, cd, sameSetFillReqs, golden)
         val readsAfterSameSet = stats.readCmds
-        for (w <- 1 to param.ways) {
+        for (w <- 0 until param.ways) {
           val addr = w * setStride + ((w % beatsPerLine) * beatBytes)
           issueSingle(dut.io.cpu, cd, Req(isWrite = false, addr = addr, source = w & 0x7, ctx = 0))._1 shouldBe
             golden.readBeat(addr, beatBytes)
         }
         stats.readCmds shouldBe readsAfterSameSet
+
+        val extraSetAddr = param.ways * setStride + ((param.ways % beatsPerLine) * beatBytes)
+        issueSingle(dut.io.cpu, cd, Req(isWrite = false, addr = extraSetAddr, source = 0, ctx = 0))._1 shouldBe
+          golden.readBeat(extraSetAddr, beatBytes)
+        stats.readCmds shouldBe (readsAfterSameSet + 1)
+        issueSingle(dut.io.cpu, cd, Req(isWrite = false, addr = extraSetAddr, source = 1, ctx = 0))._1 shouldBe
+          golden.readBeat(extraSetAddr, beatBytes)
+        stats.readCmds shouldBe (readsAfterSameSet + 1)
 
         // 9. Drain-before-Invalidate: drains in-flight MSHR & posted writes before firing invalidate, holding off new cmds
         resp.timing = BmbSimResponder.Timing.Fixed(responseDelay = 16, interBeatDelay = 0)

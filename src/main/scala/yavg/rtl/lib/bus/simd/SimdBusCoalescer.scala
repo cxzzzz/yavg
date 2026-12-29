@@ -106,10 +106,20 @@ class SimdBusCoalescer(
         }
       }
 
+      // Precompute pairwise line equality in parallel with leader selection to avoid MuxOH -> comparator in series.
+      val lineEq = Array.ofDim[Bool](inParam.laneCount, inParam.laneCount)
+      for (i <- 0 until inParam.laneCount; j <- i until inParam.laneCount) {
+        val eq = if (i == j) True else lineAddrs(i) === lineAddrs(j)
+        lineEq(i)(j) = eq
+        lineEq(j)(i) = eq
+      }
+
       val leaderOh = OHMasking.first(activeMask)
       val leaderLineAddr = MuxOH(leaderOh, lineAddrs)
 
-      val acceptMask = Vec.tabulate(inParam.laneCount)(i => activeMask(i) && (lineAddrs(i) === leaderLineAddr)).asBits
+      val acceptMask = Vec.tabulate(inParam.laneCount) { i =>
+        activeMask(i) && MuxOH(leaderOh, Vec.tabulate(inParam.laneCount)(j => lineEq(i)(j)))
+      }.asBits
       val nextRemaining = activeMask & ~acceptMask
 
       this(groupMeta).assign(lineAddr = leaderLineAddr, acceptMask = acceptMask, wordOffs = wordOffs)
