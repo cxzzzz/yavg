@@ -109,7 +109,10 @@ class LoadStorePlugin(
     val isBusy = Vec(memInflightCnt.map(!_.isEmpty)).asBits.orR
 
     val rspBuf = new Area {
-      val data = Seq.fill(cp.threadNumPerWarp)(Mem(Bits(cp.xlen bits), loadSlotCount))
+      val data = Seq.fill(cp.threadNumPerWarp) {
+        Mem(Bits(cp.xlen bits), loadSlotCount)
+          .addAttribute("syn_ramstyle", "block_ram")
+      }
       val laneValid = Vec.fill(loadSlotCount) {
         Vec.fill(cp.threadNumPerWarp) { Reg(Bool()) init False }
       }
