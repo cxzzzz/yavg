@@ -56,6 +56,10 @@ class CtrlLink(up: Node, down: Node)
   }
 
   private val buildTasks = mutable.ArrayBuffer[() => Unit]()
+  private val inputHalts = mutable.ArrayBuffer[Bool]()
+
+  private def anyInputHalt: Bool =
+    if (inputHalts.isEmpty) False else inputHalts.orR
 
   private def registerSideHalt(): Bool = {
     val req = component.rework { Bool().setCompositeName(this, "sideHalt", true) }
@@ -96,7 +100,7 @@ class CtrlLink(up: Node, down: Node)
         selfHalt := canAct && !ret.ready
       } else {
         val fired = RegInit(False).setCompositeName(ret, "fired", true)
-        ret.valid := isValid && canAct && !fired
+        ret.valid := isValid && canAct && !fired && !anyInputHalt
         selfHalt := canAct && !fired && !ret.ready
         fired
           .setWhen(ret.fire)
@@ -112,6 +116,7 @@ class CtrlLink(up: Node, down: Node)
   def get[T <: Data](in: Stream[T], cond: Bool, synchronous: Boolean): T = {
     val active = cond && ConditionalContext.isTrue
     val selfHalt = registerSideHalt()
+    inputHalts += selfHalt
     if (synchronous) {
       buildTasks += { () =>
         val canAct = active && !anyTerminate && !up.isCancel
@@ -146,6 +151,7 @@ class CtrlLink(up: Node, down: Node)
   def get[T <: Data](in: Flow[T], cond: Bool): T = {
     val active = cond && ConditionalContext.isTrue
     haltWhen(cond && !in.valid)
+    inputHalts += (active && !in.valid)
     buildTasks += { () =>
       assert(
         !(in.valid && active && !down.isFiring),
