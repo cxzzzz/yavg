@@ -5,12 +5,7 @@ import spinal.lib._
 import spinal.lib.misc.pipeline.{Node, Payload}
 import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea}
 
-/** Word-interleaved multi-bank shared memory natively attached to a SimdBus.
-  *
-  * Built as a 2-stage pipeline (`bankCtrl >-> rspNode`). Each bank serves one row per cycle:
-  * reads broadcast to all active lanes matching `(bank, row)`, while writes commit one lane per
-  * bank per cycle and replay remaining conflicting lanes via `duplicateWhen`.
-  */
+/** Word-interleaved multi-bank shared memory natively attached to a SimdBus. */
 class MultiBankMem(
     val memSize: BigInt,
     val bankNum: Int,
@@ -45,45 +40,56 @@ class MultiBankMem(
   }
 
   private val pipeline = new PipelineArea {
+    val prepNode, rspNode = Node()
     val bankCtrl = CtrlLink()
-    val rspNode = Node()
-    bankCtrl >-> rspNode
+    prepNode >-> bankCtrl >-> rspNode
 
     val inCmd = Payload(SimdBusCmd(busParam))
+    val rowEq = Payload(Vec.fill(busParam.laneCount)(Bits(busParam.laneCount bits)))
     val rspMeta = Payload(RspMeta())
 
+    val isFirstBeat = RegInit(True)
     val remainingMask = Reg(Bits(busParam.laneCount bits)) init 0
 
-    bankCtrl.up.driveFrom(io.bus.cmd) { (node, cmd) =>
+    prepNode.driveFrom(io.bus.cmd) { (node, cmd) =>
       node(inCmd) := cmd
     }
 
     val bankReadData = Vec.fill(bankNum)(Bits(p.dataWidth bits))
 
-    val access = new bankCtrl.Area {
+    // Precompute pairwise row equality before bankCtrl so duplicateWhen's feedback loop has no comparators.
+    val prep = new prepNode.Area {
       val cmd = this(inCmd)
-      val activeMask = Mux(remainingMask === 0, cmd.laneMask, remainingMask)
-
       when(isValid) {
         assert(cmd.laneMask.orR, "MultiBankMem received empty laneMask")
       }
+
+      val rowIdxs = Vec.fill(p.laneCount)(UInt(rowIdxWidth bits))
+      for (i <- 0 until busParam.laneCount) {
+        val bankIdx = UInt(bankIdxWidth bits)
+        val byteOff = UInt(wordShift bits)
+        (rowIdxs(i), bankIdx, byteOff) := cmd.address(i)
+        when(isValid && cmd.laneMask(i)) {
+          assert(byteOff === 0, "MultiBankMem requires word-aligned accesses")
+        }
+      }
+
+      for (i <- 0 until busParam.laneCount; j <- i until busParam.laneCount) {
+        val same = if (i == j) True else rowIdxs(i) === rowIdxs(j)
+        this(rowEq)(i)(j) := same
+        this(rowEq)(j)(i) := same
+      }
+    }
+
+    val access = new bankCtrl.Area {
+      val cmd = this(inCmd)
+      val activeMask = Mux(isFirstBeat, cmd.laneMask, remainingMask)
 
       val rowIdxs = Vec.fill(p.laneCount)(UInt(rowIdxWidth bits))
       val bankIdxs = Vec.fill(p.laneCount)(UInt(bankIdxWidth bits))
       for (i <- 0 until busParam.laneCount) {
         val byteOff = UInt(wordShift bits)
         (rowIdxs(i), bankIdxs(i), byteOff) := cmd.address(i)
-        when(isValid && activeMask(i)) {
-          assert(byteOff === 0, "MultiBankMem requires word-aligned accesses")
-        }
-      }
-
-      // Precompute pairwise row equality in parallel with winner selection to avoid MuxOH -> comparator in series.
-      val rowEq = Array.ofDim[Bool](busParam.laneCount, busParam.laneCount)
-      for (i <- 0 until busParam.laneCount; j <- i until busParam.laneCount) {
-        val eq = if (i == j) True else rowIdxs(i) === rowIdxs(j)
-        rowEq(i)(j) = eq
-        rowEq(j)(i) = eq
       }
 
       val bankMatched = Vec.tabulate(bankNum) { b =>
@@ -94,7 +100,7 @@ class MultiBankMem(
         val winnerOh = OHMasking.first(reqMask)
         val bankRow = MuxOH(winnerOh, rowIdxs)
         val readMatched = Vec.tabulate(p.laneCount) { i =>
-          reqMask(i) && MuxOH(winnerOh, Vec.tabulate(p.laneCount)(j => rowEq(i)(j)))
+          reqMask(i) && MuxOH(winnerOh, this(rowEq)(i).asBools)
         }.asBits
         val matched = Mux(cmd.isWrite, winnerOh, readMatched)
 
@@ -123,6 +129,7 @@ class MultiBankMem(
       duplicateWhen(nextRemaining.orR)
 
       when(down.isFiring) {
+        isFirstBeat := !nextRemaining.orR
         remainingMask := nextRemaining
       }
     }

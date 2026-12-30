@@ -9,13 +9,7 @@ import yavg.rtl.lib.BundleAssign._
 import yavg.rtl.lib.{CtrlArea, SlotPool}
 import yavg.rtl.lib.pipeline.{CtrlLink, PipelineArea}
 
-/** Coalesces same-line lanes of a SimdBus request into wide single-beat BMB transactions.
-  *
-  * Built as a 2-stage command pipeline (`groupCtrl >> packCtrl >-> cmdOutNode`):
-  * - `groupCtrl` groups active lanes by aligned `outDataWidth` line address and splits multi-line
-  *   requests across cycles via `duplicateWhen`.
-  * - `packCtrl` allocates a tracking slot, merges same-line byte writes, and emits a wide BMB beat.
-  */
+/** Coalesces same-line lanes of a SimdBus request into wide single-beat BMB transactions. */
 class SimdBusCoalescer(
     val inParam: SimdBusParameter,
     val outDataWidth: Int,
@@ -68,9 +62,9 @@ class SimdBusCoalescer(
   }
 
   private val cmdArea = new PipelineArea {
+    val eqNode, cmdOutNode = Node()
     val groupCtrl, packCtrl = CtrlLink()
-    val cmdOutNode = Node()
-    groupCtrl >-> packCtrl >> cmdOutNode
+    eqNode >-> groupCtrl >-> packCtrl >> cmdOutNode
 
     case class GroupMeta() extends Bundle {
       val lineAddr = UInt(lineAddrWidth bits)
@@ -79,46 +73,57 @@ class SimdBusCoalescer(
     }
 
     val inCmd = Payload(SimdBusCmd(inParam))
+    val lineEq = Payload(Vec.fill(inParam.laneCount)(Bits(inParam.laneCount bits)))
     val groupMeta = Payload(GroupMeta())
     val outCmd = Payload(Fragment(BmbCmd(outParam)))
 
+    val isFirstBeat = RegInit(True)
     val remainingMask = Reg(Bits(inParam.laneCount bits)) init 0
 
-    groupCtrl.up.driveFrom(io.input.cmd) { (node, cmd) =>
+    eqNode.driveFrom(io.input.cmd) { (node, cmd) =>
       node(inCmd) := cmd
+    }
+
+    // Precompute pairwise line equality before groupCtrl so duplicateWhen's feedback loop has no comparators.
+    val eq = new eqNode.Area {
+      val cmd = this(inCmd)
+      when(isValid) {
+        assert(cmd.laneMask.orR, "SimdBusCoalescer received empty laneMask")
+      }
+
+      val lineAddrs = Vec.fill(inParam.laneCount)(UInt(lineAddrWidth bits))
+      for (i <- 0 until inParam.laneCount) {
+        val wordOff = UInt(wordOffWidth bits)
+        val byteOff = UInt(wordShift bits)
+        (lineAddrs(i), wordOff, byteOff) := cmd.address(i)
+        when(isValid && cmd.laneMask(i)) {
+          assert(byteOff === 0, "SimdBusCoalescer requires word-aligned lane addresses")
+        }
+      }
+
+      for (i <- 0 until inParam.laneCount; j <- i until inParam.laneCount) {
+        val same = if (i == j) True else lineAddrs(i) === lineAddrs(j)
+        this(lineEq)(i)(j) := same
+        this(lineEq)(j)(i) := same
+      }
     }
 
     val group = new groupCtrl.Area {
       val cmd = this(inCmd)
-      val activeMask = Mux(remainingMask === 0, cmd.laneMask, remainingMask)
-
-      when(isValid) {
-        assert(cmd.laneMask.orR, "SimdBusCoalescer received empty laneMask")
-      }
+      val activeMask = Mux(isFirstBeat, cmd.laneMask, remainingMask)
 
       val lineAddrs = Vec.fill(inParam.laneCount)(UInt(lineAddrWidth bits))
       val wordOffs = Vec.fill(inParam.laneCount)(UInt(wordOffWidth bits))
       for (i <- 0 until inParam.laneCount) {
         val byteOff = UInt(wordShift bits)
         (lineAddrs(i), wordOffs(i), byteOff) := cmd.address(i)
-        when(isValid && activeMask(i)) {
-          assert(byteOff === 0, "SimdBusCoalescer requires word-aligned lane addresses")
-        }
-      }
-
-      // Precompute pairwise line equality in parallel with leader selection to avoid MuxOH -> comparator in series.
-      val lineEq = Array.ofDim[Bool](inParam.laneCount, inParam.laneCount)
-      for (i <- 0 until inParam.laneCount; j <- i until inParam.laneCount) {
-        val eq = if (i == j) True else lineAddrs(i) === lineAddrs(j)
-        lineEq(i)(j) = eq
-        lineEq(j)(i) = eq
       }
 
       val leaderOh = OHMasking.first(activeMask)
       val leaderLineAddr = MuxOH(leaderOh, lineAddrs)
 
       val acceptMask = Vec.tabulate(inParam.laneCount) { i =>
-        activeMask(i) && MuxOH(leaderOh, Vec.tabulate(inParam.laneCount)(j => lineEq(i)(j)))
+        activeMask(i) && MuxOH(leaderOh, this(lineEq)(i).asBools)
       }.asBits
       val nextRemaining = activeMask & ~acceptMask
 
@@ -127,6 +132,7 @@ class SimdBusCoalescer(
       duplicateWhen(nextRemaining.orR)
 
       when(down.isFiring) {
+        isFirstBeat := !nextRemaining.orR
         remainingMask := nextRemaining
       }
     }
