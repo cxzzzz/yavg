@@ -4,7 +4,7 @@
 constexpr int N = 16;
 constexpr int TILE_X = THREAD_NUM_PER_WARP;
 constexpr int TILE_Y = WARP_NUM;
-constexpr int K_TILE = 4;
+constexpr int K_TILE = (TILE_X < TILE_Y) ? TILE_X : TILE_Y;
 
 template <int Size>
 struct IntArray {
@@ -63,7 +63,9 @@ __global__ void gemm_tiled_kernel(const int* a, const int* b, int* c, int n) {
             int acc = 0;
 
             for (int k_base = 0; k_base < n; k_base += K_TILE) {
-                As[ty][tx] = a[row * n + (k_base + tx)];
+                if (tx < K_TILE) {
+                    As[ty][tx] = a[row * n + (k_base + tx)];
+                }
                 if (ty < K_TILE) {
                     Bs[ty][tx] = b[(k_base + ty) * n + col];
                 }

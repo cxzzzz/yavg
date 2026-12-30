@@ -7,7 +7,7 @@ import yavg.rtl.lib.cache.CacheParam
 
 case class YavgCoreParam(
     pcWidth: Int = 32,
-    threadNumPerWarp: Int = 4,
+    threadNumPerWarp: Int = 8,
     warpNum: Int = 8,
     uuidWidth: Int = 0,
     instrWidth: Int = 32,
@@ -29,7 +29,7 @@ case class YavgSocketParam(
     coreParam: YavgCoreParam = YavgCoreParam(),
     coreNum: Int = 1,
     sharedMemSize: BigInt = 1024 KiB,
-    memDataWidth: Int = 128,
+    memDataWidth: Int = 256,
     iCacheParam: CacheParam = CacheParam(sizeBytes = 4 * 1024, lineBytes = 32, ways = 2, mshrCount = 2, waitCount = 4),
     dCacheParam: CacheParam = CacheParam(sizeBytes = 16 * 1024, lineBytes = 32, ways = 2, mshrCount = 8, waitCount = 16)
 ) {

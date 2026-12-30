@@ -10,23 +10,30 @@ import yavg.rtl.core.issue.regfile.RegfileService
 import yavg.rtl.core.schedule.ScheduleService
 
 // bitsPerCycle = radixBits * stagesPerCycle; skipChunkBits = 0 disables leading-zero skip.
+// parallelLanes controls how many SIMD lanes share the divider datapath in parallel (time-multiplexed across groups).
 case class IntDivParam(
     radixBits: Int = 2,
     stagesPerCycle: Int = 1,
-    skipChunkBits: Int = 4
+    skipChunkBits: Int = 4,
+    parallelLanes: Int = 2
 ) {
   def bitsPerCycle: Int = radixBits * stagesPerCycle
   require(
-    radixBits > 0 && stagesPerCycle > 0 &&
+    radixBits > 0 && stagesPerCycle > 0 && parallelLanes > 0 &&
       (skipChunkBits == 0 || (skipChunkBits > 0 && skipChunkBits % bitsPerCycle == 0)),
-    s"Invalid IntDivParam(radixBits=$radixBits, stagesPerCycle=$stagesPerCycle, skipChunkBits=$skipChunkBits)"
+    s"Invalid IntDivParam(radixBits=$radixBits, stagesPerCycle=$stagesPerCycle, skipChunkBits=$skipChunkBits, parallelLanes=$parallelLanes)"
   )
   def radix: Int = 1 << radixBits
 }
 
 class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
     extends ExecutePlugin {
+  private val lanesPerGroup = dp.parallelLanes min cp.threadNumPerWarp
   require(cp.xlen == 32, "IntDivPlugin currently supports RV32 only")
+  require(
+    cp.threadNumPerWarp % lanesPerGroup == 0,
+    s"IntDiv lanesPerGroup ($lanesPerGroup) must divide threadNumPerWarp (${cp.threadNumPerWarp})"
+  )
   require(
     cp.xlen % dp.bitsPerCycle == 0,
     s"IntDiv bitsPerCycle (${dp.bitsPerCycle}) must divide xlen (${cp.xlen})"
@@ -57,33 +64,41 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
   }
 
   val logic = during build new Area {
-    val inNode, absNode, skipNode, postNode = Node()
-    val divCtrl = CtrlLink()
+    val inNode, absNode, skipNode = Node()
+    val splitCtrl, divCtrl, postCtrl = CtrlLink()
     val wbNode = pre.wbNode
 
-    inNode >> DecoupleL() >> absNode >-> skipNode >-> divCtrl >-> postNode >> wbNode
+    inNode >> DecoupleL() >> splitCtrl >-> absNode >-> skipNode >-> divCtrl >-> postCtrl >> wbNode
 
+    private val groupCount = cp.threadNumPerWarp / lanesPerGroup
+    private val groupIdxWidth = log2Up(groupCount)
     private val multWidth = 32 + dp.radixBits
     private val oddIndices = (3 until dp.radix by 2).toSeq
     private val maxIters = cp.xlen / dp.bitsPerCycle
     private val iterWidth = log2Up(maxIters + 1)
 
-    val absDividend = Payload(UInt(32 bits))
-    val absDivisor = Payload(UInt(32 bits))
+    val groupIdx = Payload(UInt(groupIdxWidth bits))
+    val groupMask = Payload(Bits(lanesPerGroup bits))
+    val isLastGroup = Payload(Bool())
+    val grpRs1 = Payload(Vec.fill(lanesPerGroup)(Bits(32 bits)))
+    val grpRs2 = Payload(Vec.fill(lanesPerGroup)(Bits(32 bits)))
+
+    val absDividend = Payload(Vec.fill(lanesPerGroup)(UInt(32 bits)))
+    val absDivisor = Payload(Vec.fill(lanesPerGroup)(UInt(32 bits)))
     val oddMults =
       if (oddIndices.nonEmpty)
-        Some(Payload(Vec.fill(oddIndices.size)(UInt(multWidth bits))))
+        Some(Payload(Vec.fill(lanesPerGroup)(Vec.fill(oddIndices.size)(UInt(multWidth bits)))))
       else None
-    val initDividend = Payload(UInt(32 bits))
-    val initRemainder = Payload(UInt(32 bits))
-    val divByZero = Payload(Bool())
-    val overflow = Payload(Bool())
-    val quotientNeg = Payload(Bool())
-    val remainderNeg = Payload(Bool())
+    val initDividend = Payload(Vec.fill(lanesPerGroup)(UInt(32 bits)))
+    val initRemainder = Payload(Vec.fill(lanesPerGroup)(UInt(32 bits)))
+    val divByZero = Payload(Vec.fill(lanesPerGroup)(Bool()))
+    val overflow = Payload(Vec.fill(lanesPerGroup)(Bool()))
+    val quotientNeg = Payload(Vec.fill(lanesPerGroup)(Bool()))
+    val remainderNeg = Payload(Vec.fill(lanesPerGroup)(Bool()))
     val initIters = Payload(UInt(iterWidth bits))
 
-    val finalQuotient = Payload(UInt(32 bits))
-    val finalRemainder = Payload(UInt(32 bits))
+    val finalQuotient = Payload(Vec.fill(lanesPerGroup)(UInt(32 bits)))
+    val finalRemainder = Payload(Vec.fill(lanesPerGroup)(UInt(32 bits)))
 
     def reconstructMults(
         d1: UInt,
@@ -136,13 +151,47 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
       (dividendOut, quotientOut, remOut)
     }
 
+    // Splits a warp's SIMD lanes into active groups of `lanesPerGroup`, skipping all-inactive groups.
+    val splitStage = new splitCtrl.Area {
+      val remainingGroups = Reg(Bits(groupCount bits)) init 0
+      val rawGroupActive = Vec.tabulate(groupCount) { g =>
+        this(cp.threadMask)(g * lanesPerGroup, lanesPerGroup bits).orR
+      }.asBits
+      val activeGroups = Mux(remainingGroups === 0, rawGroupActive, remainingGroups)
+      val chosenOh = OHMasking.first(activeGroups)
+      val chosenIdx = OHToUInt(chosenOh)
+      val nextRemaining = activeGroups & ~chosenOh
+      val last = !nextRemaining.orR
+
+      duplicateWhen(!last)
+
+      this(groupIdx) := chosenIdx
+      this(isLastGroup) := last
+
+      val groupMasks = Vec.tabulate(groupCount) { g =>
+        this(cp.threadMask)(g * lanesPerGroup, lanesPerGroup bits)
+      }
+      this(groupMask) := groupMasks(chosenIdx)
+
+      for (l <- 0 until lanesPerGroup) {
+        val rs1Choices = Vec.tabulate(groupCount)(g => this(RS1.value, g * lanesPerGroup + l))
+        val rs2Choices = Vec.tabulate(groupCount)(g => this(RS2.value, g * lanesPerGroup + l))
+        this(grpRs1)(l) := rs1Choices(chosenIdx)
+        this(grpRs2)(l) := rs2Choices(chosenIdx)
+      }
+
+      when(down.isFiring) {
+        remainingGroups := nextRemaining
+      }
+    }
+
     val absStage = new absNode.Area {
       val op = this(pre.op)
       val signedOp = op === OPType.DIV || op === OPType.REM
 
-      for (i <- 0 until cp.threadNumPerWarp) {
-        val rs1 = this(RS1.value, i)
-        val rs2 = this(RS2.value, i)
+      for (l <- 0 until lanesPerGroup) {
+        val rs1 = this(grpRs1)(l)
+        val rs2 = this(grpRs2)(l)
         val rs1U = rs1.asUInt
         val rs2U = rs2.asUInt
         val rs1Neg = rs1.msb
@@ -153,15 +202,15 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
         val absD1 = Mux(signedOp && rs1Neg, U(0, 32 bits) - rs1U, rs1U)
         val absD2 = Mux(signedOp && rs2Neg, U(0, 32 bits) - rs2U, rs2U)
 
-        this(absDividend, i) := absD1
-        this(absDivisor, i) := absD2
+        this(absDividend)(l) := absD1
+        this(absDivisor)(l) := absD2
         // Preserve raw rs1 in initRemainder for divByZero lanes so REM/REMU
-        // can return rs1 without carrying 128-bit RS1 across pipeline stages.
-        this(initRemainder, i) := rs1U.andMask(dz)
-        this(divByZero, i) := dz
-        this(overflow, i) := ovf
-        this(quotientNeg, i) := signedOp && (rs1Neg ^ rs2Neg)
-        this(remainderNeg, i) := signedOp && rs1Neg
+        // can return rs1 without carrying wide RS1 across pipeline stages.
+        this(initRemainder)(l) := rs1U.andMask(dz)
+        this(divByZero)(l) := dz
+        this(overflow)(l) := ovf
+        this(quotientNeg)(l) := signedOp && (rs1Neg ^ rs2Neg)
+        this(remainderNeg)(l) := signedOp && rs1Neg
 
         oddMults.foreach { oddPayload =>
           val multMap = scala.collection.mutable.Map[Int, UInt](
@@ -173,7 +222,7 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
               else multMap(k - 1) + multMap(1)
           }
           for ((m, idx) <- oddIndices.zipWithIndex) {
-            this(oddPayload, i)(idx) := multMap(m)
+            this(oddPayload)(l)(idx) := multMap(m)
           }
         }
       }
@@ -181,18 +230,18 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
 
     val skipStage = new skipNode.Area {
       if (dp.skipChunkBits == 0) {
-        for (i <- 0 until cp.threadNumPerWarp) {
-          this(initDividend, i) := this(absDividend, i)
+        for (l <- 0 until lanesPerGroup) {
+          this(initDividend)(l) := this(absDividend)(l)
         }
         this(initIters) := U(maxIters, iterWidth bits)
       } else {
         val numChunks = 32 / dp.skipChunkBits
         val itersPerChunk = dp.skipChunkBits / dp.bitsPerCycle
         val chunkNonZero = Vec.tabulate(numChunks) { c =>
-          (0 until cp.threadNumPerWarp)
-            .map { i =>
-              this(cp.threadMask)(i) && !this(divByZero, i) &&
-                this(absDividend, i)(c * dp.skipChunkBits, dp.skipChunkBits bits).orR
+          (0 until lanesPerGroup)
+            .map { l =>
+              this(groupMask)(l) && !this(divByZero)(l) &&
+                this(absDividend)(l)(c * dp.skipChunkBits, dp.skipChunkBits bits).orR
             }
             .reduce(_ || _)
         }
@@ -203,12 +252,12 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
           (0 until numChunks).map(c => U((c + 1) * itersPerChunk, iterWidth bits)),
           bypassIfSingle = false
         )
-        for (i <- 0 until cp.threadNumPerWarp) {
-          this(initDividend, i) := MuxOH.or(
+        for (l <- 0 until lanesPerGroup) {
+          this(initDividend)(l) := MuxOH.or(
             topChunkOh,
             (0 until numChunks).map { c =>
               val skipBits = (numChunks - 1 - c) * dp.skipChunkBits
-              (this(absDividend, i) << skipBits).resize(32)
+              (this(absDividend)(l) << skipBits).resize(32)
             },
             bypassIfSingle = false
           )
@@ -219,22 +268,22 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
     val computeStage = new divCtrl.Area {
       val running = RegInit(False)
       val remIters = Reg(UInt(iterWidth bits)) init 0
-      val workDividend = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)))
-      val workQuotient = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)) init 0)
-      val workRemainder = Vec.fill(cp.threadNumPerWarp)(Reg(UInt(32 bits)) init 0)
+      val workDividend = Vec.fill(lanesPerGroup)(Reg(UInt(32 bits)))
+      val workQuotient = Vec.fill(lanesPerGroup)(Reg(UInt(32 bits)) init 0)
+      val workRemainder = Vec.fill(lanesPerGroup)(Reg(UInt(32 bits)) init 0)
 
       val curIters = Mux(running, remIters, this(initIters))
       val zeroIter = curIters === 0
       val lastIter = curIters <= 1
 
-      for (i <- 0 until cp.threadNumPerWarp) {
-        val curDiv = Mux(running, workDividend(i), this(initDividend, i))
+      for (l <- 0 until lanesPerGroup) {
+        val curDiv = Mux(running, workDividend(l), this(initDividend)(l))
         // workQuotient/workRemainder are cleared on reset and down.isFiring, avoiding running-gated muxes before subtractors.
-        val curQuot = workQuotient(i)
-        val curRem = workRemainder(i)
+        val curQuot = workQuotient(l)
+        val curRem = workRemainder(l)
         val mults = reconstructMults(
-          this(absDivisor, i),
-          oddMults.map(p => this(p, i))
+          this(absDivisor)(l),
+          oddMults.map(p => this(p)(l))
         )
 
         var d = curDiv
@@ -247,16 +296,16 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
           r = rNext
         }
 
-        val dz = this(divByZero, i)
+        val dz = this(divByZero)(l)
         // `zeroIter` only occurs when `!running`, where `initRemainder` already
         // holds `0` for normal lanes and raw `rs1` for `divByZero` lanes.
-        this(finalQuotient, i) := q.andMask(!zeroIter)
-        this(finalRemainder, i) := Mux(zeroIter || dz, this(initRemainder, i), r)
+        this(finalQuotient)(l) := q.andMask(!zeroIter)
+        this(finalRemainder)(l) := Mux(zeroIter || dz, this(initRemainder)(l), r)
 
         when(isValid && !lastIter) {
-          workDividend(i) := d
-          workQuotient(i) := q
-          workRemainder(i) := r
+          workDividend(l) := d
+          workQuotient(l) := q
+          workRemainder(l) := r
         }
       }
 
@@ -275,42 +324,63 @@ class IntDivPlugin(cp: YavgCoreParam, dp: IntDivParam = IntDivParam())
       }
     }
 
-    val postStage = new postNode.Area {
+    val postStage = new postCtrl.Area {
       val op = this(pre.op)
-      this(RD.strb).setAll()
+      val last = this(isLastGroup)
+      val gIdx = this(groupIdx)
 
-      for (i <- 0 until cp.threadNumPerWarp) {
-        val dz = this(divByZero, i)
-        val ovf = this(overflow, i)
-        val qNeg = this(quotientNeg, i)
-        val rNeg = this(remainderNeg, i)
-        val qAbs = this(finalQuotient, i)
-        val rAbs = this(finalRemainder, i)
+      val resultBuf = Vec.fill(cp.threadNumPerWarp)(Reg(Bits(32 bits)))
+      val groupResult = Vec.fill(lanesPerGroup)(Bits(32 bits))
+
+      for (l <- 0 until lanesPerGroup) {
+        val dz = this(divByZero)(l)
+        val ovf = this(overflow)(l)
+        val qNeg = this(quotientNeg)(l)
+        val rNeg = this(remainderNeg)(l)
+        val qAbs = this(finalQuotient)(l)
+        val rAbs = this(finalRemainder)(l)
 
         switch(op) {
           is(OPType.DIV) {
             val signedQ = Mux(qNeg, (U(0, 32 bits) - qAbs).asBits, qAbs.asBits)
-            this(RD.value, i) := Mux(
+            groupResult(l) := Mux(
               dz,
               B"32'hFFFFFFFF",
               Mux(ovf, B"32'h80000000", signedQ)
             )
           }
           is(OPType.DIVU) {
-            this(RD.value, i) := Mux(dz, B"32'hFFFFFFFF", qAbs.asBits)
+            groupResult(l) := Mux(dz, B"32'hFFFFFFFF", qAbs.asBits)
           }
           is(OPType.REM) {
             val signedR = Mux(rNeg, (U(0, 32 bits) - rAbs).asBits, rAbs.asBits)
-            this(RD.value, i) := Mux(
+            groupResult(l) := Mux(
               dz,
               rAbs.asBits,
               Mux(ovf, B"32'h0", signedR)
             )
           }
           is(OPType.REMU) {
-            this(RD.value, i) := rAbs.asBits
+            groupResult(l) := rAbs.asBits
           }
         }
+      }
+
+      terminateWhen(!last)
+      ignoreReadyWhen(!last)
+
+      when(isValid && !last) {
+        for (g <- 0 until groupCount; l <- 0 until lanesPerGroup) {
+          when(gIdx === g) {
+            resultBuf(g * lanesPerGroup + l) := groupResult(l)
+          }
+        }
+      }
+
+      this(RD.strb).setAll()
+      for (g <- 0 until groupCount; l <- 0 until lanesPerGroup) {
+        val lane = g * lanesPerGroup + l
+        this(RD.value, lane) := Mux(gIdx === g, groupResult(l), resultBuf(lane))
       }
     }
   }

@@ -122,8 +122,9 @@ object TangConsoleYavgTop {
 
   def soc(coreGen: YavgCoreParam => YavgCore = YavgCore.default): YavgSoc = {
     val sp = YavgSocketParam(
-      coreParam = YavgCoreParam(threadNumPerWarp = 4, warpNum = 8),
-      sharedMemSize = 16 KiB
+      coreParam = YavgCoreParam(threadNumPerWarp = 8, warpNum = 8),
+      sharedMemSize = 16 KiB,
+      memDataWidth = 256
     )
     val uartCfg = UartCtrlMemoryMappedConfig(
       uartCtrlConfig = UartCtrlGenerics(),

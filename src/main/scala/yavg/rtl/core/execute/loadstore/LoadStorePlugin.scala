@@ -109,9 +109,7 @@ class LoadStorePlugin(
     val isBusy = Vec(memInflightCnt.map(!_.isEmpty)).asBits.orR
 
     val rspBuf = new Area {
-      val data = Vec.fill(loadSlotCount) {
-        Vec.fill(cp.threadNumPerWarp) { Reg(Bits(cp.xlen bits)) }
-      }
+      val data = Seq.fill(cp.threadNumPerWarp)(Mem(Bits(cp.xlen bits), loadSlotCount))
       val laneValid = Vec.fill(loadSlotCount) {
         Vec.fill(cp.threadNumPerWarp) { Reg(Bool()) init False }
       }
@@ -128,7 +126,7 @@ class LoadStorePlugin(
           "LoadStorePlugin received response for unused slot"
         )
         markLaneDone(slot, lane)
-        data(slot)(lane) := rspData
+        data(lane).write(slot, rspData)
       }
 
       case class PopPayload() extends Bundle {
@@ -138,13 +136,23 @@ class LoadStorePlugin(
 
       // Pipeline ready-slot pop via m2sPipe while keeping laneValid set until pop.fire
       // so laneValid and slotPool.free share a single cleanup point (matching MshrRefillEngine.replayOut).
-      val rawPop = Stream(PopPayload())
-      val pop = rawPop.m2sPipe()
-      val selectable = slotReady.asBits & ~UIntToOh(pop.payload.slotId, loadSlotCount).andMask(pop.valid)
+      val rawPop = Stream(UInt(slotIdWidth bits))
+      val popSlot = rawPop.m2sPipe()
+      val selectable = slotReady.asBits & ~UIntToOh(popSlot.payload, loadSlotCount).andMask(popSlot.valid)
       val firstReadySlot = OHToUInt(OHMasking.first(selectable))
       rawPop.valid := selectable.orR
-      rawPop.payload.slotId := firstReadySlot
-      rawPop.payload.data := data(firstReadySlot)
+      rawPop.payload := firstReadySlot
+
+      // Synchronous Mem read enabled by rawPop.fire stays frozen in lockstep with popSlot.
+      val popData = Vec.tabulate(cp.threadNumPerWarp) { lane =>
+        data(lane).readSync(firstReadySlot, enable = rawPop.fire)
+      }
+      val pop = popSlot.translateWith {
+        val p = PopPayload()
+        p.slotId := popSlot.payload
+        p.data := popData
+        p
+      }
 
       when(pop.fire) {
         laneValid(pop.payload.slotId).foreach(_ := False)
