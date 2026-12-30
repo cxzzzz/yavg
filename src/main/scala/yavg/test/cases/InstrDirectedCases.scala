@@ -516,10 +516,30 @@ object InstrDirectedCases {
   private def warpCtrl(cp: YavgCoreParam): List[TestCase] = {
     val fullMask = fullThreadMask(cp)
     val half = cp.threadNumPerWarp / 2
+    val nonContigMask = (0x55 & fullMask) max 1
+    val mwCount = cp.warpNum min 4
 
-    val elseBlock = Label("else")
-    val joinBlock = Label("join")
-    val noDvgJoin = Label("join")
+    var splitSeq = 0
+    def splitJoin(
+        condReg: Int,
+        dvgReg: Int,
+        thenBody: Seq[AsmItem],
+        elseBody: Seq[AsmItem],
+        afterSplit: Seq[AsmItem] = Seq.empty
+    ): Seq[AsmItem] = {
+      val id = splitSeq
+      splitSeq += 1
+      val elseL = Label(s"else_$id")
+      val joinL = Label(s"join_$id")
+      Seq[AsmItem](LA(4, elseL), SPLIT().RS1(condReg).RS2(4).RD(dvgReg)) ++
+        afterSplit ++
+        Seq[AsmItem](BEQ().RS1(condReg).RS2(0).TO(elseL)) ++
+        thenBody ++
+        Seq[AsmItem](JAL().RD(0).TO(joinL), elseL) ++
+        elseBody ++
+        Seq[AsmItem](joinL, JOIN().RS1(dvgReg))
+    }
+
     val loopHeader = Label("loop")
     val loopExit = Label("exit")
     val barEntry = Label("bar_entry")
@@ -534,26 +554,29 @@ object InstrDirectedCases {
           EXIT()
         )),
 
-      TestCase("SPLIT_JOIN_full_diverge", "Full divergence with SPLIT/JOIN",
+      TestCase("SPLIT_JOIN_full_diverge", "Full divergence executing both then and else paths",
         Program.asm(
           ORI().RS1(0).RD(1).IMM(fullMask),
           TMC().RS1(1),
-          CSRRS().RS1(0).IMM(CSR.GID).RD(10),
+          ADDI().RS1(0).RD(13).IMM(0),
+          CSRRS().RS1(0).IMM(CSR.TID).RD(10),
           ADDI().RS1(0).RD(12).IMM(half),
           SLT().RS1(10).RS2(12).RD(11),
-          LA(4, elseBlock),
-          SPLIT().RS1(11).RS2(4).RD(5),
-          ORI().RS1(0).RD(6).IMM(100),
-          JAL().RD(0).TO(joinBlock),
-          elseBlock,
-          ORI().RS1(0).RD(6).IMM(200),
-          joinBlock,
-          JOIN().RS1(5),
+          splitJoin(
+            condReg = 11,
+            dvgReg = 5,
+            // Observable writeback at sequential PC (SPLIT + 4) verifies JOIN restores SPLIT + 4.
+            afterSplit = Seq(ADDI().RS1(13).RD(13).IMM(1)),
+            thenBody = Seq(ORI().RS1(0).RD(6).IMM(100)),
+            elseBody = Seq(ORI().RS1(0).RD(6).IMM(200))
+          ),
+          CSRRS().RS1(0).IMM(CSR.TMASK).RD(8),
           ORI().RS1(0).RD(7).IMM(999),
           EXIT()
         )),
 
-      TestCase("SPLIT_JOIN_no_diverge", "No divergence path",
+      TestCase("SPLIT_JOIN_no_diverge", "All-true SPLIT and empty-stack non-divergent JOIN", {
+        val noDvgJoin = Label("join")
         Program.asm(
           ORI().RS1(0).RD(1).IMM(fullMask),
           TMC().RS1(1),
@@ -563,9 +586,104 @@ object InstrDirectedCases {
           ORI().RS1(0).RD(6).IMM(100),
           noDvgJoin,
           JOIN().RS1(5),
+          CSRRS().RS1(0).IMM(CSR.TMASK).RD(8),
+          ORI().RS1(0).RD(7).IMM(999),
+          EXIT()
+        )
+      }),
+
+      TestCase("SPLIT_JOIN_all_false", "All-false SPLIT executes else path with empty-stack non-divergent JOIN",
+        Program.asm(
+          ORI().RS1(0).RD(1).IMM(fullMask),
+          TMC().RS1(1),
+          ADDI().RS1(0).RD(11).IMM(0),
+          splitJoin(
+            condReg = 11,
+            dvgReg = 5,
+            thenBody = Seq(ORI().RS1(0).RD(6).IMM(100)),
+            elseBody = Seq(ORI().RS1(0).RD(6).IMM(200))
+          ),
+          CSRRS().RS1(0).IMM(CSR.TMASK).RD(8),
           ORI().RS1(0).RD(7).IMM(999),
           EXIT()
         )),
+
+      TestCase("SPLIT_JOIN_nested", "Nested divergence inside both then and else branches",
+        Program.asm(
+          ORI().RS1(0).RD(1).IMM(fullMask),
+          TMC().RS1(1),
+          CSRRS().RS1(0).IMM(CSR.TID).RD(10),
+          ADDI().RS1(0).RD(12).IMM(half),
+          SLT().RS1(10).RS2(12).RD(11),
+          splitJoin(
+            condReg = 11,
+            dvgReg = 5,
+            thenBody = Seq[AsmItem](ANDI().RS1(10).RD(13).IMM(1)) ++ splitJoin(
+              condReg = 13,
+              dvgReg = 14,
+              thenBody = Seq(ORI().RS1(0).RD(6).IMM(11)),
+              elseBody = Seq(ORI().RS1(0).RD(6).IMM(22))
+            ),
+            elseBody = Seq[AsmItem](ANDI().RS1(10).RD(15).IMM(1)) ++ splitJoin(
+              condReg = 15,
+              dvgReg = 16,
+              thenBody = Seq(ORI().RS1(0).RD(6).IMM(33)),
+              elseBody = Seq(ORI().RS1(0).RD(6).IMM(44))
+            )
+          ),
+          CSRRS().RS1(0).IMM(CSR.TMASK).RD(8),
+          ORI().RS1(0).RD(7).IMM(777),
+          EXIT()
+        )),
+
+      TestCase("SPLIT_JOIN_non_contiguous_mask", "Divergence on non-contiguous active thread mask",
+        Program.asm(
+          ORI().RS1(0).RD(1).IMM(nonContigMask),
+          TMC().RS1(1),
+          CSRRS().RS1(0).IMM(CSR.TID).RD(10),
+          ADDI().RS1(0).RD(12).IMM(half),
+          SLT().RS1(10).RS2(12).RD(11),
+          splitJoin(
+            condReg = 11,
+            dvgReg = 5,
+            thenBody = Seq(ORI().RS1(0).RD(6).IMM(111)),
+            elseBody = Seq(ORI().RS1(0).RD(6).IMM(222))
+          ),
+          CSRRS().RS1(0).IMM(CSR.TMASK).RD(8),
+          EXIT()
+        )),
+
+      TestCase("SPLIT_JOIN_multi_warp_interleave", "Multiple warps interleaving nested SPLIT/JOIN", {
+        val mwEntry = Label("mw_entry")
+        Program.asm(
+          ORI().RS1(0).RD(1).IMM(mwCount),
+          LA(2, mwEntry),
+          WSPAWN().RS1(1).RS2(2),
+          mwEntry,
+          ORI().RS1(0).RD(1).IMM(fullMask),
+          TMC().RS1(1),
+          CSRRS().RS1(0).IMM(CSR.TID).RD(10),
+          CSRRS().RS1(0).IMM(CSR.WID).RD(9),
+          // Rotate TID by WID mod threadNumPerWarp so every warp pushes a distinct elseMask.
+          ADD().RS1(10).RS2(9).RD(10),
+          ANDI().RS1(10).RD(10).IMM(cp.threadNumPerWarp - 1),
+          ADDI().RS1(0).RD(12).IMM(half),
+          SLT().RS1(10).RS2(12).RD(11),
+          splitJoin(
+            condReg = 11,
+            dvgReg = 5,
+            thenBody = Seq[AsmItem](ANDI().RS1(10).RD(13).IMM(1)) ++ splitJoin(
+              condReg = 13,
+              dvgReg = 14,
+              thenBody = Seq(ADDI().RS1(9).RD(6).IMM(10)),
+              elseBody = Seq(ADDI().RS1(9).RD(6).IMM(20))
+            ),
+            elseBody = Seq(ADDI().RS1(9).RD(6).IMM(30))
+          ),
+          CSRRS().RS1(0).IMM(CSR.TMASK).RD(8),
+          EXIT()
+        )
+      }),
 
       TestCase("PRED_reduce_and_restore", "PRED reduces active threads and restores fallback on all-false",
         Program.asm(

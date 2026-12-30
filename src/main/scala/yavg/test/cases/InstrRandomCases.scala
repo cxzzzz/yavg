@@ -59,8 +59,8 @@ object InstrRandomCases extends AnyLogging {
     case _: JALR       => jalr(cp, rng)
     case i: Load       => load(i, cp, rng)
     case i: Store      => store(i, cp, rng)
-    case _: SPLIT      => split(cp)
-    case _: JOIN       => join(cp)
+    case _: SPLIT      => split(cp, rng)
+    case _: JOIN       => join(cp, rng)
     case _: PRED       => pred(cp, rng)
     case _: TMC        => tmc(cp, rng)
     case _: WSPAWN     => wspawn(cp, rng)
@@ -199,32 +199,42 @@ object InstrRandomCases extends AnyLogging {
 
   // ==================== Warp 控制 ====================
 
-  private def splitJoinCase(name: String, desc: String, cp: YavgCoreParam): TestCase = {
-    val fullMask = fullThreadMask(cp)
+  private def splitJoinCase(name: String, desc: String, cp: YavgCoreParam, rng: Random): TestCase = {
+    val activeMask = randomThreadMask(cp, rng)
+    val fullMask = if (cp.threadNumPerWarp >= 32) -1 else (1 << cp.threadNumPerWarp) - 1
+    val condMask = rng.nextInt() & fullMask
+    val elseLabel = Label("else")
     val joinLabel = Label("join")
     TestCase(
       name = name,
-      description = desc,
+      description = s"$desc (tmask=0x${activeMask.toHexString}, condMask=0x${condMask.toHexString})",
       program = Program.asm(
-        ORI().RS1(0).RD(1).IMM(fullMask),
+        LI(1, activeMask.toLong & 0xFFFFFFFFL),
         TMC().RS1(1),
-        CSRRS().RS1(0).IMM(CSR.GID).RD(10),
-        ANDI().RS1(10).RD(11).IMM(1),
-        LA(4, joinLabel),
+        CSRRS().RS1(0).IMM(CSR.TID).RD(10),
+        LI(12, condMask.toLong & 0xFFFFFFFFL),
+        SRL().RS1(12).RS2(10).RD(11),
+        ANDI().RS1(11).RD(11).IMM(1),
+        LA(4, elseLabel),
         SPLIT().RS1(11).RS2(4).RD(5),
+        BEQ().RS1(11).RS2(0).TO(elseLabel),
         ORI().RS1(0).RD(6).IMM(100),
+        JAL().RD(0).TO(joinLabel),
+        elseLabel,
+        ORI().RS1(0).RD(6).IMM(200),
         joinLabel,
         JOIN().RS1(5),
+        CSRRS().RS1(0).IMM(CSR.TMASK).RD(7),
         EXIT()
       )
     )
   }
 
-  private def split(cp: YavgCoreParam): TestCase =
-    splitJoinCase("random_SPLIT", "Random SPLIT test", cp)
+  private def split(cp: YavgCoreParam, rng: Random): TestCase =
+    splitJoinCase("random_SPLIT", "Random SPLIT test", cp, rng)
 
-  private def join(cp: YavgCoreParam): TestCase =
-    splitJoinCase("random_JOIN", "Random JOIN test", cp)
+  private def join(cp: YavgCoreParam, rng: Random): TestCase =
+    splitJoinCase("random_JOIN", "Random JOIN test", cp, rng)
 
   private def pred(cp: YavgCoreParam, rng: Random): TestCase = {
     val fullMask = fullThreadMask(cp)
