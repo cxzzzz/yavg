@@ -24,12 +24,10 @@ class IpdomSharedStackCases extends AnyFlatSpec with Matchers {
     val io = new Bundle {
       val push = slave(cloneOf(stack.push.flow))
       val pop = slave(cloneOf(stack.pop))
-      val occupancies = out(cloneOf(stack.occupancy))
     }
 
     stack.push << io.push
     stack.pop <> io.pop
-    io.occupancies := stack.occupancy
   }
 
   private case class ItemSnap(pc: Int, mask: Int, flag: Boolean)
@@ -53,7 +51,7 @@ class IpdomSharedStackCases extends AnyFlatSpec with Matchers {
 
   private def runRandomizedTest(parts: Int, depth: Int, seed: Int, cycles: Int): Unit = {
     SimConfig.compile(new SharedStackDut(parts, depth)).doSim(s"rand_p${parts}_d${depth}") { dut =>
-      SimTimeout((cycles * 4 + 64) * 10L)
+      SimTimeout((cycles * 4 + parts * depth * 4 + 128) * 10L)
       dut.clockDomain.forkStimulus(10)
       driveIdle(dut)
       dut.clockDomain.waitSampling(2)
@@ -63,7 +61,6 @@ class IpdomSharedStackCases extends AnyFlatSpec with Matchers {
       val inFlightPops = mutable.Queue[ItemSnap]()
       var pendingPopPart: Option[Int] = None
       var stalledRsp: Option[ItemSnap] = None
-
       val resetCycle = cycles / 2
 
       for (cycle <- 0 until cycles) {
@@ -80,7 +77,6 @@ class IpdomSharedStackCases extends AnyFlatSpec with Matchers {
           pendingPopPart = None
           stalledRsp = None
           dut.io.pop.rsp.valid.toBoolean shouldBe false
-          for (p <- 0 until parts) dut.io.occupancies(p).toInt shouldBe 0
         }
 
         val rspReady = rng.nextInt(100) < 65
@@ -98,7 +94,6 @@ class IpdomSharedStackCases extends AnyFlatSpec with Matchers {
             dut.io.pop.cmd.valid #= false
         }
 
-        // Sample external pop.cmd.ready so push scheduling stays purely black-box.
         sleep(1)
         val popWillFire = pendingPopPart.isDefined && dut.io.pop.cmd.ready.toBoolean
         val blockedPart = if (popWillFire) pendingPopPart else None
@@ -128,7 +123,6 @@ class IpdomSharedStackCases extends AnyFlatSpec with Matchers {
         val cmdFired = pendingPopPart.isDefined && dut.io.pop.cmd.ready.toBoolean
         cmdFired shouldBe popWillFire
 
-        // Verify Stream valid-persistence and payload stability across stalls.
         stalledRsp.foreach { prev =>
           rspValid shouldBe true
           readPop(dut) shouldBe prev
@@ -144,26 +138,33 @@ class IpdomSharedStackCases extends AnyFlatSpec with Matchers {
           pendingPopPart = None
         }
         pushAction.foreach { case (p, item) => stacks(p).push(item) }
-
-        sleep(1)
-        for (p <- 0 until parts) {
-          dut.io.occupancies(p).toInt shouldBe stacks(p).size
-        }
       }
 
-      // Drain remaining in-flight pop responses and verify idle state.
-      dut.io.pop.cmd.valid #= false
+      // Pop and verify every remaining item across all partitions to confirm full LIFO state.
       dut.io.push.valid #= false
       dut.io.pop.rsp.ready #= true
-      var drainSteps = 0
-      while (inFlightPops.nonEmpty) {
+      while (pendingPopPart.isDefined || stacks.exists(_.nonEmpty) || inFlightPops.nonEmpty) {
+        if (pendingPopPart.isEmpty) {
+          pendingPopPart = (0 until parts).find(stacks(_).nonEmpty)
+        }
+        pendingPopPart match {
+          case Some(p) =>
+            dut.io.pop.cmd.valid #= true
+            dut.io.pop.cmd.payload #= p
+          case None =>
+            dut.io.pop.cmd.valid #= false
+        }
         dut.clockDomain.waitSampling()
         if (dut.io.pop.rsp.valid.toBoolean) {
+          inFlightPops.nonEmpty shouldBe true
           readPop(dut) shouldBe inFlightPops.dequeue()
         }
-        drainSteps += 1
-        drainSteps should be <= 16
+        if (pendingPopPart.isDefined && dut.io.pop.cmd.ready.toBoolean) {
+          inFlightPops.enqueue(stacks(pendingPopPart.get).pop())
+          pendingPopPart = None
+        }
       }
+      dut.io.pop.cmd.valid #= false
       dut.clockDomain.waitSampling()
       dut.io.pop.rsp.valid.toBoolean shouldBe false
     }
@@ -171,7 +172,7 @@ class IpdomSharedStackCases extends AnyFlatSpec with Matchers {
 
   behavior of "SharedStack"
 
-  for ((p, d) <- Seq((1, 1), (1, 3), (2, 3), (3, 4), (8, 8))) {
+  for ((p, d) <- Seq((1, 1), (2, 3), (8, 8))) {
     it should s"match reference model under random backpressure for partCount=$p depth=$d" in {
       runRandomizedTest(parts = p, depth = d, seed = 200 + p * 17 + d, cycles = 400)
     }

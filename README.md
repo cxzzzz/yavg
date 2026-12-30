@@ -53,7 +53,6 @@ Run simulations with Verilator through SpinalHDL:
 
 ```bash
 sbt "testOnly yavg.test.CoreCases"
-sbt "testOnly yavg.test.socket.SocketCases"
 sbt "testOnly yavg.soc.SocCases"
 ```
 

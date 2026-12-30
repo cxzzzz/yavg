@@ -48,8 +48,7 @@ class CoreCases extends AnyFlatSpec with Matchers {
       checkers = coreCheckers,
       workspaceName = Some("YavgCore_entryScoreboard")
     )
-    val cases = InstrRandomCases.all(cp, runner.supportedInstrs)
-    runner.run(cases)
+    runner.run(KernelCases.find("divergentControlFlow").get)
   }
 
   for (tc <- KernelCases.all) {

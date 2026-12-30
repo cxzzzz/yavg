@@ -56,7 +56,6 @@ sbt "runMain yavg.rtl.soc.YavgSocMain"
 
 ```bash
 sbt "testOnly yavg.test.CoreCases"
-sbt "testOnly yavg.test.socket.SocketCases"
 sbt "testOnly yavg.soc.SocCases"
 ```
 

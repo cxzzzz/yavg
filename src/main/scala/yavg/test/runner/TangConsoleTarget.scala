@@ -32,8 +32,8 @@ import yavg.test.cases.Program
 
 /** Vendor-neutral simulation wrapper for Tang Console 138K (`YavgSoc` + real `BmbToGowinDdr3Bridge`).
   *
-  * Shares the exact [[TangConsoleYavgTop.soc]] configuration (4 threads/warp, 8 warps, 16 KiB shared
-  * memory, 1 GiB DDR3 map, 115200 UART @ 50 MHz) and bridges external memory across 50 <-> 100 MHz
+  * Shares the exact [[TangConsoleYavgTop.soc]] configuration (8 threads/warp, 8 warps, 16 KiB shared
+  * memory, 1 GiB DDR3 map, 115200 UART @ 80 MHz) and bridges external memory across 80 <-> 100 MHz
   * through [[BmbToGowinDdr3Bridge]] onto [[GowinDdr3App]] for [[GowinDdr3SimModel]].
   */
 class TangConsoleSimTop(
